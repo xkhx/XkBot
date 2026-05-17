@@ -1,0 +1,133 @@
+[versions]
+# 核心语言/协程/序列化（与 PLAN 第 3 节一致）
+kotlin                = "2.3.21"
+coroutines            = "1.11.0"
+serialization         = "1.10.0"
+kotlinx-io            = "0.8.2"      # Ktor 3.x 底层依赖
+jetbrains-annotations = "24.1.0"
+
+# 协议层
+ktor                  = "3.4.0"
+
+# 配置
+hoplite               = "2.9.0"      # PLAN 锁 2.10.2 实际未发布；2.9.0 是 Maven Central 当前可用最新稳定版
+config-hocon          = "1.4.3"
+
+# 命令
+brigadier             = "1.3.10"
+
+# 权限
+luckperms-common      = "5.5.42"
+
+# 日志
+slf4j                 = "2.0.17"
+logback               = "1.5.18"
+
+# 缓存（冷却）
+caffeine              = "3.2.0"
+
+# 存储
+hikari                = "6.3.0"
+h2                    = "2.4.240"
+exposed               = "1.0.0"
+flyway                = "11.7.0"
+sqlite-jdbc           = "3.50.3.0"  # PLAN 锁 3.50.0.0 不存在；3.50.3.0 是 Maven Central 实际可用版
+mysql                 = "9.4.0"
+postgresql            = "42.7.5"
+
+# Flyway 强制传递依赖（compile，无 optional 标志）
+jackson               = "2.17.1"     # 与 Flyway 11.7.0 parent pom 一致
+antlr-runtime         = "4.13.2"
+commons-text          = "1.10.0"
+commons-lang3         = "3.12.0"     # commons-text 传递
+
+# 命令行（仅 app 用）
+clikt                 = "5.0.3"
+
+# 测试
+junit-jupiter         = "5.11.4"
+
+[libraries]
+# Kotlin / 协程 / 序列化
+kotlin-stdlib                       = { module = "org.jetbrains.kotlin:kotlin-stdlib",                      version.ref = "kotlin" }
+kotlin-reflect                      = { module = "org.jetbrains.kotlin:kotlin-reflect",                     version.ref = "kotlin" }
+jetbrains-annotations               = { module = "org.jetbrains:annotations",                               version.ref = "jetbrains-annotations" }
+kotlinx-coroutines-core             = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core",           version.ref = "coroutines" }
+kotlinx-coroutines-jdk8             = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-jdk8",           version.ref = "coroutines" }
+kotlinx-coroutines-slf4j            = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j",          version.ref = "coroutines" }
+kotlinx-serialization-core          = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core",        version.ref = "serialization" }
+kotlinx-serialization-json          = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json",        version.ref = "serialization" }
+kotlinx-io-core                     = { module = "org.jetbrains.kotlinx:kotlinx-io-core",                   version.ref = "kotlinx-io" }
+kotlinx-io-bytestring               = { module = "org.jetbrains.kotlinx:kotlinx-io-bytestring",             version.ref = "kotlinx-io" }
+
+# Ktor 客户端 / WebSocket
+ktor-client-core                    = { module = "io.ktor:ktor-client-core",                                version.ref = "ktor" }
+ktor-client-cio                     = { module = "io.ktor:ktor-client-cio",                                 version.ref = "ktor" }
+ktor-client-websockets              = { module = "io.ktor:ktor-client-websockets",                         version.ref = "ktor" }
+ktor-client-mock                    = { module = "io.ktor:ktor-client-mock",                                version.ref = "ktor" }
+
+# Ktor 服务端（反向 WS 占位）
+ktor-server-core                    = { module = "io.ktor:ktor-server-core",                                version.ref = "ktor" }
+ktor-server-cio                     = { module = "io.ktor:ktor-server-cio",                                 version.ref = "ktor" }
+ktor-server-websockets              = { module = "io.ktor:ktor-server-websockets",                         version.ref = "ktor" }
+
+# Ktor 底层（CIO 引擎传递依赖；之前手补到 libs.json）
+ktor-io                             = { module = "io.ktor:ktor-io",                                         version.ref = "ktor" }
+ktor-utils                          = { module = "io.ktor:ktor-utils",                                      version.ref = "ktor" }
+ktor-events                         = { module = "io.ktor:ktor-events",                                     version.ref = "ktor" }
+ktor-http                           = { module = "io.ktor:ktor-http",                                       version.ref = "ktor" }
+ktor-http-cio                       = { module = "io.ktor:ktor-http-cio",                                   version.ref = "ktor" }
+ktor-network                        = { module = "io.ktor:ktor-network",                                    version.ref = "ktor" }
+ktor-network-tls                    = { module = "io.ktor:ktor-network-tls",                                version.ref = "ktor" }
+ktor-websockets                     = { module = "io.ktor:ktor-websockets",                                 version.ref = "ktor" }
+ktor-websocket-serialization        = { module = "io.ktor:ktor-websocket-serialization",                    version.ref = "ktor" }
+
+# 配置
+hoplite-core                        = { module = "com.sksamuel.hoplite:hoplite-core",                       version.ref = "hoplite" }
+hoplite-hocon                       = { module = "com.sksamuel.hoplite:hoplite-hocon",                      version.ref = "hoplite" }
+typesafe-config                     = { module = "com.typesafe:config",                                     version.ref = "config-hocon" }
+
+# 命令
+brigadier                           = { module = "com.mojang:brigadier",                                    version.ref = "brigadier" }
+
+# 权限
+luckperms-common                    = { module = "me.lucko.luckperms:luckperms-common",                     version.ref = "luckperms-common" }
+
+# 日志
+slf4j-api                           = { module = "org.slf4j:slf4j-api",                                     version.ref = "slf4j" }
+logback-classic                     = { module = "ch.qos.logback:logback-classic",                          version.ref = "logback" }
+logback-core                        = { module = "ch.qos.logback:logback-core",                             version.ref = "logback" }
+
+# 缓存
+caffeine                            = { module = "com.github.ben-manes.caffeine:caffeine",                  version.ref = "caffeine" }
+
+# 存储
+hikari                              = { module = "com.zaxxer:HikariCP",                                     version.ref = "hikari" }
+h2                                  = { module = "com.h2database:h2",                                       version.ref = "h2" }
+exposed-core                        = { module = "org.jetbrains.exposed:exposed-core",                      version.ref = "exposed" }
+exposed-jdbc                        = { module = "org.jetbrains.exposed:exposed-jdbc",                      version.ref = "exposed" }
+flyway-core                         = { module = "org.flywaydb:flyway-core",                                version.ref = "flyway" }
+sqlite-jdbc                         = { module = "org.xerial:sqlite-jdbc",                                  version.ref = "sqlite-jdbc" }
+mysql-connector-j                   = { module = "com.mysql:mysql-connector-j",                             version.ref = "mysql" }
+postgresql                          = { module = "org.postgresql:postgresql",                               version.ref = "postgresql" }
+
+# Flyway 11 强制传递依赖
+jackson-core                        = { module = "com.fasterxml.jackson.core:jackson-core",                 version.ref = "jackson" }
+jackson-annotations                 = { module = "com.fasterxml.jackson.core:jackson-annotations",          version.ref = "jackson" }
+jackson-databind                    = { module = "com.fasterxml.jackson.core:jackson-databind",             version.ref = "jackson" }
+jackson-dataformat-toml             = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-toml", version.ref = "jackson" }
+jackson-datatype-jsr310             = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310",  version.ref = "jackson" }
+antlr-runtime                       = { module = "org.antlr:antlr4-runtime",                                 version.ref = "antlr-runtime" }
+commons-text                        = { module = "org.apache.commons:commons-text",                         version.ref = "commons-text" }
+commons-lang3                       = { module = "org.apache.commons:commons-lang3",                        version.ref = "commons-lang3" }
+
+# 命令行
+clikt                               = { module = "com.github.ajalt.clikt:clikt",                            version.ref = "clikt" }
+
+# 测试
+junit-jupiter                       = { module = "org.junit.jupiter:junit-jupiter",                         version.ref = "junit-jupiter" }
+junit-platform-launcher             = { module = "org.junit.platform:junit-platform-launcher",              version = "1.11.4" }
+
+[plugins]
+kotlin-jvm                          = { id = "org.jetbrains.kotlin.jvm",                                    version.ref = "kotlin" }
+kotlin-serialization                = { id = "org.jetbrains.kotlin.plugin.serialization",                   version.ref = "kotlin" }

@@ -1,0 +1,17 @@
+{
+  "id": "echo",
+  "name": "Echo Sample Plugin",
+  "version": "0.1.0",
+  "main": "top.zoyn.xkbot.samples.echo.EchoPlugin",
+  "authors": ["zoyn"],
+  "depends": [],
+  "softDepends": [],
+  "loadOrder": 0,
+  "permissions": [
+    {
+      "node": "samples.echo.ping",
+      "description": "允许使用 echo 插件的 /ping 命令",
+      "default": true
+    }
+  ]
+}

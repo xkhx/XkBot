@@ -1,0 +1,21 @@
+plugins {
+    id("xkbot.kotlin-conventions")
+    kotlin("plugin.serialization")
+}
+
+dependencies {
+    api(project(":protocol:protocol-common"))
+    api(project(":api:core-api"))
+    implementation(project(":core:core-impl"))
+
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.cio)
+    implementation(libs.ktor.client.websockets)
+    implementation(libs.slf4j.api)
+
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.kotlinx.coroutines.core)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}

@@ -1,2 +1,20 @@
 .narrafork/
 .worktrees/
+PLAN.md
+
+# Gradle / IDE
+.gradle/
+.gradle-dist/
+build/
+out/
+*.iml
+.idea/
+.vscode/
+gradle.zip
+
+# 运行时数据
+data/
+logs/
+libs/
+plugins/
+luckperms/

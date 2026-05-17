@@ -1,0 +1,130 @@
+package top.zoyn.xkbot.protocol.onebot
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import top.zoyn.xkbot.api.message.Message
+import top.zoyn.xkbot.api.message.MessageSegment
+
+/**
+ * OneBot v11 消息段 ↔ JSON / CQ 码 互转。
+ *
+ * - [encodeArray]：把 [Message] 转 OneBot array 形式 JSON。
+ * - [decodeArray]：从 OneBot array JSON 还原 [Message]。
+ * - [encodeCq]：转 CQ 码字符串。
+ * - [decodeCq]：从 CQ 码字符串解析。
+ */
+public object MessageCodec {
+
+    public fun encodeArray(message: Message): JsonArray = buildJsonArray {
+        for (seg in message.segments) {
+            add(encodeSegment(seg))
+        }
+    }
+
+    private fun encodeSegment(seg: MessageSegment): JsonElement = when (seg) {
+        is MessageSegment.Text -> obj("text") { put("text", seg.text) }
+        is MessageSegment.At -> obj("at") { put("qq", seg.qq.toString()) }
+        is MessageSegment.Image -> obj("image") {
+            put("file", seg.file)
+            seg.url?.let { put("url", it) }
+        }
+        is MessageSegment.Reply -> obj("reply") { put("id", seg.messageId) }
+        is MessageSegment.Face -> obj("face") { put("id", seg.id.toString()) }
+        is MessageSegment.Record -> obj("record") { put("file", seg.file) }
+        is MessageSegment.Forward -> obj("forward") { put("id", seg.id) }
+        is MessageSegment.Json -> obj("json") { put("data", seg.data) }
+        is MessageSegment.Custom -> obj(seg.type) {
+            seg.data.forEach { (k, v) -> put(k, v) }
+        }
+    }
+
+    public fun decodeArray(json: JsonElement): Message {
+        if (json !is JsonArray) return Message.EMPTY
+        val segments = mutableListOf<MessageSegment>()
+        for (entry in json) {
+            if (entry !is JsonObject) continue
+            val type = (entry["type"] as? JsonPrimitive)?.content ?: continue
+            val data = entry["data"] as? JsonObject ?: JsonObject(emptyMap())
+            segments += decodeSegment(type, data)
+        }
+        return Message(segments)
+    }
+
+    public fun decodeStringOrArray(json: JsonElement?): Message = when (json) {
+        is JsonArray -> decodeArray(json)
+        is JsonPrimitive -> if (json.isString) decodeCq(json.content) else Message.text(json.content)
+        else -> Message.EMPTY
+    }
+
+    private fun decodeSegment(type: String, data: JsonObject): MessageSegment {
+        val map = data.mapValues { (_, v) -> if (v is JsonPrimitive) v.content else v.toString() }
+        return when (type) {
+            "text" -> MessageSegment.Text(map["text"].orEmpty())
+            "at" -> MessageSegment.At(map["qq"]?.toLongOrNull() ?: 0L)
+            "image" -> MessageSegment.Image(map["file"].orEmpty(), map["url"])
+            "reply" -> MessageSegment.Reply(map["id"].orEmpty())
+            "face" -> MessageSegment.Face(map["id"]?.toIntOrNull() ?: 0)
+            "record" -> MessageSegment.Record(map["file"].orEmpty())
+            "forward" -> MessageSegment.Forward(map["id"].orEmpty())
+            "json" -> MessageSegment.Json(map["data"].orEmpty())
+            else -> MessageSegment.Custom(type, map.filterValues { it.isNotEmpty() })
+        }
+    }
+
+    public fun encodeCq(message: Message): String = message.contentToString()
+
+    /** 解析形如 `hi[CQ:at,qq=1]bye` 的字符串。 */
+    public fun decodeCq(text: String): Message {
+        val segments = mutableListOf<MessageSegment>()
+        var i = 0
+        val buf = StringBuilder()
+        while (i < text.length) {
+            val ch = text[i]
+            if (ch == '[' && text.startsWith("[CQ:", i)) {
+                if (buf.isNotEmpty()) {
+                    segments += MessageSegment.Text(unescape(buf.toString()))
+                    buf.setLength(0)
+                }
+                val end = text.indexOf(']', i)
+                if (end < 0) {
+                    buf.append(ch); i++; continue
+                }
+                val body = text.substring(i + 4, end)
+                val parts = body.split(',')
+                val type = parts[0]
+                val data = mutableMapOf<String, String>()
+                for (j in 1 until parts.size) {
+                    val eq = parts[j].indexOf('=')
+                    if (eq <= 0) continue
+                    data[parts[j].substring(0, eq)] = unescape(parts[j].substring(eq + 1))
+                }
+                segments += decodeSegment(type, JsonObject(data.mapValues { JsonPrimitive(it.value) }))
+                i = end + 1
+            } else {
+                buf.append(ch)
+                i++
+            }
+        }
+        if (buf.isNotEmpty()) segments += MessageSegment.Text(unescape(buf.toString()))
+        return Message(segments)
+    }
+
+    private fun unescape(s: String): String =
+        s.replace("&amp;", "&")
+            .replace("&#91;", "[")
+            .replace("&#93;", "]")
+            .replace("&#44;", ",")
+
+    private inline fun obj(type: String, build: JsonObjectBuilder.() -> Unit): JsonObject =
+        buildJsonObject {
+            put("type", type)
+            put("data", buildJsonObject(build))
+        }
+}

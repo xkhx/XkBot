@@ -1,0 +1,246 @@
+package top.zoyn.xkbot.app
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.permission.PermissionManager
+import top.zoyn.xkbot.command.BrigadierCommandRegistry
+import top.zoyn.xkbot.command.MessageDispatcher
+import top.zoyn.xkbot.config.HopliteConfigLoader
+import top.zoyn.xkbot.config.XkBotConfig
+import top.zoyn.xkbot.config.loadXkBotConfig
+import top.zoyn.xkbot.console.ConsoleBuiltinCommands
+import top.zoyn.xkbot.console.ConsoleCommandReader
+import top.zoyn.xkbot.core.runtime.RuntimeContext
+import top.zoyn.xkbot.permission.DefaultPermissionManager
+import top.zoyn.xkbot.permission.DefaultProviderEnv
+import top.zoyn.xkbot.permission.SimplePermissionRegistry
+import top.zoyn.xkbot.plugin.JarPluginManager
+import top.zoyn.xkbot.protocol.onebot.OneBotAdapter
+import top.zoyn.xkbot.storage.HikariStorageService
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * 框架最终入口（被 [bootstrap.Main] 反射调用）。
+ *
+ * 暴露两个 JVM 静态方法：
+ * - [start] 接收 String[] 命令行参数，返回退出码（0 正常）。
+ * - [stop] 关停。
+ */
+public object BootstrapMain {
+
+    private val logger = LoggerFactory.getLogger(BootstrapMain::class.java)
+    private val running = AtomicReference<Runtime?>(null)
+    private val readyForStop = CompletableDeferred<Unit>()
+
+    /** [start] 完整退出（含 [Runtime.shutdown]）后释放，供 [stop] 等待 main 线程 join。 */
+    private val stopComplete = CountDownLatch(1)
+
+    /** 等待 [stop] 完成对应 [Runtime.shutdown] 的最长时间，超时让 JVM 强杀。 */
+    private const val STOP_AWAIT_SECONDS: Long = 30L
+
+    @JvmStatic
+    public fun start(args: Array<String>): Int {
+        val configPath = parseConfigPath(args)
+        val pluginsDir = parsePluginsDir(args)
+        val config = loadXkBotConfig(configPath)
+        logger.info("XkBot {} 启动 配置文件={}", "0.1.0-SNAPSHOT", configPath)
+
+        return try {
+            runBlocking {
+                try {
+                    val runtime = Runtime(config, configPath, pluginsDir).also { running.set(it) }
+                    runtime.start()
+                    readyForStop.await()
+                    runtime.shutdown()
+                    0
+                } catch (t: Throwable) {
+                    logger.error("XkBot 启动失败", t)
+                    1
+                }
+            }
+        } finally {
+            stopComplete.countDown()
+        }
+    }
+
+    @JvmStatic
+    public fun stop() {
+        if (!readyForStop.isCompleted) readyForStop.complete(Unit)
+        // 等 start() 内的 runBlocking 跑完 runtime.shutdown 再返回。
+        // 否则 bootstrap 的 shutdown hook 会立刻 close IsolatedClassLoader，
+        // main 线程在协程关停过程中再去加载类就会 NoClassDefFoundError。
+        try {
+            if (!stopComplete.await(STOP_AWAIT_SECONDS, TimeUnit.SECONDS)) {
+                logger.warn("等待 XkBot 关停超时（>{}s），强行返回让 JVM 退出", STOP_AWAIT_SECONDS)
+            }
+        } catch (ie: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun parseConfigPath(args: Array<String>): Path {
+        var idx = args.indexOf("--config")
+        if (idx >= 0 && idx + 1 < args.size) return Paths.get(args[idx + 1])
+        return Paths.get("config.conf")
+    }
+
+    private fun parsePluginsDir(args: Array<String>): Path {
+        var idx = args.indexOf("--plugins-dir")
+        if (idx >= 0 && idx + 1 < args.size) return Paths.get(args[idx + 1])
+        return Paths.get("plugins")
+    }
+
+    /** 单次运行实例。 */
+    private class Runtime(
+        private val config: XkBotConfig,
+        private val configPath: Path,
+        private val pluginsDir: Path,
+    ) : AutoCloseable {
+
+        private val context = RuntimeContext()
+        private val storage = HikariStorageService(config.database)
+        private val permissionRegistry = SimplePermissionRegistry()
+        private val permissionManager: DefaultPermissionManager = DefaultPermissionManager(permissionRegistry)
+        private val commandRegistry = BrigadierCommandRegistry()
+        private val configLoader = HopliteConfigLoader()
+        private var oneBotAdapter: OneBotAdapter? = null
+        private var pluginManager: JarPluginManager? = null
+        private var messageDispatcher: MessageDispatcher? = null
+        private var consoleReader: ConsoleCommandReader? = null
+        private var pluginsCommandHandle: AutoCloseable? = null
+
+        suspend fun start() {
+            // 1. 创建数据目录
+            Files.createDirectories(Paths.get("data"))
+            Files.createDirectories(pluginsDir)
+
+            // 2. 数据库迁移
+            withContext(Dispatchers.IO) { storage.migrate() }
+
+            // 3. 权限：注册 LP 占位 + ServiceLoader 发现 + 激活
+            permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())
+            permissionManager.discoverFromServiceLoader(this.javaClass.classLoader)
+            val providerId = config.permission.provider
+            try {
+                val env = DefaultProviderEnv(
+                    dataDirectory = Paths.get("data"),
+                    configSnapshot = mapOf(
+                        "storageMethod" to config.permission.luckperms.storageMethod,
+                        "autoDownloadDeps" to config.permission.luckperms.autoDownloadDeps,
+                    ),
+                    logger = LoggerFactory.getLogger("Permission.$providerId"),
+                    coroutineContext = context.scope.coroutineContext,
+                    classLoader = this.javaClass.classLoader,
+                )
+                permissionManager.activate(providerId, env)
+            } catch (t: Throwable) {
+                logger.error(
+                    "激活权限提供者 {} 失败：{}；回退到 noop",
+                    providerId,
+                    t.message,
+                )
+                val env = DefaultProviderEnv(
+                    dataDirectory = Paths.get("data"),
+                    configSnapshot = emptyMap(),
+                    logger = LoggerFactory.getLogger("Permission.noop"),
+                    coroutineContext = context.scope.coroutineContext,
+                    classLoader = this.javaClass.classLoader,
+                )
+                permissionManager.activate("noop", env)
+            }
+
+            // 4. 命令系统：监听消息事件
+            messageDispatcher = MessageDispatcher(
+                eventBus = context.eventBus,
+                commands = commandRegistry,
+                permissionService = permissionManager.service,
+                prefixes = config.command.prefixes,
+                insufficientMessage = config.permission.insufficientMessage,
+            ).also { it.start() }
+
+            // 5. 协议层：正向 WS（按配置）
+            if (config.protocol.onebot.forwardWs.enabled) {
+                val cfg = config.protocol.onebot.forwardWs
+                oneBotAdapter = OneBotAdapter.forwardWs(
+                    url = cfg.url,
+                    accessToken = cfg.accessToken,
+                    botId = cfg.botId.takeIf { it != 0L } ?: 0L,
+                    eventBus = context.eventBus,
+                    scope = context.scope,
+                ).also { adapter ->
+                    adapter.start()
+                    context.bots.register(adapter.bot)
+                }
+            } else {
+                logger.warn("OneBot 正向 WebSocket 未启用，框架不会主动连接上游")
+            }
+
+            // 6. 插件
+            pluginManager = JarPluginManager(
+                pluginsDirectory = pluginsDir,
+                bot = oneBotBotClientOrNoOp(),
+                eventBus = context.eventBus,
+                commands = commandRegistry,
+                permissionService = permissionManager.service,
+                permissionRegistry = permissionRegistry,
+                configLoader = configLoader,
+                storage = storage,
+                scheduler = context.scheduler,
+                services = context.services,
+            ).also {
+                it.loadAll()
+                it.enableAll()
+            }
+
+            // 7. 控制台命令：注册 plugins 内置命令，启动 stdin reader
+            pluginsCommandHandle = commandRegistry.register(
+                ConsoleBuiltinCommands.plugins { pluginManager?.loadedDescriptions().orEmpty() }
+            )
+            consoleReader = ConsoleCommandReader(
+                registry = commandRegistry,
+                onExitRequested = { stop() },
+            ).also { it.start() }
+
+            context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.ONLINE)
+            logger.info("XkBot 启动完成")
+        }
+
+        suspend fun shutdown() {
+            context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPING)
+            consoleReader?.stop()
+            pluginsCommandHandle?.runCatching { close() }
+            pluginManager?.disableAll()
+            oneBotAdapter?.stop()
+            storage.close()
+            context.close()
+            context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPED)
+            logger.info("XkBot 已关停")
+        }
+
+        override fun close() {
+            runBlocking { shutdown() }
+        }
+
+        private fun oneBotBotClientOrNoOp(): top.zoyn.xkbot.api.bot.BotClient {
+            val first = context.bots.firstOrNull()?.client
+            if (first != null) return first
+            return NoopBotClient()
+        }
+    }
+
+    private class NoopBotClient : top.zoyn.xkbot.api.bot.BotClient {
+        private val logger = LoggerFactory.getLogger(NoopBotClient::class.java)
+        override suspend fun sendPrivateMessage(userId: Long, message: top.zoyn.xkbot.api.message.Message) =
+            top.zoyn.xkbot.api.bot.MessageReceipt().also { logger.warn("私聊消息未发送（无 Bot 连接）user={}", userId) }
+        override suspend fun sendGroupMessage(groupId: Long, message: top.zoyn.xkbot.api.message.Message) =
+            top.zoyn.xkbot.api.bot.MessageReceipt().also { logger.warn("群消息未发送（无 Bot 连接）group={}", groupId) }
+    }
+}
