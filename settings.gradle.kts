@@ -8,9 +8,15 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // LuckPerms 通过 scripts/setup-luckperms.cmd 发布到 ~/.m2，仅限定 LP
+        // 自身坐标，避免 mavenLocal 命中其他陈旧或意外构件。
+        mavenLocal {
+            content {
+                includeGroup("net.luckperms")
+                includeGroup("me.lucko.luckperms")
+            }
+        }
         mavenCentral()
-        // LuckPerms 自身仓库
-        maven("https://nexus.lucko.me/repository/maven-public/")
         // Mojang Brigadier 仓库
         maven("https://libraries.minecraft.net/")
     }
