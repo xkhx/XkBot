@@ -13,6 +13,7 @@ import top.zoyn.xkbot.api.plugin.ServiceRegistry
 import top.zoyn.xkbot.api.plugin.XkBotPlugin
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
+import top.zoyn.xkbot.storage.PluginMigrationRunner
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -36,6 +37,7 @@ public class JarPluginManager(
     private val storage: StorageService,
     private val scheduler: Scheduler,
     private val services: ServiceRegistry,
+    private val migrationRunner: PluginMigrationRunner = PluginMigrationRunner(storage),
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(JarPluginManager::class.java)
@@ -154,6 +156,10 @@ public class JarPluginManager(
             parent = JarPluginManager::class.java.classLoader,
             apiClassLoader = JarPluginManager::class.java.classLoader,
         )
+
+        // 在 instance 创建之前跑插件 migration，确保 onLoad 看到 schema 已 ready
+        migrationRunner.migratePlugin(record.description.id, classLoader)
+
         val mainClass = classLoader.loadClass(record.description.main)
         val instance = mainClass.getDeclaredConstructor().newInstance()
         require(instance is XkBotPlugin) { "${record.description.main} 必须实现 XkBotPlugin" }

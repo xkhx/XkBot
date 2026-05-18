@@ -14,4 +14,7 @@ dependencies {
     implementation(libs.flyway.core)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.slf4j.api)
+
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

@@ -1,4 +1,9 @@
--- XkBot 框架基线 schema。
--- KV 存储表由 SqlKeyValueStore 在运行时 CREATE IF NOT EXISTS。
-
--- baseline 留空即可：Flyway 仅用于跨版本演进。
+-- XkBot 框架基线 schema
+--
+-- 设计选择：所有表的 DDL 由 storage-impl 内 Exposed `Table` 对象通过
+-- `SchemaUtils.create(...)` 在启动时维护（自动跨 dialect 翻译）。
+-- Flyway 仅用于跨版本演进（V2 / V3 的 ALTER）；本 V1 baseline 故意留空，
+-- 让 Flyway 记录基线 version 但不执行任何 DDL，避免与 Exposed 双写冲突。
+--
+-- 插件 migration 走插件 jar 内 `db/migration/<plugin-id>/`，由
+-- `PluginMigrationRunner` 在 plugin loadOne 时执行，与本框架 baseline 互不影响。
