@@ -166,21 +166,32 @@ public object BootstrapMain {
                 insufficientMessage = config.permission.insufficientMessage,
             ).also { it.start() }
 
-            // 5. 协议层：正向 WS（按配置）
-            if (config.protocol.onebot.forwardWs.enabled) {
-                val cfg = config.protocol.onebot.forwardWs
-                oneBotAdapter = OneBotAdapter.forwardWs(
-                    url = cfg.url,
-                    accessToken = cfg.accessToken,
-                    botId = cfg.botId.takeIf { it != 0L } ?: 0L,
+            // 5. 协议层：按配置启动正向 WS / 反向 WS
+            val onebot = config.protocol.onebot
+            if (onebot.forwardWs.enabled || onebot.reverseWs.enabled) {
+                val adapter = OneBotAdapter(
                     eventBus = context.eventBus,
-                    scope = context.scope,
-                ).also { adapter ->
-                    adapter.start()
-                    context.bots.register(adapter.bot)
+                    parentScope = context.scope,
+                    botRegistry = context.bots,
+                )
+                if (onebot.forwardWs.enabled) {
+                    adapter.addForwardWs(
+                        url = onebot.forwardWs.url,
+                        accessToken = onebot.forwardWs.accessToken,
+                    )
                 }
+                if (onebot.reverseWs.enabled) {
+                    adapter.addReverseWs(
+                        host = onebot.reverseWs.host,
+                        port = onebot.reverseWs.port,
+                        path = onebot.reverseWs.path,
+                        accessToken = onebot.reverseWs.accessToken,
+                    )
+                }
+                adapter.start()
+                oneBotAdapter = adapter
             } else {
-                logger.warn("OneBot 正向 WebSocket 未启用，框架不会主动连接上游")
+                logger.warn("OneBot 正向 / 反向 WebSocket 都未启用，框架不会与上游交互")
             }
 
             // 6. 插件

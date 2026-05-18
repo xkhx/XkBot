@@ -1,0 +1,225 @@
+package top.zoyn.xkbot.protocol.onebot
+
+import io.ktor.server.application.install
+import io.ktor.server.cio.CIO
+import io.ktor.server.cio.CIOApplicationEngine
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.request.header
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.server.websocket.WebSocketServerSession
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.bot.Bot
+import top.zoyn.xkbot.api.bot.BotClient
+import top.zoyn.xkbot.api.event.EventBus
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * OneBot v11 反向 WebSocket 服务端。
+ *
+ * 等待上游（NapCat / Lagrange / go-cqhttp）反向连入；每条入站连接单独成为一条
+ * [OneBotConnection]，独立握手 + 注册 Bot。
+ *
+ * - 鉴权：`Authorization: Bearer <token>` 或查询参数 `access_token=<token>`，与 [accessToken]
+ *   不匹配立刻 close 1008
+ * - selfId 来源：优先读 `X-Self-ID` header（OneBot 反向 WS 标准）；缺失则发 `get_login_info`
+ *   兜底
+ * - 多连接：同一服务端实例可同时接受多个上游连接（例如同一框架代理多个机器人账号）
+ *
+ * 设计点：[OneBotReverseWsServer] 自身实现 [OneBotConnection]，但其 [botFlow] 是把所有
+ * 入站连接的 botFlow merge 起来。Adapter 拿到 Connected/Disconnected 后正常注册到
+ * [top.zoyn.xkbot.core.bot.BotRegistry]，与正向连接同等待遇。
+ */
+internal class OneBotReverseWsServer(
+    private val host: String,
+    private val port: Int,
+    private val path: String,
+    private val accessToken: String,
+    private val eventBus: EventBus,
+    parentScope: CoroutineScope? = null,
+) : OneBotConnection {
+
+    private val logger = LoggerFactory.getLogger(OneBotReverseWsServer::class.java)
+    private val supervisor = SupervisorJob(parentScope?.coroutineContext?.get(Job))
+    private val scope = (parentScope ?: CoroutineScope(supervisor + Dispatchers.IO))
+    private val running = MutableStateFlow(false)
+    private val connectionSeq = AtomicInteger()
+
+    // replay=4 让握手早于 OneBotAdapter 订阅时事件不丢；下游 register/unregister 操作是幂等的，
+    // 后订阅者拿到陈旧 Connected/Disconnected 没问题
+    private val mergedFlow = MutableSharedFlow<BotPresence>(replay = 4, extraBufferCapacity = 32)
+
+    @Volatile
+    private var engine: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+
+    override val sessionLabel: String = "reverse:$host:$port$path"
+    override val botFlow: Flow<BotPresence> = mergedFlow.asSharedFlow()
+
+    override suspend fun start() {
+        if (!running.compareAndSet(expect = false, update = true)) return
+        val server = embeddedServer(CIO, host = host, port = port) {
+            install(WebSockets)
+            routing {
+                webSocket(path) {
+                    handleSession(this)
+                }
+            }
+        }
+        engine = server
+        // 非阻塞启动：CIO server 的 start(wait=false) 在内部协程跑，不阻塞调用方
+        server.start(wait = false)
+        logger.info("OneBot 反向 WS 服务已启动 host={} port={} path={}", host, port, path)
+    }
+
+    override fun close() {
+        running.value = false
+        engine?.stop(gracePeriodMillis = 1000, timeoutMillis = 3000)
+        engine = null
+        if (supervisor.isActive) supervisor.cancel()
+    }
+
+    private suspend fun handleSession(session: WebSocketServerSession) {
+        // 鉴权
+        if (!authorize(session)) {
+            session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "access_token 不匹配"))
+            return
+        }
+        val connId = connectionSeq.incrementAndGet()
+        val label = "reverse#$connId@${session.call.request.local.remoteAddress}"
+        logger.info("[{}] 反向 WS 入站连接已建立", label)
+
+        val connection = ReverseConnection(
+            session = session,
+            sessionLabel = label,
+            eventBus = eventBus,
+            scope = scope,
+            mergedFlow = mergedFlow,
+        )
+        connection.run()
+    }
+
+    private fun authorize(session: WebSocketServerSession): Boolean {
+        if (accessToken.isEmpty()) return true
+        val header = session.call.request.header("Authorization")
+        val bearer = header?.removePrefix("Bearer ")?.trim()
+        if (bearer == accessToken) return true
+        val query = session.call.request.queryParameters["access_token"]
+        return query == accessToken
+    }
+}
+
+/**
+ * 单条反向 WS 入站连接。内部类，不实现 [OneBotConnection] 接口（lifecycle 由父 server 管理），
+ * 但负责自己的握手 + 读循环 + 把 Bot presence 上推到父 server 的合并 flow。
+ */
+private class ReverseConnection(
+    private val session: WebSocketServerSession,
+    private val sessionLabel: String,
+    private val eventBus: EventBus,
+    private val scope: CoroutineScope,
+    private val mergedFlow: MutableSharedFlow<BotPresence>,
+) : OneBotActionSender {
+
+    private val logger = LoggerFactory.getLogger(ReverseConnection::class.java)
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
+    private val seq = AtomicLong()
+
+    private val currentBot = MutableStateFlow<Bot?>(null)
+    private val client: BotClient = OneBotBotClient(this)
+
+    suspend fun run() {
+        // selfId 优先来自 header
+        val headerSelfId = session.call.request.header("X-Self-ID")?.toLongOrNull()
+        if (headerSelfId != null && headerSelfId != 0L) {
+            val bot: Bot = OneBotBot(headerSelfId, client)
+            currentBot.value = bot
+            mergedFlow.tryEmit(BotPresence.Connected(bot, sessionLabel))
+            logger.info("[{}] 通过 X-Self-ID 完成握手 selfId={}", sessionLabel, headerSelfId)
+        }
+
+        val handshakeJob = if (headerSelfId == null || headerSelfId == 0L) {
+            scope.launch {
+                runCatching { performHandshakeViaAction() }
+                    .onFailure { logger.warn("[{}] get_login_info 握手失败：{}", sessionLabel, it.message) }
+            }
+        } else null
+
+        try {
+            runIncomingLoop(
+                session = session,
+                sessionLabel = sessionLabel,
+                eventBus = eventBus,
+                botSupplier = { currentBot.value },
+                pending = pending,
+                scope = scope,
+                logger = logger,
+                json = json,
+            )
+        } finally {
+            handshakeJob?.cancel()
+            val lostId = currentBot.value?.id ?: 0L
+            currentBot.value = null
+            mergedFlow.tryEmit(BotPresence.Disconnected(lostId, sessionLabel))
+            logger.info("[{}] 反向 WS 连接已关闭", sessionLabel)
+        }
+    }
+
+    private suspend fun performHandshakeViaAction() {
+        val resp = sendAction(GetLoginInfo) as? JsonObject
+            ?: error("get_login_info 响应非 JsonObject")
+        val data = resp["data"] as? JsonObject ?: error("get_login_info 响应缺少 data")
+        val selfId = (data["user_id"] as? JsonPrimitive)?.content?.toLongOrNull()
+            ?: error("get_login_info 响应缺少 user_id")
+        val bot: Bot = OneBotBot(selfId, client)
+        currentBot.value = bot
+        mergedFlow.tryEmit(BotPresence.Connected(bot, sessionLabel))
+        logger.info("[{}] 通过 get_login_info 完成握手 selfId={}", sessionLabel, selfId)
+    }
+
+    override suspend fun sendAction(action: OneBotAction<*>): JsonElement {
+        val echo = "xkbot-rev-" + seq.incrementAndGet()
+        val deferred = CompletableDeferred<JsonElement>()
+        pending[echo] = deferred
+        val body = buildJsonObject {
+            put("action", action.action)
+            put("params", action.params())
+            put("echo", echo)
+        }
+        val text = body.toString()
+        logger.debug("→ [{}] 发送动作 echo={} action={}", sessionLabel, echo, action.action)
+        session.send(Frame.Text(text))
+        return try {
+            withTimeout(15.seconds) { deferred.await() }
+        } finally {
+            pending.remove(echo)
+        }
+    }
+}
