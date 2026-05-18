@@ -129,6 +129,13 @@ public object BootstrapMain {
             permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())
             permissionManager.discoverFromServiceLoader(this.javaClass.classLoader)
             val providerId = config.permission.provider
+            if (providerId == "noop") {
+                logger.warn(
+                    "权限提供者为 noop：所有需要权限的命令仅依据声明的默认值生效，" +
+                        "且无法 setPermission；生产环境请把 permission.provider 切换到 luckperms " +
+                        "或注册自定义 provider"
+                )
+            }
             try {
                 val env = DefaultProviderEnv(
                     dataDirectory = Paths.get("data"),
