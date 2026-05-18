@@ -1,4 +1,4 @@
-package top.zoyn.xkbot.command
+package top.zoyn.xkbot.api.command.dsl
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -6,14 +6,14 @@ import top.zoyn.xkbot.api.message.Message
 import top.zoyn.xkbot.api.message.MessageSegment
 
 /**
- * 验证 [MessageDispatcher.encodeWithPlaceholders] 把消息段切成 payload + 段索引表的逻辑。
+ * 验证 [MessagePayloadEncoding.encodeWithPlaceholders] 把消息段切成 payload + 段索引表的逻辑。
  */
-class MessageDispatcherSegmentTest {
+class MessagePayloadEncodingTest {
 
     @Test
     fun textOnlyKeepsAsIs() {
         val msg = Message(listOf(MessageSegment.Text("/ping arg")))
-        val (text, refs) = MessageDispatcher.encodeWithPlaceholders(msg)
+        val (text, refs) = MessagePayloadEncoding.encodeWithPlaceholders(msg)
         assertEquals("/ping arg", text)
         assertEquals(emptyList<MessageSegment>(), refs)
     }
@@ -28,7 +28,7 @@ class MessageDispatcherSegmentTest {
                 MessageSegment.At(qq = 67890),
             ),
         )
-        val (text, refs) = MessageDispatcher.encodeWithPlaceholders(msg)
+        val (text, refs) = MessagePayloadEncoding.encodeWithPlaceholders(msg)
         // 占位符格式：\u0000<idx>\u0000
         assertEquals("/ban \u00000\u0000 5m \u00001\u0000", text)
         assertEquals(2, refs.size)
@@ -45,7 +45,7 @@ class MessageDispatcherSegmentTest {
                 MessageSegment.Reply(messageId = "abc"),
             ),
         )
-        val (text, refs) = MessageDispatcher.encodeWithPlaceholders(msg)
+        val (text, refs) = MessagePayloadEncoding.encodeWithPlaceholders(msg)
         assertEquals("\u00000\u0000hello\u00001\u0000", text)
         assertEquals(2, refs.size)
         assertEquals("image", refs[0].type)

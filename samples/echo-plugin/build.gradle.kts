@@ -1,23 +1,11 @@
 plugins {
     id("xkbot.kotlin-conventions")
-    kotlin("plugin.serialization")
 }
 
 dependencies {
-    compileOnly(project(":api:core-api"))
-    compileOnly(project(":api:command-api"))
-    compileOnly(project(":api:permission-api"))
+    // 仅依赖 plugin-api：它通过 api(...) 透传所有 API 模块、DSL（command-api）、coroutines、
+    // serialization、slf4j-api、brigadier。插件 jar 因此不需要直接依赖任何 core/ 实现模块。
     compileOnly(project(":api:plugin-api"))
-    compileOnly(project(":api:config-api"))
-    compileOnly(project(":api:storage-api"))
-
-    // DSL 在 command-brigadier 模块；插件需要在编译期看到，但运行时由框架提供。
-    compileOnly(project(":core:command-brigadier"))
-    compileOnly(libs.brigadier)
-
-    compileOnly(libs.kotlinx.coroutines.core)
-    compileOnly(libs.kotlinx.serialization.core)
-    compileOnly(libs.slf4j.api)
 }
 
 tasks.jar {

@@ -1,4 +1,4 @@
-package top.zoyn.xkbot.command.dsl
+package top.zoyn.xkbot.api.command.dsl
 
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.exceptions.CommandSyntaxException

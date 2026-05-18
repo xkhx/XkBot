@@ -1,4 +1,4 @@
-package top.zoyn.xkbot.command.dsl
+package top.zoyn.xkbot.api.command.dsl
 
 import com.mojang.brigadier.StringReader
 import com.mojang.brigadier.arguments.ArgumentType
@@ -10,7 +10,6 @@ import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.QQUser
 import top.zoyn.xkbot.api.message.Message
 import top.zoyn.xkbot.api.message.MessageSegment
-import top.zoyn.xkbot.command.MessageDispatcher
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 
@@ -54,7 +53,7 @@ private object UserArgumentType : ArgumentType<QQUser> {
 
     override fun parse(reader: StringReader): QQUser {
         // 优先识别占位符
-        if (reader.canRead() && reader.peek() == MessageDispatcher.PLACEHOLDER_SENTINEL) {
+        if (reader.canRead() && reader.peek() == MessagePayloadEncoding.PLACEHOLDER_SENTINEL) {
             val idx = readPlaceholderIndex(reader) ?: throw INVALID.createWithContext(reader)
             // 真实回查在 getArgument 阶段拿不到 source；这里只先把 index 编进 QQUser.qq，
             // 然后在解析完成后通过 wrapper 回查。Brigadier 的 ArgumentType 没法访问 source，
@@ -161,7 +160,7 @@ public fun CommandContext<CommandSource>.messageArg(name: String): Message {
 
 private fun decodePlaceholders(text: String, refs: List<MessageSegment>): Message {
     val builder = mutableListOf<MessageSegment>()
-    val pattern = MessageDispatcher.PLACEHOLDER_PATTERN
+    val pattern = MessagePayloadEncoding.PLACEHOLDER_PATTERN
     var cursor = 0
     for (match in pattern.findAll(text)) {
         val before = text.substring(cursor, match.range.first)
@@ -180,7 +179,7 @@ private fun decodePlaceholders(text: String, refs: List<MessageSegment>): Messag
 
 private fun readPlaceholderIndex(reader: StringReader): Int? {
     val mark = reader.cursor
-    if (!reader.canRead() || reader.peek() != MessageDispatcher.PLACEHOLDER_SENTINEL) {
+    if (!reader.canRead() || reader.peek() != MessagePayloadEncoding.PLACEHOLDER_SENTINEL) {
         return null
     }
     reader.skip()
@@ -191,7 +190,7 @@ private fun readPlaceholderIndex(reader: StringReader): Int? {
         return null
     }
     val numStr = reader.string.substring(start, reader.cursor)
-    if (!reader.canRead() || reader.peek() != MessageDispatcher.PLACEHOLDER_SENTINEL) {
+    if (!reader.canRead() || reader.peek() != MessagePayloadEncoding.PLACEHOLDER_SENTINEL) {
         reader.cursor = mark
         return null
     }

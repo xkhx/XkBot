@@ -4,13 +4,13 @@ import top.zoyn.xkbot.api.event.GroupMessageEvent
 import top.zoyn.xkbot.api.event.subscribe
 import top.zoyn.xkbot.api.plugin.PluginContext
 import top.zoyn.xkbot.api.plugin.XkBotPlugin
-import top.zoyn.xkbot.command.dsl.SINGLE_SUCCESS
-import top.zoyn.xkbot.command.dsl.commands
+import top.zoyn.xkbot.api.command.dsl.SINGLE_SUCCESS
+import top.zoyn.xkbot.api.command.dsl.commands
 
 /**
  * 示例插件：演示命令、事件订阅。
  */
-class EchoPlugin : XkBotPlugin {
+public class EchoPlugin : XkBotPlugin {
 
     private val closeables = mutableListOf<AutoCloseable>()
 
