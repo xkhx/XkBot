@@ -1,0 +1,238 @@
+package top.zoyn.xkbot.protocol.onebot
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import top.zoyn.xkbot.api.bot.Bot
+import top.zoyn.xkbot.api.bot.BotClient
+import top.zoyn.xkbot.api.bot.MessageReceipt
+import top.zoyn.xkbot.api.event.BotLifecycleEvent
+import top.zoyn.xkbot.api.event.Event
+import top.zoyn.xkbot.api.event.EventBus
+import top.zoyn.xkbot.api.event.EventPriority
+import top.zoyn.xkbot.api.event.FriendRequestEvent
+import top.zoyn.xkbot.api.event.GroupAdminChangeEvent
+import top.zoyn.xkbot.api.event.GroupDecreaseEvent
+import top.zoyn.xkbot.api.event.GroupIncreaseEvent
+import top.zoyn.xkbot.api.event.GroupMessageEvent
+import top.zoyn.xkbot.api.event.GroupMessageRecallEvent
+import top.zoyn.xkbot.api.event.GroupMuteEvent
+import top.zoyn.xkbot.api.event.GroupRequestEvent
+import top.zoyn.xkbot.api.event.ListenerRegistration
+import top.zoyn.xkbot.api.event.PrivateMessageRecallEvent
+import top.zoyn.xkbot.api.message.Message
+
+/**
+ * 验证 [OneBotEventDispatcher] 把各种 OneBot 上行 JSON 转成正确事件类型。
+ *
+ * 不启 ws，直接把 JSON 喂给 dispatcher，[RecordingEventBus] 收集发布到 EventBus 的事件。
+ */
+class OneBotEventDispatcherTest {
+
+    private val bot: Bot = TestBot()
+    private val bus = RecordingEventBus()
+    private val dispatcher = OneBotEventDispatcher(bot, bus)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun feed(raw: String) = runBlocking { dispatcher.dispatch(json.parseToJsonElement(raw)) }
+
+    // ---------------- 消息（保留现有覆盖）----------------
+
+    @Test
+    fun groupMessageEventPublished() {
+        feed(
+            """
+            {"post_type":"message","message_type":"group","group_id":1,"user_id":2,
+             "message_id":"m","sender":{"nickname":"alice"},"message":"hi"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupMessageEvent
+        assertEquals(1L, e.groupId)
+        assertEquals(2L, e.senderId)
+        assertEquals("alice", e.senderNickname)
+        assertEquals("m", e.messageId)
+    }
+
+    // ---------------- 通知 ----------------
+
+    @Test
+    fun groupIncreaseInviteSubtype() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_increase","sub_type":"invite",
+             "group_id":1,"user_id":2,"operator_id":3}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupIncreaseEvent
+        assertEquals(1L, e.groupId)
+        assertEquals(2L, e.userId)
+        assertEquals(3L, e.operatorId)
+        assertEquals(GroupIncreaseEvent.SubType.INVITE, e.subType)
+    }
+
+    @Test
+    fun groupDecreaseKickMeSubtype() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_decrease","sub_type":"kick_me",
+             "group_id":1,"user_id":2,"operator_id":3}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupDecreaseEvent
+        assertEquals(GroupDecreaseEvent.SubType.KICK_ME, e.subType)
+    }
+
+    @Test
+    fun groupRecallEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_recall",
+             "group_id":1,"user_id":2,"operator_id":3,"message_id":"abc"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupMessageRecallEvent
+        assertEquals(1L, e.groupId)
+        assertEquals(2L, e.userId)
+        assertEquals(3L, e.operatorId)
+        assertEquals("abc", e.messageId)
+    }
+
+    @Test
+    fun friendRecallEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"friend_recall","user_id":2,"message_id":"abc"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as PrivateMessageRecallEvent
+        assertEquals(2L, e.userId)
+        assertEquals("abc", e.messageId)
+    }
+
+    @Test
+    fun groupBanEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_ban","group_id":1,
+             "user_id":2,"operator_id":3,"duration":600}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupMuteEvent
+        assertEquals(600L, e.durationSeconds)
+    }
+
+    @Test
+    fun groupAdminSetSubtype() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_admin","sub_type":"set",
+             "group_id":1,"user_id":2}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupAdminChangeEvent
+        assertEquals(GroupAdminChangeEvent.SubType.SET, e.subType)
+    }
+
+    @Test
+    fun unknownNoticeSubtypeFallsBackToUnknown() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_increase","sub_type":"weird_value",
+             "group_id":1,"user_id":2,"operator_id":3}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupIncreaseEvent
+        assertEquals(GroupIncreaseEvent.SubType.UNKNOWN, e.subType)
+    }
+
+    @Test
+    fun unknownNoticeTypeIgnored() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"some_new_thing","group_id":1}
+            """.trimIndent()
+        )
+        assertTrue(bus.captured.isEmpty())
+    }
+
+    // ---------------- 请求 ----------------
+
+    @Test
+    fun friendRequestEvent() {
+        feed(
+            """
+            {"post_type":"request","request_type":"friend","user_id":2,
+             "comment":"加个好友","flag":"abc"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as FriendRequestEvent
+        assertEquals(2L, e.userId)
+        assertEquals("加个好友", e.comment)
+        assertEquals("abc", e.flag)
+    }
+
+    @Test
+    fun groupRequestInviteSubtype() {
+        feed(
+            """
+            {"post_type":"request","request_type":"group","sub_type":"invite",
+             "group_id":1,"user_id":2,"comment":"邀请","flag":"xyz"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupRequestEvent
+        assertEquals(GroupRequestEvent.SubType.INVITE, e.subType)
+        assertEquals("xyz", e.flag)
+    }
+
+    // ---------------- 元事件 ----------------
+
+    @Test
+    fun heartbeatNotPublished() {
+        feed(
+            """
+            {"post_type":"meta_event","meta_event_type":"heartbeat","interval":5000}
+            """.trimIndent()
+        )
+        assertTrue(bus.captured.isEmpty(), "心跳不应该发到 EventBus")
+    }
+
+    @Test
+    fun lifecycleConnectPublished() {
+        feed(
+            """
+            {"post_type":"meta_event","meta_event_type":"lifecycle","sub_type":"connect"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single()
+        assertInstanceOf(BotLifecycleEvent::class.java, e)
+        assertEquals(BotLifecycleEvent.SubType.CONNECT, (e as BotLifecycleEvent).subType)
+    }
+
+    // ---------------- 测试用 stub ----------------
+
+    private class TestBot : Bot {
+        override val id: Long = 0L
+        override val platform: String = "test"
+        override val client: BotClient = object : BotClient {
+            override suspend fun sendPrivateMessage(userId: Long, message: Message): MessageReceipt = MessageReceipt(null)
+            override suspend fun sendGroupMessage(groupId: Long, message: Message): MessageReceipt = MessageReceipt(null)
+        }
+    }
+
+    /** 简单的 [EventBus] stub：只记录所有 publish 的事件，不分派给监听器。 */
+    private class RecordingEventBus : EventBus {
+        val captured: MutableList<Event> = mutableListOf()
+        override fun <E : Event> subscribe(
+            eventType: Class<E>,
+            priority: EventPriority,
+            listener: suspend (E) -> Unit,
+        ): ListenerRegistration = ListenerRegistration { /* noop */ }
+
+        override suspend fun publish(event: Event) {
+            captured += event
+        }
+    }
+}

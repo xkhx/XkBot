@@ -24,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,6 +33,8 @@ import kotlinx.serialization.json.put
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.Bot
 import top.zoyn.xkbot.api.bot.BotClient
+import top.zoyn.xkbot.api.bot.BotLoginInfo
+import top.zoyn.xkbot.api.bot.GroupMemberInfo
 import top.zoyn.xkbot.api.bot.MessageReceipt
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.message.Message
@@ -231,6 +234,94 @@ private class OneBotBotClient(
         val resp = ws.sendAction(SendGroupMsg(groupId, message)) as? JsonObject
         warnIfFailed(resp, "send_group_msg group=$groupId")
         return MessageReceipt(extractMessageId(resp))
+    }
+
+    override suspend fun deleteMessage(messageId: String) {
+        val resp = ws.sendAction(DeleteMsg(messageId)) as? JsonObject
+        warnIfFailed(resp, "delete_msg id=$messageId")
+    }
+
+    override suspend fun setGroupBan(groupId: Long, userId: Long, durationSeconds: Long) {
+        val resp = ws.sendAction(SetGroupBan(groupId, userId, durationSeconds)) as? JsonObject
+        warnIfFailed(resp, "set_group_ban group=$groupId user=$userId duration=$durationSeconds")
+    }
+
+    override suspend fun setGroupKick(groupId: Long, userId: Long, rejectAddRequest: Boolean) {
+        val resp = ws.sendAction(SetGroupKick(groupId, userId, rejectAddRequest)) as? JsonObject
+        warnIfFailed(resp, "set_group_kick group=$groupId user=$userId")
+    }
+
+    override suspend fun setGroupWholeBan(groupId: Long, enable: Boolean) {
+        val resp = ws.sendAction(SetGroupWholeBan(groupId, enable)) as? JsonObject
+        warnIfFailed(resp, "set_group_whole_ban group=$groupId enable=$enable")
+    }
+
+    override suspend fun handleFriendRequest(flag: String, approve: Boolean, remark: String?) {
+        val resp = ws.sendAction(SetFriendAddRequest(flag, approve, remark)) as? JsonObject
+        warnIfFailed(resp, "set_friend_add_request flag=$flag approve=$approve")
+    }
+
+    override suspend fun handleGroupRequest(
+        flag: String,
+        subType: String,
+        approve: Boolean,
+        reason: String?,
+    ) {
+        val resp = ws.sendAction(SetGroupAddRequest(flag, subType, approve, reason)) as? JsonObject
+        warnIfFailed(resp, "set_group_add_request flag=$flag subType=$subType approve=$approve")
+    }
+
+    override suspend fun getLoginInfo(): BotLoginInfo {
+        val resp = ws.sendAction(GetLoginInfo) as? JsonObject
+            ?: throw IllegalStateException("OneBot get_login_info 响应非 JsonObject")
+        warnIfFailed(resp, "get_login_info")
+        val data = resp["data"] as? JsonObject
+            ?: throw IllegalStateException("OneBot get_login_info 响应缺少 data")
+        return BotLoginInfo(
+            userId = (data["user_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+            nickname = (data["nickname"] as? JsonPrimitive)?.content.orEmpty(),
+        )
+    }
+
+    override suspend fun getGroupMemberInfo(
+        groupId: Long,
+        userId: Long,
+        noCache: Boolean,
+    ): GroupMemberInfo? {
+        val resp = ws.sendAction(GetGroupMemberInfo(groupId, userId, noCache)) as? JsonObject
+        if (!isOk(resp)) {
+            warnIfFailed(resp, "get_group_member_info group=$groupId user=$userId")
+            return null
+        }
+        val data = resp?.get("data") as? JsonObject ?: return null
+        return parseGroupMemberInfo(data)
+    }
+
+    override suspend fun getGroupMemberList(groupId: Long): List<GroupMemberInfo> {
+        val resp = ws.sendAction(GetGroupMemberList(groupId)) as? JsonObject
+        if (!isOk(resp)) {
+            warnIfFailed(resp, "get_group_member_list group=$groupId")
+            return emptyList()
+        }
+        val data = resp?.get("data") as? JsonArray ?: return emptyList()
+        return data.mapNotNull { it as? JsonObject }.map(::parseGroupMemberInfo)
+    }
+
+    private fun parseGroupMemberInfo(data: JsonObject): GroupMemberInfo = GroupMemberInfo(
+        groupId = (data["group_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+        userId = (data["user_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+        nickname = (data["nickname"] as? JsonPrimitive)?.content.orEmpty(),
+        card = (data["card"] as? JsonPrimitive)?.content.orEmpty(),
+        role = GroupMemberInfo.Role.fromRaw((data["role"] as? JsonPrimitive)?.content),
+        joinTime = (data["join_time"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+        lastSentTime = (data["last_sent_time"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+        titleSpecial = (data["title"] as? JsonPrimitive)?.content.orEmpty(),
+    )
+
+    private fun isOk(resp: JsonObject?): Boolean {
+        if (resp == null) return false
+        val status = (resp["status"] as? JsonPrimitive)?.content ?: return false
+        return status == "ok"
     }
 
     private fun warnIfFailed(resp: JsonObject?, ctx: String) {

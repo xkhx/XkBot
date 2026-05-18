@@ -14,6 +14,10 @@ public interface BotEvent : Event {
     public val bot: Bot
 }
 
+// ---------------------------------------------------------------------------
+// 消息事件
+// ---------------------------------------------------------------------------
+
 /**
  * 消息事件基础接口。第一版仅区分群消息 / 私聊消息。
  */
@@ -59,10 +63,163 @@ public data class PrivateMessageEvent(
     }
 }
 
-/** 通知 / 请求 / 元事件。本轮仅作为 sealed 占位。 */
+// ---------------------------------------------------------------------------
+// 通知事件（NoticeEvent）
+//
+// 对应 OneBot v11 `post_type=notice`。子类型枚举遇到未知值落 [UNKNOWN]，
+// 不抛异常，避免协议实现差异（go-cqhttp / Lagrange / NapCat）让框架挂掉。
+// ---------------------------------------------------------------------------
+
 public sealed interface NoticeEvent : BotEvent
-public sealed interface RequestEvent : BotEvent
+
+/** 群成员增加（入群）。 */
+public data class GroupIncreaseEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    /** 邀请人 / 同意人；自己邀请自己时与 [userId] 相同。 */
+    public val operatorId: Long,
+    public val subType: SubType,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent {
+    public enum class SubType { APPROVE, INVITE, UNKNOWN }
+}
+
+/** 群成员减少（退群 / 被踢）。 */
+public data class GroupDecreaseEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val operatorId: Long,
+    public val subType: SubType,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent {
+    public enum class SubType { LEAVE, KICK, KICK_ME, UNKNOWN }
+}
+
+/** 群消息撤回。 */
+public data class GroupMessageRecallEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val operatorId: Long,
+    public val messageId: String,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent
+
+/** 私聊消息撤回。 */
+public data class PrivateMessageRecallEvent(
+    override val bot: Bot,
+    public val userId: Long,
+    public val messageId: String,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent
+
+/**
+ * 群禁言 / 解禁。
+ *
+ * - [userId] 为 0 表示全员禁言开关；其它值表示对应成员被禁言/解禁
+ * - [durationSeconds] 为 0 表示解禁，否则为禁言时长
+ */
+public data class GroupMuteEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val operatorId: Long,
+    public val durationSeconds: Long,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent
+
+/** 群管理员变动。 */
+public data class GroupAdminChangeEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val subType: SubType,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent {
+    public enum class SubType { SET, UNSET, UNKNOWN }
+}
+
+// ---------------------------------------------------------------------------
+// 请求事件（RequestEvent）
+//
+// `flag` 是 OneBot 给的处理凭据（opaque 字符串），原样透传给底层 set_*_add_request。
+// `accept` / `reject` 直接桥到 [BotClient]，插件作者无需关心底层动作名。
+// ---------------------------------------------------------------------------
+
+public sealed interface RequestEvent : BotEvent {
+    /** OneBot 处理凭据。 */
+    public val flag: String
+
+    /** 同意请求。 */
+    public suspend fun accept(reason: String? = null)
+
+    /** 拒绝请求。 */
+    public suspend fun reject(reason: String? = null)
+}
+
+/** 加好友请求。 */
+public data class FriendRequestEvent(
+    override val bot: Bot,
+    public val userId: Long,
+    public val comment: String,
+    override val flag: String,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : RequestEvent {
+    override suspend fun accept(reason: String?) {
+        bot.client.handleFriendRequest(flag, approve = true, remark = reason)
+    }
+
+    override suspend fun reject(reason: String?) {
+        bot.client.handleFriendRequest(flag, approve = false, remark = reason)
+    }
+}
+
+/** 加群请求 / 邀请。 */
+public data class GroupRequestEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val subType: SubType,
+    public val comment: String,
+    override val flag: String,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : RequestEvent {
+    public enum class SubType(public val raw: String) {
+        ADD("add"), INVITE("invite"), UNKNOWN("");
+    }
+
+    override suspend fun accept(reason: String?) {
+        bot.client.handleGroupRequest(flag, subType.raw, approve = true, reason = reason)
+    }
+
+    override suspend fun reject(reason: String?) {
+        bot.client.handleGroupRequest(flag, subType.raw, approve = false, reason = reason)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 元事件（MetaEvent）
+//
+// OneBot 心跳（meta_event_type=heartbeat）由协议层 fast-path 丢弃，不发布到 EventBus；
+// 这里只覆盖 lifecycle。
+// ---------------------------------------------------------------------------
+
 public sealed interface MetaEvent : BotEvent
+
+/** Bot 连接生命周期。 */
+public data class BotLifecycleEvent(
+    override val bot: Bot,
+    public val subType: SubType,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : MetaEvent {
+    public enum class SubType { ENABLE, DISABLE, CONNECT, UNKNOWN }
+}
+
+// ---------------------------------------------------------------------------
+// 框架事件
+// ---------------------------------------------------------------------------
 
 /** 插件抛出未处理异常时框架发布的事件。 */
 public data class PluginErrorEvent(
