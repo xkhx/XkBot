@@ -3,8 +3,6 @@ package top.zoyn.xkbot.permission.luckperms
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -16,6 +14,7 @@ import top.zoyn.xkbot.api.permission.Tristate
 import top.zoyn.xkbot.api.permission.UserSubject
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -23,12 +22,19 @@ import kotlin.coroutines.CoroutineContext
  * 1. attach 后类加载器拓扑符合预期：LP 接口走 lp-CL，自家 BotLuckPermsBootstrap 走 framework-CL。
  * 2. attach → close → attach 幂等。
  * 3. attach 失败时 [LuckPermsPermissionProvider.start] 不让框架崩溃。
+ *
+ * 性能：成功路径用共享缓存目录 `build/lp-test-libs/runtime`，避免每个测试 60s 重复下载；
+ * 容错路径用 @TempDir，因为它本来就只创建空目录然后触发失败。
  */
 class LuckPermsRuntimeTest {
 
+    private fun sharedDataDir(): Path = Paths.get("build", "lp-test-libs", "runtime")
+        .toAbsolutePath()
+        .also { Files.createDirectories(it) }
+
     @Test
-    fun `attach succeeds and verifies classloader topology`(@TempDir dataDir: Path) {
-        val env = TestProviderEnv(dataDir)
+    fun `attach succeeds and verifies classloader topology`() {
+        val env = TestProviderEnv(sharedDataDir())
         val runtime = LuckPermsRuntime.attach(env)
         runtime.use {
             // LP 接口在 child URL（common.jar）上 → child-first 命中
@@ -47,8 +53,8 @@ class LuckPermsRuntimeTest {
     }
 
     @Test
-    fun `attach close attach is idempotent`(@TempDir dataDir: Path) {
-        val env = TestProviderEnv(dataDir)
+    fun `attach close attach is idempotent`() {
+        val env = TestProviderEnv(sharedDataDir())
         val first = LuckPermsRuntime.attach(env)
         first.close()
         val second = LuckPermsRuntime.attach(env)

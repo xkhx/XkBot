@@ -28,16 +28,17 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     private var runtime: LuckPermsRuntime? = null
 
     override val id: String = "luckperms"
-    override val displayName: String = "LuckPerms（阶段 6b-1：ClassLoader 隔离已就绪；权限查询将在 M6b-2 启用）"
+    override val displayName: String = "LuckPerms（阶段 6b-2-A：lp-CL 含 LP common + 传递依赖；权限查询将在 M6b-2-B 启用）"
 
     override suspend fun start(env: ProviderEnv) {
         try {
             val attached = LuckPermsRuntime.attach(env)
             runtime = attached
             env.logger.info(
-                "LuckPerms runtime attached (stage 6b-1: ClassLoader 隔离已就绪；" +
-                    "plugin.enable 与 check 桥接将在 M6b-2 启用，当前权限查询仍返回 UNDEFINED). " +
+                "LuckPerms runtime attached (stage 6b-2-A: {} 个 jar 已挂入 lp-CL，含 LP common + 传递依赖；" +
+                    "plugin.enable 与 check 桥接将在 M6b-2-B 启用，当前权限查询仍返回 UNDEFINED). " +
                     "data-dir={} version={} server-brand={} type={}",
+                attached.urls.size,
                 attached.bootstrap.dataDirectory,
                 attached.bootstrap.version,
                 attached.bootstrap.serverBrand,
@@ -46,7 +47,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         } catch (t: Throwable) {
             runtime = null
             env.logger.error(
-                "LuckPerms runtime attach 失败：{}；退化到 noop 行为，请检查 :permission-luckperms 模块依赖与 setup-luckperms 脚本",
+                "LuckPerms runtime attach 失败：{}；退化到 noop 行为，请检查 :permission-luckperms 模块依赖与网络连通（首次启动需要从 maven 下载 LP 传递依赖）",
                 t.message,
                 t,
             )

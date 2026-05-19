@@ -21,3 +21,9 @@ dependencies {
     testImplementation(libs.luckperms.common)
     testImplementation(libs.luckperms.common.loader.utils)
 }
+
+// LP DependencyManager 在 build/lp-test-libs/ 下载真实 jar 缓存；并行 worker 写
+// 同一目录会冲突。强制单 fork 串行，让 LP 自带 SHA-256 缓存正常生效。
+tasks.test {
+    maxParallelForks = 1
+}
