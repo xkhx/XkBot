@@ -14,6 +14,7 @@ import me.lucko.luckperms.common.plugin.AbstractLuckPermsPlugin
 import me.lucko.luckperms.common.plugin.util.AbstractConnectionListener
 import me.lucko.luckperms.common.sender.Sender
 import net.luckperms.api.LuckPerms
+import net.luckperms.api.context.ImmutableContextSet
 import net.luckperms.api.query.QueryOptions
 import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotCalculatorFactory
 import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotCommandManager
@@ -25,6 +26,7 @@ import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotMessagingFactory
 import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotSenderFactory
 import java.util.EnumSet
 import java.util.Optional
+import java.util.UUID
 import java.util.stream.Stream
 
 /**
@@ -183,15 +185,44 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
-     * B-1 占位：返回 UNDEFINED。
+     * 框架 [top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider.check] 的反射 facade。
      *
-     * B-3 实现：通过 [userManager] loadUser → `getCachedData().getPermissionData(QueryOptions).checkPermission(node)`。
+     * 行为：
+     * 1. `storage.loadUser(uniqueId, null)` 异步加载（阻塞 join）；user 不存在时 LP 创建占位记录。
+     * 2. 用 [contexts] 构造 LP `ImmutableContextSet` → `QueryOptions.contextual(...)`。
+     * 3. `user.getCachedData().getPermissionData(query).checkPermission(node)` 拿到 LP common
+     *    `TristateResult`，再 `.result()` 得到 LP API `Tristate`。
      *
-     * 入参/返回值都是可跨 CL 共享的"值类型"。
+     * 入参 / 返回值都是可跨 CL 共享的"值类型"（`UUID` / `String` / `Map<String,String>`）。
+     * 返回 LP API `Tristate.name()`：`"TRUE"` / `"FALSE"` / `"UNDEFINED"`，由调用方按
+     * framework `Tristate` 解析。
      */
-    fun checkPermission(
-        @Suppress("UNUSED_PARAMETER") uniqueId: java.util.UUID,
-        @Suppress("UNUSED_PARAMETER") node: String,
-        @Suppress("UNUSED_PARAMETER") contexts: Map<String, String>,
-    ): String = "UNDEFINED"
+    fun checkPermission(uniqueId: UUID, node: String, contexts: Map<String, String>): String {
+        val user: User = storage.loadUser(uniqueId, null).join()
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val query: QueryOptions = QueryOptions.contextual(ctxBuilder.build())
+        // CachedDataManager.getPermissionData(QueryOptions) → CachedPermissionData
+        // CachedPermissionData.checkPermission(String) → net.luckperms.api.util.Tristate（无 .result()）
+        val tristate = user.cachedData
+            .getPermissionData(query)
+            .checkPermission(node)
+        return tristate.name
+    }
+
+    /**
+     * 仅用于测试：给 user 写入一个 permission 节点并保存到 storage。M6b-3 真正实现 `setNode`
+     * 时这个方法可以删除（或改造为生产 setNode 的内部实现）。
+     *
+     * @param value `"TRUE"` / `"FALSE"`，对应 LP `Node.builder(...).value(true|false)`。
+     */
+    fun setPermissionForTest(uniqueId: UUID, node: String, value: String) {
+        val user: User = storage.loadUser(uniqueId, null).join()
+        val builder = net.luckperms.api.node.Node.builder(node).value(value == "TRUE").build()
+        user.normalData().add(builder)
+        // 同步写入存储
+        storage.saveUser(user).join()
+        // 失效缓存让下次 check 看到新值
+        user.cachedData.invalidate()
+    }
 }
