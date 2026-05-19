@@ -7,7 +7,16 @@ import kotlin.reflect.KClass
 /**
  * 标记插件中的字段，让框架在 onLoad 时把对应配置注入进来。
  *
- * @param key 配置子键，默认空字符串表示根。
+ * 字段必须是 `lateinit var`，类型为带主构造器且所有字段都有默认值的 Kotlin data class。
+ * 框架会在以下时机操作：
+ * - 加载阶段（[XkBotPlugin.onLoad] 之前）：
+ *   - 若 `plugins/<id>/<file>` 存在，按文件加载并注入；
+ *   - 若不存在，构造默认实例并反向序列化为 HOCON 写盘，再注入；
+ * - 文件被外部修改时通过 [ConfigReloadEvent] 触发热重载，自动写回字段。
+ *
+ * @param key 配置子键。
+ *   - 空字符串（默认）：对应文件 `plugins/<id>/config.conf`。
+ *   - 非空：对应文件 `plugins/<id>/<key>.conf`，并以 `<key>` 作为文件名（不含扩展）。
  */
 @Target(AnnotationTarget.FIELD, AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)
@@ -25,6 +34,14 @@ public interface ConfigLoader {
 }
 
 public inline fun <reified T : Any> ConfigLoader.load(source: ConfigSource): T = load(T::class, source)
+
+/**
+ * 配置反向序列化器。把 Kotlin data class 实例渲染为 HOCON 文本，便于"首次启用时把默认实例写盘"。
+ */
+public interface ConfigSerializer {
+    /** 把 [value] 渲染为 HOCON 文本，结尾包含换行。 */
+    public fun render(value: Any): String
+}
 
 /** 配置热重载事件。 */
 public data class ConfigReloadEvent(

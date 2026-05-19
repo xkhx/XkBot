@@ -8,6 +8,8 @@ import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.permission.PermissionManager
 import top.zoyn.xkbot.command.BrigadierCommandRegistry
 import top.zoyn.xkbot.command.MessageDispatcher
+import top.zoyn.xkbot.config.ConfigWatchService
+import top.zoyn.xkbot.config.HoconConfigSerializer
 import top.zoyn.xkbot.config.HopliteConfigLoader
 import top.zoyn.xkbot.config.XkBotConfig
 import top.zoyn.xkbot.config.loadXkBotConfig
@@ -111,6 +113,8 @@ public object BootstrapMain {
         private val permissionManager: DefaultPermissionManager = DefaultPermissionManager(permissionRegistry)
         private val commandRegistry = BrigadierCommandRegistry()
         private val configLoader = HopliteConfigLoader()
+        private val configSerializer = HoconConfigSerializer()
+        private var configWatchService: ConfigWatchService? = null
         private var oneBotAdapter: OneBotAdapter? = null
         private var pluginManager: JarPluginManager? = null
         private var messageDispatcher: MessageDispatcher? = null
@@ -202,6 +206,14 @@ public object BootstrapMain {
             }
 
             // 6. 插件
+            val watch = ConfigWatchService(
+                scope = context.scope,
+                eventBus = context.eventBus,
+                configLoader = configLoader,
+            ).also {
+                it.start()
+                configWatchService = it
+            }
             pluginManager = JarPluginManager(
                 pluginsDirectory = pluginsDir,
                 bot = oneBotBotClientOrNoOp(),
@@ -210,6 +222,8 @@ public object BootstrapMain {
                 permissionService = permissionManager.service,
                 permissionRegistry = permissionRegistry,
                 configLoader = configLoader,
+                configSerializer = configSerializer,
+                configWatchService = watch,
                 storage = storage,
                 scheduler = context.scheduler,
                 services = context.services,
@@ -236,6 +250,7 @@ public object BootstrapMain {
             consoleReader?.stop()
             pluginsCommandHandle?.runCatching { close() }
             pluginManager?.disableAll()
+            configWatchService?.runCatching { close() }
             oneBotAdapter?.stop()
             storage.close()
             context.close()

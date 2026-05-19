@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.BotClient
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.config.ConfigLoader
+import top.zoyn.xkbot.api.config.ConfigSerializer
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
@@ -13,6 +14,7 @@ import top.zoyn.xkbot.api.plugin.ServiceRegistry
 import top.zoyn.xkbot.api.plugin.XkBotPlugin
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
+import top.zoyn.xkbot.config.ConfigWatchService
 import top.zoyn.xkbot.storage.PluginMigrationRunner
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,6 +36,8 @@ public class JarPluginManager(
     private val permissionService: PermissionService,
     private val permissionRegistry: PermissionRegistry,
     private val configLoader: ConfigLoader,
+    private val configSerializer: ConfigSerializer,
+    private val configWatchService: ConfigWatchService,
     private val storage: StorageService,
     private val scheduler: Scheduler,
     private val services: ServiceRegistry,
@@ -77,6 +81,7 @@ public class JarPluginManager(
             logger.info("禁用插件 {}", entry.description.id)
             runCatching { entry.instance.onDisable() }
                 .onFailure { logger.warn("禁用插件 {} 失败", entry.description.id, it) }
+            entry.configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
             try {
                 entry.classLoader.close()
             } catch (_: Throwable) {
@@ -167,6 +172,17 @@ public class JarPluginManager(
         record.description.permissions.forEach(permissionRegistry::register)
 
         val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
+
+        // 在 onLoad 之前注入 @Config 字段并注册热重载监听
+        val configCloseables = ConfigInjector.inject(
+            instance = instance,
+            pluginId = record.description.id,
+            dataDirectory = dataDir,
+            configLoader = configLoader,
+            configSerializer = configSerializer,
+            watchService = configWatchService,
+        )
+
         val context = DefaultPluginContext(
             description = record.description,
             dataDirectory = dataDir,
@@ -182,7 +198,7 @@ public class JarPluginManager(
             services = services,
         )
         instance.onLoad(context)
-        loaded += Loaded(record.description, instance, classLoader)
+        loaded += Loaded(record.description, instance, classLoader, configCloseables)
         logger.info("已加载插件 {} v{}", record.description.id, record.description.version)
     }
 
@@ -192,5 +208,6 @@ public class JarPluginManager(
         val description: PluginDescription,
         val instance: XkBotPlugin,
         val classLoader: PluginClassLoader,
+        val configCloseables: List<AutoCloseable>,
     )
 }

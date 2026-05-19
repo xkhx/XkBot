@@ -18,6 +18,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlin.reflect)
     implementation(libs.slf4j.api)
 
     testImplementation(libs.junit.jupiter)
