@@ -1,0 +1,90 @@
+package top.zoyn.xkbot.cooldown
+
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
+import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.cooldown.Cooldown
+import top.zoyn.xkbot.api.command.cooldown.CooldownAcquireResult
+import top.zoyn.xkbot.api.command.cooldown.CooldownSpec
+import top.zoyn.xkbot.api.command.cooldown.CooldownStrategy
+import top.zoyn.xkbot.cooldown.strategies.CooldownBucket
+import top.zoyn.xkbot.cooldown.strategies.FixedWindowBucket
+import top.zoyn.xkbot.cooldown.strategies.SlidingWindowBucket
+import top.zoyn.xkbot.cooldown.strategies.SnapshotableBucket
+import top.zoyn.xkbot.cooldown.strategies.TokenBucketImpl
+
+/**
+ * 完整的 [Cooldown] 实现：Caffeine 自动过期 + 三种策略 + 可选 KV 持久化。
+ *
+ * 由 [CooldownInstaller] 在框架启动期通过 [top.zoyn.xkbot.api.command.cooldown.CooldownFactory.install]
+ * 装入；插件不直接构造。
+ */
+internal class CaffeineCooldown(
+    private val spec: CooldownSpec,
+    private val store: PersistentBucketStore? = null,
+) : Cooldown {
+
+    init {
+        require(spec.capacity >= 1) { "capacity 必须 >= 1，当前 ${spec.capacity}" }
+        require(spec.window.inWholeMilliseconds > 0) { "window 必须 > 0，当前 ${spec.window}" }
+        if (spec.persistent) {
+            require(spec.strategy == CooldownStrategy.FIXED_WINDOW) {
+                "persistent=true 仅支持 FIXED_WINDOW 策略，当前 ${spec.strategy}"
+            }
+            requireNotNull(store) { "persistent=true 需要框架已 attach KeyValueStore" }
+        }
+    }
+
+    override val name: String = spec.name
+
+    private val logger = LoggerFactory.getLogger("Cooldown.${spec.name}")
+    private val windowMs: Long = spec.window.inWholeMilliseconds
+
+    private val cache: Cache<String, CooldownBucket> = Caffeine.newBuilder()
+        .expireAfterAccess(java.time.Duration.ofMillis(windowMs * 4))
+        .maximumSize(10_000)
+        .build()
+
+    private fun newBucket(): CooldownBucket = when (spec.strategy) {
+        CooldownStrategy.FIXED_WINDOW -> FixedWindowBucket(spec.capacity, windowMs)
+        CooldownStrategy.TOKEN_BUCKET -> TokenBucketImpl(spec.capacity, windowMs)
+        CooldownStrategy.SLIDING_WINDOW -> SlidingWindowBucket(spec.capacity, windowMs)
+    }
+
+    override suspend fun tryAcquire(source: CommandSource): CooldownAcquireResult {
+        val keyStr = CooldownKeyEncoder.encode(spec.keyExtractor(source))
+        val bucket = cache.get(keyStr) { newBucket() }
+        val now = System.currentTimeMillis()
+        val acquired = bucket.tryAcquire(now)
+        if (acquired) {
+            persistIfNeeded(keyStr, bucket)
+            return CooldownAcquireResult.Acquired
+        }
+        val remain = bucket.remainMs(now)
+        var handled = false
+        spec.coolingHandler?.let { handler ->
+            runCatching { handler.invoke(source, remain) }
+                .onSuccess { handled = true }
+                .onFailure { logger.warn("cooldown {} onCooling 抛异常", spec.name, it) }
+        }
+        return CooldownAcquireResult.Cooling(remain, handled)
+    }
+
+    override fun resetAll() {
+        cache.invalidateAll()
+    }
+
+    /** 手动注入桶；仅给 [CooldownInstaller] 启动回填用。 */
+    internal fun primeBucket(keyStr: String, bucket: CooldownBucket) {
+        cache.put(keyStr, bucket)
+    }
+
+    private fun persistIfNeeded(keyStr: String, bucket: CooldownBucket) {
+        val store = store ?: return
+        if (!spec.persistent) return
+        val snapshot = (bucket as? SnapshotableBucket)?.snapshot() ?: return
+        val kvKey = PersistentBucketStore.keyFor(spec.name, keyStr)
+        store.scheduleWrite(kvKey, snapshot)
+    }
+}

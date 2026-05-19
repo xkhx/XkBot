@@ -15,6 +15,7 @@ import top.zoyn.xkbot.config.XkBotConfig
 import top.zoyn.xkbot.config.loadXkBotConfig
 import top.zoyn.xkbot.console.ConsoleBuiltinCommands
 import top.zoyn.xkbot.console.ConsoleCommandReader
+import top.zoyn.xkbot.cooldown.CooldownInstaller
 import top.zoyn.xkbot.core.runtime.RuntimeContext
 import top.zoyn.xkbot.permission.DefaultPermissionManager
 import top.zoyn.xkbot.permission.DefaultProviderEnv
@@ -128,6 +129,9 @@ public object BootstrapMain {
 
             // 2. 数据库迁移
             withContext(Dispatchers.IO) { storage.migrate() }
+
+            // 2.5 冷却系统：把 KV 持久化能力装到 CooldownFactory
+            CooldownInstaller.attach(storage, context.scope)
 
             // 3. 权限：注册 LP 占位 + ServiceLoader 发现 + 激活
             permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())
@@ -252,6 +256,8 @@ public object BootstrapMain {
             pluginManager?.disableAll()
             configWatchService?.runCatching { close() }
             oneBotAdapter?.stop()
+            // 等所有未刷盘的冷却快照写入完成；超时不再等
+            CooldownInstaller.shutdown()
             storage.close()
             context.close()
             context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPED)

@@ -13,6 +13,8 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder
 import com.mojang.brigadier.tree.LiteralCommandNode
 import kotlinx.coroutines.runBlocking
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.cooldown.Cooldown
+import top.zoyn.xkbot.api.command.cooldown.CooldownAcquireResult
 import java.util.concurrent.CompletableFuture
 import kotlin.reflect.KProperty
 
@@ -68,9 +70,18 @@ public class LiteralBuilder(
         raw.requires { src -> runBlocking { predicate(src) } }
     }
 
-    public fun executes(handler: suspend (source: CommandSource) -> Int) {
+    /**
+     * 注册命令体。
+     *
+     * @param cooldown 可选的冷却控制；命中冷却时实现层会先尝试调用用户提供的 `onCooling`，
+     *   若用户没设置或调用失败，DSL 兜底输出一行默认提示，并返回 0（不算成功）。
+     */
+    public fun executes(
+        cooldown: Cooldown? = null,
+        handler: suspend (source: CommandSource) -> Int,
+    ) {
         raw.executes { ctx ->
-            runBlocking { handler(ctx.source) }
+            runBlocking { runWithCooldown(cooldown, ctx.source) { handler(ctx.source) } }
         }
     }
 }
@@ -123,9 +134,36 @@ public class ArgBuilder<T : Any>(
         raw.suggests { ctx, builder -> runBlocking { provider(ctx, builder) } }
     }
 
-    public fun executes(handler: suspend (CommandContext<CommandSource>) -> Int) {
+    public fun executes(
+        cooldown: Cooldown? = null,
+        handler: suspend (CommandContext<CommandSource>) -> Int,
+    ) {
         raw.executes { ctx ->
-            runBlocking { handler(ctx) }
+            runBlocking { runWithCooldown(cooldown, ctx.source) { handler(ctx) } }
+        }
+    }
+}
+
+/**
+ * DSL 内部工具：把冷却检查叠加在命令体之前。
+ *
+ * - `cooldown == null`：直接执行 [body]。
+ * - 命中冷却 + 实现层已 invoke 用户 onCooling：仅返回 0。
+ * - 命中冷却 + 实现层未处理：DSL 兜底 reply 一行默认提示后返回 0。
+ */
+private suspend fun runWithCooldown(
+    cooldown: Cooldown?,
+    source: CommandSource,
+    body: suspend () -> Int,
+): Int {
+    if (cooldown == null) return body()
+    return when (val result = cooldown.tryAcquire(source)) {
+        CooldownAcquireResult.Acquired -> body()
+        is CooldownAcquireResult.Cooling -> {
+            if (!result.handled) {
+                source.reply("命令冷却中，${result.remainMillis} ms 后再试")
+            }
+            0
         }
     }
 }
