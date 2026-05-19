@@ -15,6 +15,8 @@ import me.lucko.luckperms.common.plugin.util.AbstractConnectionListener
 import me.lucko.luckperms.common.sender.Sender
 import net.luckperms.api.LuckPerms
 import net.luckperms.api.context.ImmutableContextSet
+import net.luckperms.api.model.data.DataType
+import net.luckperms.api.node.Node
 import net.luckperms.api.query.QueryOptions
 import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotCalculatorFactory
 import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotCommandManager
@@ -211,18 +213,76 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
-     * 仅用于测试：给 user 写入一个 permission 节点并保存到 storage。M6b-3 真正实现 `setNode`
-     * 时这个方法可以删除（或改造为生产 setNode 的内部实现）。
+     * 写入路径：给 user 设置一个权限节点（带可选上下文）。与 LP 自家
+     * `/lp user X permission set` 命令同款实现：
      *
-     * @param value `"TRUE"` / `"FALSE"`，对应 LP `Node.builder(...).value(true|false)`。
+     * 1. `storage.loadUser` 异步取 user（不存在则创建占位）。
+     * 2. `Node.builder(node).value(true|false).withContext(ImmutableContextSet)` 构建节点。
+     * 3. `target.setNode(DataType.NORMAL, builtNode, true)` —— 第三参 callEvent=true 触发
+     *    LP 内部 NodeMutateEvent，由我们的 [BotEventBus] 接收（NoOp `checkPlugin` 已就位）。
+     * 4. `storage.saveUser(user).join()` 同步持久化。
+     * 5. `user.cachedData.invalidate()` 失效缓存让下次 check 看到新值。
+     *
+     * 入参 / 返回值都是可跨 CL 共享的"值类型"。
+     *
+     * @param value `"TRUE"` / `"FALSE"`，对应 `Node.value(true|false)`。
+     * @return [net.luckperms.api.model.data.DataMutateResult] 的 `name()`：
+     *   `"SUCCESS"` / `"ALREADY_HAS"` / `"LACKING_VALUE"` / `"FAIL"`。
      */
-    fun setPermissionForTest(uniqueId: UUID, node: String, value: String) {
+    fun setNode(uniqueId: UUID, node: String, value: String, contexts: Map<String, String>): String {
         val user: User = storage.loadUser(uniqueId, null).join()
-        val builder = net.luckperms.api.node.Node.builder(node).value(value == "TRUE").build()
-        user.normalData().add(builder)
-        // 同步写入存储
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val builtNode: Node = Node.builder(node)
+            .value(value == "TRUE")
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = user.setNode(DataType.NORMAL, builtNode, true)
         storage.saveUser(user).join()
-        // 失效缓存让下次 check 看到新值
         user.cachedData.invalidate()
+        return result.name
+    }
+
+    /**
+     * 删除路径：从 user 移除一个权限节点（按 node key + 上下文匹配）。
+     *
+     * - 与 [setNode] 对称，构造一个 value=true 的占位 node 用于按 key + ctx 匹配；
+     *   LP `unsetNode` 内部按节点等价性（默认 `IGNORE_VALUE_OR_IF_TEMPORARY`）匹配，
+     *   value 不影响匹配结果。
+     * - 节点不存在时返回 `"FAIL_LACKS_VALUE"`（DataMutateResult.FAIL_LACKS_VALUE 的 name），
+     *   不抛异常。
+     */
+    fun unsetNode(uniqueId: UUID, node: String, contexts: Map<String, String>): String {
+        val user: User = storage.loadUser(uniqueId, null).join()
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val matcher: Node = Node.builder(node)
+            .value(true)
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = user.unsetNode(DataType.NORMAL, matcher)
+        storage.saveUser(user).join()
+        user.cachedData.invalidate()
+        return result.name
+    }
+
+    /**
+     * 仅用于诊断 / 测试：列出 user 在 NORMAL DataType 下当前持有的全部节点 key。
+     * 不带 ctx 过滤；调用方按 ctx 自行过滤（Node 自带 contexts，可在 framework 端解析）。
+     */
+    fun listNodes(uniqueId: UUID): List<String> {
+        val user: User = storage.loadUser(uniqueId, null).join()
+        return user.normalData().asSet().map { it.key }
+    }
+
+    /**
+     * 仅用于测试：B-3 阶段引入的"绕过 service 直接写"入口。
+     * C-4 阶段会被删除，测试改走 [setNode]。本阶段保留以避免破坏 B-3 测试。
+     *
+     * @param value `"TRUE"` / `"FALSE"`。
+     */
+    @Deprecated("用 setNode 替代", ReplaceWith("setNode(uniqueId, node, value, emptyMap())"))
+    fun setPermissionForTest(uniqueId: UUID, node: String, value: String) {
+        setNode(uniqueId, node, value, emptyMap())
     }
 }

@@ -32,6 +32,12 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     @Volatile
     private var checkPermissionMethod: java.lang.reflect.Method? = null
 
+    @Volatile
+    private var setNodeMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var unsetNodeMethod: java.lang.reflect.Method? = null
+
     override val id: String = "luckperms"
     override val displayName: String =
         "LuckPerms（阶段 6b-2-B 完成：plugin.enable 已启动；check 走 LP 内部；setNode 与 ContextCalculator 留 M6b-3）"
@@ -46,9 +52,22 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 String::class.java,
                 Map::class.java,
             )
+            setNodeMethod = attached.pluginAny.javaClass.getMethod(
+                "setNode",
+                UUID::class.java,
+                String::class.java,
+                String::class.java,
+                Map::class.java,
+            )
+            unsetNodeMethod = attached.pluginAny.javaClass.getMethod(
+                "unsetNode",
+                UUID::class.java,
+                String::class.java,
+                Map::class.java,
+            )
             env.logger.info(
-                "LuckPerms runtime attached (stage 6b-2-B-3: {} 个 jar/root 已挂入 lp-CL；" +
-                    "plugin.enable 完成；check 已桥接到 LP 内部). data-dir={} bootstrap-cl={} plugin-cl={}",
+                "LuckPerms runtime attached (stage 6b-3: {} 个 jar/root 已挂入 lp-CL；" +
+                    "plugin.enable 完成；check / setNode / unsetNode 全部桥接). data-dir={} bootstrap-cl={} plugin-cl={}",
                 attached.urls.size,
                 env.dataDirectory.resolve("luckperms"),
                 attached.bootstrapAny.javaClass.classLoader,
@@ -57,6 +76,8 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         } catch (t: Throwable) {
             runtime = null
             checkPermissionMethod = null
+            setNodeMethod = null
+            unsetNodeMethod = null
             env.logger.error(
                 "LuckPerms runtime attach 失败：{}；退化到 noop 行为，请检查 :permission-luckperms 模块依赖与网络连通（首次启动需要从 maven 下载 LP 传递依赖）",
                 t.message,
@@ -70,7 +91,9 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             .onFailure { logger.warn("LuckPerms runtime close 失败：{}", it.message, it) }
         runtime = null
         checkPermissionMethod = null
-        logger.debug("LuckPerms provider stop（阶段 6b-2-B-3：disable + 关闭隔离 CL）")
+        setNodeMethod = null
+        unsetNodeMethod = null
+        logger.debug("LuckPerms provider stop（阶段 6b-3：disable + 关闭隔离 CL）")
     }
 
     override suspend fun check(subject: PermissionSubject, node: String, ctx: ContextSet): Tristate {
@@ -92,8 +115,44 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         }
     }
 
+    /**
+     * 把 framework `Tristate` 写入 LP 存储：
+     * - [Tristate.TRUE]  → 反射 `setNode(uuid, node, "TRUE",  ctxs)`
+     * - [Tristate.FALSE] → 反射 `setNode(uuid, node, "FALSE", ctxs)`
+     * - [Tristate.UNDEFINED] → 反射 `unsetNode(uuid, node, ctxs)` —— LP 没有"undefined 值"概念，
+     *   "取消设置"等价于"删除节点"。
+     *
+     * 失败时记 warn 并抛 [IllegalStateException]，让上层（如命令实现）能感知；
+     * runtime 未 attach 时同样抛，避免静默吞掉用户写入诉求。
+     */
     override suspend fun setNode(subject: PermissionSubject, node: String, value: Tristate, ctx: ContextSet) {
-        throw UnsupportedOperationException("LuckPerms 适配器尚未实现写入（阶段 6b-3 起启用）")
+        val rt = runtime
+            ?: throw IllegalStateException("LuckPerms runtime 未 attach；setPermission 不可用，建议检查启动日志")
+        val uuid = mapper.uuidOf(subject)
+        val ctxs: Map<String, String> = mapper.contextsOf(subject, ctx).toMap()
+
+        val resultName: String = runCatching {
+            rt.runOnIsolatedClassLoader {
+                when (value) {
+                    Tristate.TRUE -> setNodeMethod!!.invoke(rt.pluginAny, uuid, node, "TRUE", ctxs) as String
+                    Tristate.FALSE -> setNodeMethod!!.invoke(rt.pluginAny, uuid, node, "FALSE", ctxs) as String
+                    Tristate.UNDEFINED -> unsetNodeMethod!!.invoke(rt.pluginAny, uuid, node, ctxs) as String
+                }
+            }
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            throw IllegalStateException("LP setNode 失败 node=$node value=$value subject=$subject", cause)
+        }
+
+        // LP `DataMutateResult` 的成功状态：SUCCESS。其它（ALREADY_HAS / FAIL_LACKS_VALUE）为非致命，
+        // 与 LP 命令行同步：仅 log info（不抛），让用户能从日志感知"已是该状态、无变化"。
+        when (resultName) {
+            "SUCCESS" -> logger.debug("LP setNode 成功 subject={} node={} value={} ctx={}", subject, node, value, ctxs)
+            else -> logger.debug(
+                "LP setNode 无变化（result={}） subject={} node={} value={} ctx={}",
+                resultName, subject, node, value, ctxs,
+            )
+        }
     }
 
     override fun supports(capability: PermissionCapability): Boolean = false
