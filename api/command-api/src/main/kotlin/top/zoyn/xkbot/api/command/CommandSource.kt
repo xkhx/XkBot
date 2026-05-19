@@ -1,7 +1,9 @@
 package top.zoyn.xkbot.api.command
 
 import top.zoyn.xkbot.api.bot.Bot
+import top.zoyn.xkbot.api.event.GroupMessageEvent
 import top.zoyn.xkbot.api.event.MessageEvent
+import top.zoyn.xkbot.api.event.PrivateMessageEvent
 import top.zoyn.xkbot.api.message.Message
 import top.zoyn.xkbot.api.message.MessageSegment
 import top.zoyn.xkbot.api.permission.ContextSet
@@ -29,11 +31,26 @@ public sealed interface CommandSource {
     /** 用于 `requires {}` 与权限校验的 subject；控制台默认 [ConsoleSubject]。 */
     public val subject: PermissionSubject
 
+    /**
+     * 命令源派生的默认权限上下文。
+     *
+     * 由实现类按消息来源自动填充：
+     * - [MessageCommandSource]：`bot=<botId>` + `channel=group/private`，群消息再加 `qq-group=<gid>`。
+     * - [ConsoleCommandSource]：`channel=console`。
+     *
+     * 调用 [hasPermission] 时不带 ctx 的重载会用本字段；显式传 ctx 时与本字段做并集
+     * （用户 ctx 优先：相同 key 时用户值覆盖默认值）。
+     *
+     * LuckPerms 适配层据此匹配带上下文的权限节点；其它 provider 可忽略。
+     */
+    public val defaultContext: ContextSet
+        get() = ContextSet.EMPTY
+
     public suspend fun reply(message: Message)
 
     public suspend fun reply(text: String): Unit = reply(Message.text(text))
 
-    public suspend fun hasPermission(node: String, ctx: ContextSet = ContextSet.EMPTY): Boolean
+    public suspend fun hasPermission(node: String, ctx: ContextSet = defaultContext): Boolean
 }
 
 /**
@@ -48,12 +65,45 @@ public class MessageCommandSource(
 ) : CommandSource {
     public val sender: Sender = Sender(event.senderId, event.senderNickname)
 
+    /**
+     * 派生上下文：
+     * - `bot=<bot.id>`：标识当前消息走哪个 Bot 账号收的，便于多 Bot 共存场景
+     * - `channel=group / private`：按 [event] 类型自动判定
+     * - `qq-group=<gid>`：仅 [GroupMessageEvent] 时附加
+     */
+    override val defaultContext: ContextSet = buildDefaultContext(bot, event)
+
     override suspend fun reply(message: Message): Unit = event.reply(message)
 
     override suspend fun reply(text: String): Unit = event.reply(text)
 
-    override suspend fun hasPermission(node: String, ctx: ContextSet): Boolean =
-        permissionService.hasPermission(subject, node, ctx)
+    override suspend fun hasPermission(node: String, ctx: ContextSet): Boolean {
+        // 用户 ctx 与 defaultContext 合并，相同 key 时用户值优先（先放 default、再放用户的覆盖）
+        val merged = if (ctx === defaultContext || ctx.entries.isEmpty()) {
+            defaultContext
+        } else {
+            mergeContexts(defaultContext, ctx)
+        }
+        return permissionService.hasPermission(subject, node, merged)
+    }
+
+    private companion object {
+        private fun buildDefaultContext(bot: Bot, event: MessageEvent): ContextSet {
+            var ctx = ContextSet.EMPTY.with("bot", bot.id.toString())
+            ctx = when (event) {
+                is GroupMessageEvent -> ctx.with("channel", "group").with("qq-group", event.groupId.toString())
+                is PrivateMessageEvent -> ctx.with("channel", "private")
+            }
+            return ctx
+        }
+
+        /** 合并：base 优先放入，再用 override 覆盖同 key（保证用户显式 ctx 取胜）。 */
+        private fun mergeContexts(base: ContextSet, override: ContextSet): ContextSet {
+            val keysInOverride = override.entries.map { it.first }.toSet()
+            val baseFiltered = base.entries.filter { it.first !in keysInOverride }
+            return ContextSet((baseFiltered + override.entries).toSet())
+        }
+    }
 }
 
 /**
@@ -75,6 +125,9 @@ public class ConsoleCommandSource(
     override val segmentRefs: List<MessageSegment> = emptyList()
 
     override val subject: PermissionSubject = ConsoleSubject
+
+    /** 控制台 ctx 仅 `channel=console`，留作权限节点限定（如 "仅控制台可执行"）。 */
+    override val defaultContext: ContextSet = ContextSet.EMPTY.with("channel", "console")
 
     override suspend fun reply(message: Message) {
         // 控制台只能渲染文本；非文本段用 contentToString 的 CQ 占位
