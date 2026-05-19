@@ -169,6 +169,19 @@ public class LuckPermsPermissionProvider : PermissionProvider {
      *   track API 包装；M6b-4 后可考虑。
      * - [PermissionCapability.WEB_EDITOR]：LP `WebEditorStore` 已就绪但本适配器未挂入命令；M6b-4。
      */
+    /**
+     * 当 LP runtime 已成功 attach 时，构造 [LpCommandHandler] 用于注册 `/lp` 命令到 framework
+     * Brigadier dispatcher。runtime=null（attach 失败 / 未启用）时返回 null，调用方需识别并跳过
+     * `/lp` 命令注册。
+     *
+     * `service` 通常是 [top.zoyn.xkbot.api.permission.PermissionManager.service]，用于 LP
+     * `Sender.hasPermission(node)` 反向桥到 framework 权限链路。
+     */
+    public fun createCommandHandler(service: top.zoyn.xkbot.api.permission.PermissionService): LpCommandHandler? {
+        val rt = runtime ?: return null
+        return LpCommandHandler(rt, mapper, service)
+    }
+
     override fun supports(capability: PermissionCapability): Boolean = when (capability) {
         PermissionCapability.GROUPS,
         PermissionCapability.INHERITANCE,

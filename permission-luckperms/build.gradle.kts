@@ -4,8 +4,12 @@ plugins {
 
 dependencies {
     api(project(":api:permission-api"))
+    // LpCommandHandler 用 CommandRegistry / CommandSource 注册 /lp 命令到 framework dispatcher
+    implementation(project(":api:command-api"))
+    implementation(project(":api:core-api"))
     implementation(libs.slf4j.api)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.brigadier)
 
     // LuckPerms 编译期接口（来源于 ~/.m2，由 scripts/setup-luckperms.cmd 发布）。
     // 阶段 1 仅用接口签名实现 BotLuckPermsBootstrap 骨架；运行时 jar 在阶段 6b
@@ -20,6 +24,8 @@ dependencies {
     testImplementation(libs.luckperms.api)
     testImplementation(libs.luckperms.common)
     testImplementation(libs.luckperms.common.loader.utils)
+    // LP /lp 命令测试用 BrigadierCommandRegistry 真实 dispatcher
+    testImplementation(project(":core:command-brigadier"))
 }
 
 // LP DependencyManager 在 build/lp-test-libs/ 下载真实 jar 缓存；并行 worker 写

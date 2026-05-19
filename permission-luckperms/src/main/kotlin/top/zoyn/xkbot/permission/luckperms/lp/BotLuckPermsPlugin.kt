@@ -307,4 +307,21 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
         )
         return senderFactory.wrap(raw)
     }
+
+    /**
+     * 把 framework `/lp` 命令转发给 LP 内部 `CommandManager`。
+     *
+     * 调用方需先用 [wrapAsSender] 构造 [senderAny]（lp-CL 加载的 LP `Sender`），
+     * 再传入剥前缀后的参数列表（`/lp user X permission set foo true` → `["user", "X", ...]`）。
+     *
+     * `commandManager.executeCommand` 返回 `CompletableFuture<Void>`，本方法 `.join()`
+     * 阻塞等到执行完成；命令体内对 `sender.sendMessage(Component)` 的调用都会同步触发，
+     * 因此 join 返回后 framework 端 replySink 累积的输出已完整。
+     *
+     * **类加载约束**：本方法由 lp-CL 加载执行；lp-CL 内对 `senderAny` 的 cast 安全。
+     */
+    fun routeCommand(senderAny: Any, label: String, args: List<String>) {
+        val sender = senderAny as me.lucko.luckperms.common.sender.Sender
+        commandManager.executeCommand(sender, label, args).join()
+    }
 }

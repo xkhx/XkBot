@@ -121,6 +121,7 @@ public object BootstrapMain {
         private var messageDispatcher: MessageDispatcher? = null
         private var consoleReader: ConsoleCommandReader? = null
         private var pluginsCommandHandle: AutoCloseable? = null
+        private var lpCommandHandle: AutoCloseable? = null
 
         suspend fun start() {
             // 1. 创建数据目录
@@ -170,6 +171,18 @@ public object BootstrapMain {
                     classLoader = this.javaClass.classLoader,
                 )
                 permissionManager.activate("noop", env)
+            }
+
+            // 3.5 注册 /lp 命令到框架 dispatcher（仅当 LP 成功 attach）
+            val activeProvider = permissionManager.active()
+            if (activeProvider is top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider) {
+                val handler = activeProvider.createCommandHandler(permissionManager.service)
+                if (handler != null) {
+                    lpCommandHandle = handler.registerOn(commandRegistry)
+                    logger.info("LuckPerms /lp 命令已注册到 framework dispatcher")
+                } else {
+                    logger.warn("LuckPerms 未成功 attach（runtime=null），/lp 命令未注册；权限查询将退化到 noop")
+                }
             }
 
             // 4. 命令系统：监听消息事件
@@ -253,6 +266,7 @@ public object BootstrapMain {
             context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPING)
             consoleReader?.stop()
             pluginsCommandHandle?.runCatching { close() }
+            lpCommandHandle?.runCatching { close() }
             pluginManager?.disableAll()
             configWatchService?.runCatching { close() }
             oneBotAdapter?.stop()
