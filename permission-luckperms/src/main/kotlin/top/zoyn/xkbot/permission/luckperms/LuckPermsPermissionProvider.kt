@@ -40,7 +40,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
 
     override val id: String = "luckperms"
     override val displayName: String =
-        "LuckPerms（阶段 6b-2-B 完成：plugin.enable 已启动；check 走 LP 内部；setNode 与 ContextCalculator 留 M6b-3）"
+        "LuckPerms（阶段 6b-3 完成：plugin.enable 已启动；check / setNode / 上下文派生 / Sender wrapper 全部就绪；命令路由留 M6b-4）"
 
     override suspend fun start(env: ProviderEnv) {
         try {
@@ -155,6 +155,28 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         }
     }
 
-    override fun supports(capability: PermissionCapability): Boolean = false
+    /**
+     * M6b-3 完成后能确认支持的能力：
+     * - [PermissionCapability.GROUPS] / [PermissionCapability.INHERITANCE]：
+     *   LP `StandardGroupManager` 已 enable；setNode 路径支持继承组节点（`group.<name>`）。
+     * - [PermissionCapability.META]：LP `MetaCache` 跟随 enable 流程就绪；
+     *   `provider.meta` 仍走默认 null 实现，待业务有需求再桥（独立工作量）。
+     * - [PermissionCapability.CONTEXTS]：framework `MessageCommandSource.defaultContext`
+     *   自动派生 bot/channel/qq-group，调用方显式 ctx 也可合并；LP query 阶段按 ctx 匹配节点。
+     * - [PermissionCapability.TEMPORARY_NODES]：LP 支持但本适配器尚未暴露 duration 入参；
+     *   后续可加 `setNode(..., duration: Duration?)` 重载。
+     * - [PermissionCapability.TRACKS]：LP `StandardTrackManager` 已 enable，但框架尚未提供
+     *   track API 包装；M6b-4 后可考虑。
+     * - [PermissionCapability.WEB_EDITOR]：LP `WebEditorStore` 已就绪但本适配器未挂入命令；M6b-4。
+     */
+    override fun supports(capability: PermissionCapability): Boolean = when (capability) {
+        PermissionCapability.GROUPS,
+        PermissionCapability.INHERITANCE,
+        PermissionCapability.CONTEXTS -> runtime != null
+        PermissionCapability.META,
+        PermissionCapability.TEMPORARY_NODES,
+        PermissionCapability.TRACKS,
+        PermissionCapability.WEB_EDITOR -> false
+    }
 }
 

@@ -14,7 +14,6 @@ import top.zoyn.xkbot.api.permission.UserSubject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -76,25 +75,14 @@ class LuckPermsPermissionProviderCheckTest {
         assertEquals(Tristate.UNDEFINED, result)
     }
 
-    /** 通过 lp-CL 反射给 user 写一个节点。 */
-    private fun setPermission(qq: Long, node: String, value: String) {
-        val mapper = LuckPermsSubjectMapper()
-        val uuid: UUID = mapper.uuidOf(qq)
-
-        val rt = providerRuntime()
-        val method = rt.pluginAny.javaClass.getMethod(
-            "setPermissionForTest",
-            UUID::class.java,
-            String::class.java,
-            String::class.java,
-        )
-        rt.runOnIsolatedClassLoader { method.invoke(rt.pluginAny, uuid, node, value) }
-    }
-
-    /** 反射拿到 [LuckPermsPermissionProvider] 内部的 runtime（仅测试用）。 */
-    private fun providerRuntime(): LuckPermsRuntime {
-        val field = LuckPermsPermissionProvider::class.java.getDeclaredField("runtime").apply { isAccessible = true }
-        return field.get(provider) as LuckPermsRuntime
+    /** 通过 framework `provider.setNode` 写入节点（C-4 起替代 lp-CL 反射 facade）。 */
+    private suspend fun setPermission(qq: Long, node: String, value: String) {
+        val tristate = when (value) {
+            "TRUE" -> Tristate.TRUE
+            "FALSE" -> Tristate.FALSE
+            else -> Tristate.UNDEFINED
+        }
+        provider.setNode(UserSubject(qq), node, tristate, ContextSet.EMPTY)
     }
 
     private class TestProviderEnv(

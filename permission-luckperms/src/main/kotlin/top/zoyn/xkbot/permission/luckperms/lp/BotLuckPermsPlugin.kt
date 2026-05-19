@@ -276,17 +276,6 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
-     * 仅用于测试：B-3 阶段引入的"绕过 service 直接写"入口。
-     * C-4 阶段会被删除，测试改走 [setNode]。本阶段保留以避免破坏 B-3 测试。
-     *
-     * @param value `"TRUE"` / `"FALSE"`。
-     */
-    @Deprecated("用 setNode 替代", ReplaceWith("setNode(uniqueId, node, value, emptyMap())"))
-    fun setPermissionForTest(uniqueId: UUID, node: String, value: String) {
-        setNode(uniqueId, node, value, emptyMap())
-    }
-
-    /**
      * 把 framework 命令源包装成 LP 内部 `Sender`，供 M6b-4 `/lp` 命令路径使用。
      *
      * 跨 CL 安全的"值类型边界"：
