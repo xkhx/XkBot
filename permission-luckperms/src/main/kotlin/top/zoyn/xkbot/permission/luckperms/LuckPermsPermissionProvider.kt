@@ -47,7 +47,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
 
     override val id: String = "luckperms"
     override val displayName: String =
-        "LuckPerms（阶段 6b-3 完成：plugin.enable 已启动；check / setNode / 上下文派生 / Sender wrapper 全部就绪；命令路由留 M6b-4）"
+        "LuckPerms（M6b 完成：plugin.enable / check / setNode / 上下文派生 / Sender wrapper / /lp 命令路由 / EventBus 桥接 全部就绪）"
 
     override suspend fun start(env: ProviderEnv) {
         try {
@@ -114,7 +114,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         checkPermissionMethod = null
         setNodeMethod = null
         unsetNodeMethod = null
-        logger.debug("LuckPerms provider stop（阶段 6b-4：disable + 关闭隔离 CL + 解除事件订阅）")
+        logger.debug("LuckPerms provider stop（M6b 完成：disable + 关闭隔离 CL + 解除事件订阅）")
     }
 
     /**
