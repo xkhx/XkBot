@@ -1,0 +1,87 @@
+package top.zoyn.xkbot.permission.luckperms
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.permission.ContextSet
+import top.zoyn.xkbot.api.permission.ProviderEnv
+import top.zoyn.xkbot.api.permission.Tristate
+import top.zoyn.xkbot.api.permission.UserSubject
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * 验证 [LuckPermsRuntime] 的三件事：
+ * 1. attach 后类加载器拓扑符合预期：LP 接口走 lp-CL，自家 BotLuckPermsBootstrap 走 framework-CL。
+ * 2. attach → close → attach 幂等。
+ * 3. attach 失败时 [LuckPermsPermissionProvider.start] 不让框架崩溃。
+ */
+class LuckPermsRuntimeTest {
+
+    @Test
+    fun `attach succeeds and verifies classloader topology`(@TempDir dataDir: Path) {
+        val env = TestProviderEnv(dataDir)
+        val runtime = LuckPermsRuntime.attach(env)
+        runtime.use {
+            // LP 接口在 child URL（common.jar）上 → child-first 命中
+            val lpInterface = it.isolatedClassLoader.loadClass(
+                "me.lucko.luckperms.common.plugin.bootstrap.LuckPermsBootstrap"
+            )
+            assertSame(it.isolatedClassLoader, lpInterface.classLoader, "LP 接口应由 lp-CL 加载")
+
+            // 自家 BotLuckPermsBootstrap 字节码在 framework-CL 的 :permission-luckperms classes 输出里，
+            // 不在 lp-CL 的 URL 上，且包前缀不在白名单 → child fail，落到 parent fallback
+            val ownBootstrap = it.isolatedClassLoader.loadClass(
+                "top.zoyn.xkbot.permission.luckperms.BotLuckPermsBootstrap"
+            )
+            assertSame(env.classLoader, ownBootstrap.classLoader, "自家 bootstrap 应由 framework-CL 解析")
+        }
+    }
+
+    @Test
+    fun `attach close attach is idempotent`(@TempDir dataDir: Path) {
+        val env = TestProviderEnv(dataDir)
+        val first = LuckPermsRuntime.attach(env)
+        first.close()
+        val second = LuckPermsRuntime.attach(env)
+        second.close()
+        // 没抛异常即视为通过
+        assertTrue(true)
+    }
+
+    @Test
+    fun `provider start tolerates attach failure`(@TempDir dataDir: Path) = runBlocking {
+        // 把 dataDirectory 指向一个已存在的普通文件（非目录），
+        // 触发 LuckPermsRuntime.attach 内 ensureWritableDir 抛 FileAlreadyExistsException。
+        val sentinel = Files.createFile(dataDir.resolve("not_a_dir"))
+        val env = TestProviderEnv(dataDirectory = sentinel)
+
+        val provider = LuckPermsPermissionProvider()
+        // start 应捕获并 swallow 异常，不向上抛
+        provider.start(env)
+        // check 仍是 UNDEFINED
+        assertEquals(
+            Tristate.UNDEFINED,
+            provider.check(UserSubject(1L), "any.node", ContextSet.EMPTY),
+        )
+        // stop 在没有 runtime 时也不应抛
+        provider.stop()
+    }
+
+    private class TestProviderEnv(
+        override val dataDirectory: Path,
+    ) : ProviderEnv {
+        override val configSnapshot: Map<String, Any?> = emptyMap()
+        override val logger = LoggerFactory.getLogger("LuckPermsRuntimeTest")
+        override val coroutineContext: CoroutineContext = Dispatchers.Default
+        override val classLoader: ClassLoader = LuckPermsRuntimeTest::class.java.classLoader
+    }
+}

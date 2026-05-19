@@ -9,53 +9,61 @@ import top.zoyn.xkbot.api.permission.ProviderEnv
 import top.zoyn.xkbot.api.permission.Tristate
 
 /**
- * LuckPerms PermissionProvider 阶段 1（M6a）骨架实现。
+ * LuckPerms PermissionProvider。
  *
- * 当前阶段：
- * - [start] 实例化 [BotLuckPermsBootstrap]，验证 LP common 接口契约可被满足；
- * - 不调用 LP plugin 的 load/enable，因此 LP 自身存储 / 缓存 / 事件总线尚未启动；
- * - [check] / [setNode] 仍返回 UNDEFINED / 抛 UnsupportedOperationException。
- *
- * 阶段 6b（M6b）：在 [start] 中触发 LP plugin 的完整生命周期，并把
- * [check] / [setNode] / [meta] 桥接到 LP 内部 API。
- *
- * 生产环境若现在切到 luckperms 仅能确认骨架启动；权限判定仍需切回 noop 或
- * 第三方实现。
+ * 阶段进度：
+ * - **M6a**：仅实例化 [BotLuckPermsBootstrap]，验证 LP common 接口契约可被满足。
+ * - **M6b-1**（当前）：通过 [LuckPermsRuntime] 在隔离 ClassLoader 中加载 LP `LuckPermsBootstrap`
+ *   接口，验证 ClassLoader 隔离模型可工作；`check / setNode` 仍返回 UNDEFINED /
+ *   `UnsupportedOperationException`，启动失败时退化到 noop 行为不让框架崩溃。
+ * - **M6b-2 起（待办）**：通过 [LuckPermsRuntime.runOnIsolatedClassLoader] 在 lp-CL 中
+ *   反射创建 `BotLuckPermsPlugin`，触发 LP `plugin.load() / enable()`，并把权限查询
+ *   桥接到 LP 内部 API。
  */
 public class LuckPermsPermissionProvider : PermissionProvider {
 
     private val logger = LoggerFactory.getLogger(LuckPermsPermissionProvider::class.java)
     private val mapper = LuckPermsSubjectMapper()
 
-    private var bootstrap: BotLuckPermsBootstrap? = null
+    private var runtime: LuckPermsRuntime? = null
 
     override val id: String = "luckperms"
-    override val displayName: String = "LuckPerms（阶段 1 骨架；完整功能待 M6b 启用）"
+    override val displayName: String = "LuckPerms（阶段 6b-1：ClassLoader 隔离已就绪；权限查询将在 M6b-2 启用）"
 
     override suspend fun start(env: ProviderEnv) {
-        val dataDir = env.dataDirectory.resolve("luckperms")
-        val bs = BotLuckPermsBootstrap(
-            dataDirectory = dataDir,
-            slf4jLogger = env.logger,
-            version = "0.1.0-stage1",
-        )
-        bootstrap = bs
-        env.logger.info(
-            "LuckPerms bootstrap initialized (Stage 1 skeleton; full plugin enable comes in Stage 6b). " +
-                "data-dir=$dataDir version=${bs.version} server-brand=${bs.serverBrand} type=${bs.type}"
-        )
+        try {
+            val attached = LuckPermsRuntime.attach(env)
+            runtime = attached
+            env.logger.info(
+                "LuckPerms runtime attached (stage 6b-1: ClassLoader 隔离已就绪；" +
+                    "plugin.enable 与 check 桥接将在 M6b-2 启用，当前权限查询仍返回 UNDEFINED). " +
+                    "data-dir={} version={} server-brand={} type={}",
+                attached.bootstrap.dataDirectory,
+                attached.bootstrap.version,
+                attached.bootstrap.serverBrand,
+                attached.bootstrap.type,
+            )
+        } catch (t: Throwable) {
+            runtime = null
+            env.logger.error(
+                "LuckPerms runtime attach 失败：{}；退化到 noop 行为，请检查 :permission-luckperms 模块依赖与 setup-luckperms 脚本",
+                t.message,
+                t,
+            )
+        }
     }
 
     override suspend fun stop() {
-        bootstrap?.shutdown()
-        bootstrap = null
-        logger.debug("LuckPerms provider stop（阶段 1：仅关闭 bootstrap 内部线程池）")
+        runCatching { runtime?.close() }
+            .onFailure { logger.warn("LuckPerms runtime close 失败：{}", it.message, it) }
+        runtime = null
+        logger.debug("LuckPerms provider stop（阶段 6b-1：仅关闭隔离 CL 与 bootstrap 内部线程池）")
     }
 
     override suspend fun check(subject: PermissionSubject, node: String, ctx: ContextSet): Tristate = Tristate.UNDEFINED
 
     override suspend fun setNode(subject: PermissionSubject, node: String, value: Tristate, ctx: ContextSet) {
-        throw UnsupportedOperationException("LuckPerms 适配器尚未实现写入（阶段 6b）")
+        throw UnsupportedOperationException("LuckPerms 适配器尚未实现写入（阶段 6b-2 起启用）")
     }
 
     override fun supports(capability: PermissionCapability): Boolean = false
