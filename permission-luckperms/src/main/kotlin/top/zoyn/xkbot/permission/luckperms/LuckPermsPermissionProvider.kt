@@ -34,7 +34,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
 
     override val id: String = "luckperms"
     override val displayName: String =
-        "LuckPerms（阶段 6b-2-B-3：plugin.enable 已启动；check 走 LP 内部；setNode 与 ContextCalculator 留 M6b-3）"
+        "LuckPerms（阶段 6b-2-B 完成：plugin.enable 已启动；check 走 LP 内部；setNode 与 ContextCalculator 留 M6b-3）"
 
     override suspend fun start(env: ProviderEnv) {
         try {
