@@ -2,6 +2,7 @@ package top.zoyn.xkbot.permission.luckperms
 
 import kotlinx.coroutines.Dispatchers
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
@@ -66,18 +67,27 @@ class BotLuckPermsPluginCreationTest {
     }
 
     @Test
-    fun `loadAndEnable is a no-op in stage B-1`() {
+    fun `loadAndEnable triggers LP plugin enable`() {
         val env = TestProviderEnv(sharedDataDir())
         LuckPermsRuntime.attach(env).use { runtime ->
-            // 调用占位 facade，不应抛任何异常；plugin 的 running 字段应保持初始 false
-            val loadAndEnable = runtime.pluginAny.javaClass.getMethod("loadAndEnable")
-            loadAndEnable.invoke(runtime.pluginAny)
-
-            // AbstractLuckPermsPlugin.running 是 private boolean，初始 false；
-            // 反射读出验证未被改写
+            // attach 内部已经调用了 loadAndEnable；验证 LP plugin 真正进入 running 状态
             val abstractPluginCls = runtime.pluginAny.javaClass.superclass
             val runningField = abstractPluginCls.getDeclaredField("running").apply { isAccessible = true }
-            assertEquals(false, runningField.getBoolean(runtime.pluginAny))
+            assertEquals(true, runningField.getBoolean(runtime.pluginAny))
+
+            // enable_latch 应该已 countDown
+            val getEnableLatch = runtime.bootstrapAny.javaClass.getMethod("getEnableLatch")
+            val enableLatch = getEnableLatch.invoke(runtime.bootstrapAny) as java.util.concurrent.CountDownLatch
+            assertEquals(0, enableLatch.count)
+
+            // 关键管理器都应非空
+            val getStorage = runtime.pluginAny.javaClass.getMethod("getStorage")
+            val storage = getStorage.invoke(runtime.pluginAny)
+            assertNotNull(storage, "plugin.getStorage() 应在 enable 后返回非空")
+
+            val getConfiguration = runtime.pluginAny.javaClass.getMethod("getConfiguration")
+            val configuration = getConfiguration.invoke(runtime.pluginAny)
+            assertNotNull(configuration, "plugin.getConfiguration() 应在 enable 后返回非空")
         }
     }
 

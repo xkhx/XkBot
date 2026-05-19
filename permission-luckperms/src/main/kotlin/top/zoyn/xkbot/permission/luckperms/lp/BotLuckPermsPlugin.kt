@@ -138,24 +138,48 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     // -- 跨 CL facade（framework-CL 反射调用） --
 
     /**
-     * B-1 占位：不真正启动 LP。
+     * 启动 LP plugin：依次调用父类 `load()` 与 `enable()`。
      *
-     * B-2 实现：
-     * ```
-     * load()
-     * bootstrap.markStarted()
-     * enable()
-     * ```
+     * - `load()`：拉 globalDependencies、加载 translation manager、初始化 permissionRegistry / verboseHandler
+     * - `bootstrap.markStarted()`：标记起始时间，给 `enable` 末尾耗时统计用
+     * - `enable()`：sender factory / config / storage / messaging / managers / contextManager /
+     *   apiProvider / eventDispatcher / sync task。空 H2 数据库 user 表 0 行，立即返回。
+     * - 与 LP standalone 的 `LPStandaloneBootstrap.onEnable` 一致，在 finally 里 countDown
+     *   `loadLatch` / `enableLatch`：`AbstractLuckPermsPlugin.enable` 自身**不**触碰这两个 latch，
+     *   是各 platform bootstrap onEnable 包装层负责的。如果我们不做，外部 `enableLatch.await()`
+     *   会永久阻塞。
+     *
+     * **网络注意**：`watch-files: false` + `auto-install-translations: false` 后无对外网请求；
+     * `BytebinClient` 仅持 OkHttpClient + url 字符串、不在 enable 阶段发请求。
      */
     fun loadAndEnable() {
-        // B-2 启用
+        try {
+            load()
+        } finally {
+            bootstrap.getLoadLatch().countDown()
+        }
+        bootstrap.markStarted()
+        try {
+            enable()
+        } finally {
+            bootstrap.getEnableLatch().countDown()
+        }
     }
 
     /**
-     * 关闭 LP plugin。B-2 起调 `super.disable()`。
+     * 关闭 LP plugin：调父类 final `disable()`。
+     *
+     * `disable()` 内部按序：cancel 调度 → close web editor / verboseHandler / extensions →
+     * close messagingService → storage.shutdown → close fileWatcher → unregister api →
+     * shutdown executor → close okhttp dispatcher → close LP DependencyManager 内部 IsolatedClassLoader →
+     * close bootstrap.classPathAppender。
+     *
+     * 容错：B-1 阶段 [loadAndEnable] 是 no-op，调用方 [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime.close]
+     * 仍会调本方法。如果 plugin.enable 没跑过，部分字段是 null，`disable()` 会 NPE。
+     * 这里 try/catch 防御。
      */
     fun shutdown() {
-        // B-2 起：runCatching { disable() }
+        runCatching { disable() }
     }
 
     /**

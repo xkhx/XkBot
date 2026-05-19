@@ -181,7 +181,21 @@ internal class LuckPermsRuntime private constructor(
             val pluginCtor = pluginCls.getDeclaredConstructor(bootstrapCls).apply { isAccessible = true }
             val pluginAny = pluginCtor.newInstance(bootstrapAny)
 
-            return LuckPermsRuntime(bootstrapAny, pluginAny, isolated, urls.toList())
+            val runtime = LuckPermsRuntime(bootstrapAny, pluginAny, isolated, urls.toList())
+
+            // 6. 启动 LP plugin（B-2 起真正触发 load + enable）。失败时回滚 lp-CL 与 bootstrap 资源。
+            //    必须切到 lp-CL contextClassLoader：LP DependencyManager / TranslationManager
+            //    内部用 ServiceLoader 等机制走 Thread.currentThread().getContextClassLoader()，
+            //    framework-CL 视角找不到 LP 内部依赖。
+            try {
+                val loadAndEnable = pluginCls.getMethod("loadAndEnable")
+                runtime.runOnIsolatedClassLoader { loadAndEnable.invoke(pluginAny) }
+            } catch (t: Throwable) {
+                runCatching { runtime.close() }
+                throw IllegalStateException("LuckPerms plugin.enable 失败：${t.cause?.message ?: t.message}", t.cause ?: t)
+            }
+
+            return runtime
         }
 
         private fun ensureWritableDir(path: Path) {
