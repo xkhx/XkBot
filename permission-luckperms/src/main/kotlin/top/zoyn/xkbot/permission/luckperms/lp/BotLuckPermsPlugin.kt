@@ -285,4 +285,37 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     fun setPermissionForTest(uniqueId: UUID, node: String, value: String) {
         setNode(uniqueId, node, value, emptyMap())
     }
+
+    /**
+     * 把 framework 命令源包装成 LP 内部 `Sender`，供 M6b-4 `/lp` 命令路径使用。
+     *
+     * 跨 CL 安全的"值类型边界"：
+     * - 入参全部跨 CL 共享：`UUID` / `String` / `Boolean` / `kotlin.Function1`
+     * - 返回值是 lp-CL 加载的 LP `Sender`；framework-CL 必须以 [Any] 持有，禁止 cast
+     *
+     * sendMessage / hasPermission 通过两个 lambda 反向调用 framework：
+     * - [replySink]：LP 想给用户发消息时，渲染纯文本后调用本回调（framework 端转发到
+     *   `CommandSource.reply(text)`）
+     * - [permissionCheckSink]：LP 内部需要查权限时（如 `/lp` 命令的子命令权限检查）调用本回调，
+     *   framework 端转发到 `PermissionService.hasPermission` 并返回 `"TRUE"/"FALSE"/"UNDEFINED"`
+     *
+     * @return lp-CL 加载的 LP `me.lucko.luckperms.common.sender.Sender` 实例（`Any` 类型给
+     *   framework-CL 持有；M6b-4 反射调用其 `getName` / `sendMessage` / 命令分派接口）
+     */
+    fun wrapAsSender(
+        uniqueId: UUID,
+        name: String,
+        isConsole: Boolean,
+        replySink: (String) -> Unit,
+        permissionCheckSink: (String) -> String,
+    ): Any {
+        val raw = BotConsoleSender.wrap(
+            uniqueId = uniqueId,
+            name = name,
+            isConsole = isConsole,
+            replySink = replySink,
+            permissionCheckSink = permissionCheckSink,
+        )
+        return senderFactory.wrap(raw)
+    }
 }

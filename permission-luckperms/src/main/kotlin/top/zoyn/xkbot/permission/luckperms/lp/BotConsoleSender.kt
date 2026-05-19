@@ -8,45 +8,85 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * 自家版本的"console sender"载体。
+ * XkBot 适配器侧的 LP `Sender` 内部载体。
  *
  * 不依赖 LP `me.lucko.luckperms.standalone.app.integration.StandaloneSender`：
  * 它在 `standalone-app` 子模块、未 publishToMavenLocal，无法引用。
- * 这里直接定义自己的 contract，由 [BotSenderFactory] 包装为 LP `Sender`。
+ * 这里直接定义自己的 contract，由 [top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotSenderFactory]
+ * 包装为 LP 内部 `Sender`。
  *
- * 阶段 6b-2-B：固定一个全局 console 单例 [INSTANCE]：
- * - `getName` / `getUniqueId` 与 LP standalone 的 `StandaloneUser` 保持类似语义
- * - `hasPermission` 全 true（console 是 LP 内部权限唯一最高入口）
- * - `isConsole` 始终 true
- *
- * M6b-3 起会扩展为按 framework `CommandSource` 包装多实例。
+ * 角色（C-3 起）：
+ * - **console**：全局单例 [INSTANCE]，hasPermission 永真，sendMessage 走 SLF4J，isConsole=true。
+ * - **framework 命令源 wrapper**：[wrap] 工厂构造每个命令源的实例，所有外部行为通过 lambda
+ *   注入（lambda 跨 CL 共享，`String` / `UUID` 也跨 CL 共享）。M6b-4 `/lp` 命令路径会用到。
  *
  * **类加载约束**：本类由 lp-CL 加载（`Component` / `Tristate` 在 lp-CL）。
  */
-internal class BotConsoleSender private constructor() {
+internal class BotConsoleSender private constructor(
+    private val name: String,
+    private val uniqueId: UUID,
+    private val isConsoleFlag: Boolean,
+    private val replySink: (String) -> Unit,
+    private val permissionCheckSink: (String) -> String, // "TRUE"/"FALSE"/"UNDEFINED"
+) {
 
-    private val log = LoggerFactory.getLogger("LuckPerms.Console")
+    fun getName(): String = name
 
-    fun getName(): String = "ConsoleUser"
-
-    fun getUniqueId(): UUID = CONSOLE_UUID
+    fun getUniqueId(): UUID = uniqueId
 
     fun sendMessage(component: Component) {
-        // LP 把 banner / 命令输出发到 console sender。直接转纯文本走 SLF4J，便于和框架日志统一。
-        log.info(PlainTextComponentSerializer.plainText().serialize(component))
+        replySink(PlainTextComponentSerializer.plainText().serialize(component))
     }
 
-    fun getPermissionValue(@Suppress("UNUSED_PARAMETER") permission: String): Tristate = Tristate.TRUE
+    fun getPermissionValue(permission: String): Tristate =
+        when (permissionCheckSink(permission)) {
+            "TRUE" -> Tristate.TRUE
+            "FALSE" -> Tristate.FALSE
+            else -> Tristate.UNDEFINED
+        }
 
-    fun hasPermission(@Suppress("UNUSED_PARAMETER") permission: String): Boolean = true
+    fun hasPermission(permission: String): Boolean = getPermissionValue(permission) == Tristate.TRUE
 
-    fun isConsole(): Boolean = true
+    fun isConsole(): Boolean = isConsoleFlag
 
     fun getLocale(): Locale = Locale.getDefault()
 
     companion object {
         /** 与 LP standalone `StandaloneUser` 一致：用 `(0,0)` 作为 console UUID。 */
         private val CONSOLE_UUID: UUID = UUID(0L, 0L)
-        val INSTANCE: BotConsoleSender = BotConsoleSender()
+
+        private val consoleLog = LoggerFactory.getLogger("LuckPerms.Console")
+
+        /** Console 单例：sendMessage 走 SLF4J INFO，hasPermission 永真。 */
+        val INSTANCE: BotConsoleSender = BotConsoleSender(
+            name = "ConsoleUser",
+            uniqueId = CONSOLE_UUID,
+            isConsoleFlag = true,
+            replySink = { line -> consoleLog.info(line) },
+            permissionCheckSink = { _ -> "TRUE" },
+        )
+
+        /**
+         * 给 framework 命令源构造一个 wrapper。
+         *
+         * @param uniqueId 由 [top.zoyn.xkbot.permission.luckperms.LuckPermsSubjectMapper.uuidOf] 派生
+         * @param name 显示名（昵称 / "QQ-User-<id>" 等）
+         * @param isConsole 是否为控制台来源
+         * @param replySink LP `sendMessage(Component)` → 把渲染后纯文本送回 framework
+         * @param permissionCheckSink LP `hasPermission(node)` → 走 framework `PermissionService`
+         */
+        fun wrap(
+            uniqueId: UUID,
+            name: String,
+            isConsole: Boolean,
+            replySink: (String) -> Unit,
+            permissionCheckSink: (String) -> String,
+        ): BotConsoleSender = BotConsoleSender(
+            name = name,
+            uniqueId = uniqueId,
+            isConsoleFlag = isConsole,
+            replySink = replySink,
+            permissionCheckSink = permissionCheckSink,
+        )
     }
 }
