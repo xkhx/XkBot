@@ -324,4 +324,19 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
         val sender = senderAny as me.lucko.luckperms.common.sender.Sender
         commandManager.executeCommand(sender, label, args).join()
     }
+
+    /**
+     * 启动 LP `EventBus` → framework `EventBus` 桥接。返回 `AutoCloseable`，
+     * framework `LuckPermsPermissionProvider.stop` 调 close 来 unsubscribe LP 内部事件。
+     *
+     * 入参 `publishSink` 必须由 framework-CL 注入（跨 CL 安全的值类型签名）。
+     * 见 [LuckPermsEventBridge] 的 KDoc 了解参数语义。
+     */
+    fun startEventBridge(
+        publishSink: (String, String, String, List<String>) -> Unit,
+    ): AutoCloseable {
+        val bridge = LuckPermsEventBridge(this, publishSink)
+        bridge.start()
+        return bridge
+    }
 }

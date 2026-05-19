@@ -1,6 +1,7 @@
 package top.zoyn.xkbot.api.permission
 
 import org.slf4j.Logger
+import top.zoyn.xkbot.api.event.EventBus
 import java.nio.file.Path
 import kotlin.coroutines.CoroutineContext
 
@@ -20,6 +21,12 @@ public interface ProviderEnv {
 
     /** 框架 ClassLoader，便于 Provider 反射加载自身类。 */
     public val classLoader: ClassLoader
+
+    /**
+     * 框架 `EventBus`，Provider 可向其发布事件（M6b-4 起 LP 适配器用于桥接 NodeMutate 等）。
+     * 默认 `null`：noop / 测试场景下 Provider 不发事件，调用方按需判空。
+     */
+    public val eventBus: EventBus? get() = null
 }
 
 /** Provider 能力枚举，便于业务通过 `supports(cap)` 查询。 */

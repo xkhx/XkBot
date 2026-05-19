@@ -26,6 +26,8 @@ dependencies {
     testImplementation(libs.luckperms.common.loader.utils)
     // LP /lp 命令测试用 BrigadierCommandRegistry 真实 dispatcher
     testImplementation(project(":core:command-brigadier"))
+    // LP EventBridge 测试用 SharedFlowEventBus 验证事件转发
+    testImplementation(project(":core:core-impl"))
 }
 
 // LP DependencyManager 在 build/lp-test-libs/ 下载真实 jar 缓存；并行 worker 写

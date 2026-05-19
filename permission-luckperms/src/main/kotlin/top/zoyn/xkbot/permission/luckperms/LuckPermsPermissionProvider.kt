@@ -1,7 +1,10 @@
 package top.zoyn.xkbot.permission.luckperms
 
+import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.permission.ContextSet
+import top.zoyn.xkbot.api.permission.LuckPermsNodeMutateEvent
 import top.zoyn.xkbot.api.permission.PermissionCapability
 import top.zoyn.xkbot.api.permission.PermissionProvider
 import top.zoyn.xkbot.api.permission.PermissionSubject
@@ -38,6 +41,10 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     @Volatile
     private var unsetNodeMethod: java.lang.reflect.Method? = null
 
+    /** D-2：LP → framework EventBus 桥接句柄；attach 成功且 env.eventBus 非空时设置。 */
+    @Volatile
+    private var eventBridgeHandle: AutoCloseable? = null
+
     override val id: String = "luckperms"
     override val displayName: String =
         "LuckPerms（阶段 6b-3 完成：plugin.enable 已启动；check / setNode / 上下文派生 / Sender wrapper 全部就绪；命令路由留 M6b-4）"
@@ -73,11 +80,22 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 attached.bootstrapAny.javaClass.classLoader,
                 attached.pluginAny.javaClass.classLoader,
             )
+
+            // D-2：env.eventBus 非空时启动 LP → framework 事件桥接
+            val frameworkBus = env.eventBus
+            if (frameworkBus != null) {
+                eventBridgeHandle = startEventBridge(attached, frameworkBus, env)
+                env.logger.info("LuckPerms 事件桥接已启动（NodeAdd/Remove/Clear → framework EventBus）")
+            } else {
+                env.logger.debug("ProviderEnv.eventBus 为 null，跳过 LP 事件桥接（noop / 测试场景预期）")
+            }
         } catch (t: Throwable) {
             runtime = null
             checkPermissionMethod = null
             setNodeMethod = null
             unsetNodeMethod = null
+            runCatching { eventBridgeHandle?.close() }
+            eventBridgeHandle = null
             env.logger.error(
                 "LuckPerms runtime attach 失败：{}；退化到 noop 行为，请检查 :permission-luckperms 模块依赖与网络连通（首次启动需要从 maven 下载 LP 传递依赖）",
                 t.message,
@@ -87,13 +105,61 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     }
 
     override suspend fun stop() {
+        runCatching { eventBridgeHandle?.close() }
+            .onFailure { logger.warn("LP 事件桥接 close 失败：{}", it.message, it) }
+        eventBridgeHandle = null
         runCatching { runtime?.close() }
             .onFailure { logger.warn("LuckPerms runtime close 失败：{}", it.message, it) }
         runtime = null
         checkPermissionMethod = null
         setNodeMethod = null
         unsetNodeMethod = null
-        logger.debug("LuckPerms provider stop（阶段 6b-3：disable + 关闭隔离 CL）")
+        logger.debug("LuckPerms provider stop（阶段 6b-4：disable + 关闭隔离 CL + 解除事件订阅）")
+    }
+
+    /**
+     * 反射调 lp-CL `BotLuckPermsPlugin.startEventBridge`，把 LP 事件转发到 framework EventBus。
+     *
+     * publishSink 在 lp-CL 内被 LP 事件回调线程触发；用 [runBlocking] 把异步 publish 包成同步
+     * 调用，因为 LP 事件分发是 sync。framework EventBus.publish 自身是 suspend，但 publish 的
+     * 实际转发（SharedFlow.emit）极快，short blocking 可接受。
+     *
+     * 跨 CL 边界：publishSink 是 framework-CL 加载的 lambda；其内部读 [eventBus] / 构造
+     * [LuckPermsNodeMutateEvent] 都是 framework-CL 类型。Lambda + String + List<String> 都跨 CL 共享。
+     */
+    private fun startEventBridge(
+        attached: LuckPermsRuntime,
+        eventBus: EventBus,
+        env: ProviderEnv,
+    ): AutoCloseable {
+        val publishSink: (String, String, String, List<String>) -> Unit = { kind, targetType, targetId, nodes ->
+            val event = LuckPermsNodeMutateEvent(
+                targetType = LuckPermsNodeMutateEvent.TargetType.valueOf(targetType),
+                targetIdentifier = targetId,
+                changeKind = LuckPermsNodeMutateEvent.ChangeKind.valueOf(kind),
+                nodesAfter = nodes,
+            )
+            // 在 LP 事件回调线程上同步发布到框架 EventBus；publish 是 suspend，runBlocking 包装
+            runCatching {
+                runBlocking { eventBus.publish(event) }
+            }.onFailure { e ->
+                env.logger.warn(
+                    "LP 事件转发到 framework EventBus 失败 kind={} target={}: {}",
+                    kind, targetId, e.message, e,
+                )
+            }
+        }
+
+        val startEventBridgeMethod = attached.pluginAny.javaClass.getMethod(
+            "startEventBridge",
+            // 4 元 lambda 编译为 kotlin.jvm.functions.Function4，但 Kotlin 编译器
+            // 推荐使用别名 `kotlin.Function4`（指向同一 Class 对象）
+            Function4::class.java,
+        )
+        @Suppress("UNCHECKED_CAST")
+        return attached.runOnIsolatedClassLoader {
+            startEventBridgeMethod.invoke(attached.pluginAny, publishSink) as AutoCloseable
+        }
     }
 
     override suspend fun check(subject: PermissionSubject, node: String, ctx: ContextSet): Tristate {

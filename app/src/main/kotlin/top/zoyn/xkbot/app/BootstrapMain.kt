@@ -155,6 +155,7 @@ public object BootstrapMain {
                     logger = LoggerFactory.getLogger("Permission.$providerId"),
                     coroutineContext = context.scope.coroutineContext,
                     classLoader = this.javaClass.classLoader,
+                    eventBus = context.eventBus,
                 )
                 permissionManager.activate(providerId, env)
             } catch (t: Throwable) {
@@ -169,6 +170,7 @@ public object BootstrapMain {
                     logger = LoggerFactory.getLogger("Permission.noop"),
                     coroutineContext = context.scope.coroutineContext,
                     classLoader = this.javaClass.classLoader,
+                    eventBus = context.eventBus,
                 )
                 permissionManager.activate("noop", env)
             }

@@ -1,6 +1,7 @@
 package top.zoyn.xkbot.permission
 
 import org.slf4j.Logger
+import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.permission.ProviderEnv
 import java.nio.file.Path
 import kotlin.coroutines.CoroutineContext
@@ -12,4 +13,5 @@ public data class DefaultProviderEnv(
     override val logger: Logger,
     override val coroutineContext: CoroutineContext,
     override val classLoader: ClassLoader,
+    override val eventBus: EventBus? = null,
 ) : ProviderEnv
