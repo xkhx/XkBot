@@ -1,0 +1,92 @@
+package top.zoyn.xkbot.permission.luckperms
+
+import kotlinx.coroutines.Dispatchers
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.permission.ProviderEnv
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * 验证 M6b-2-B-1 的核心目标：在 lp-CL 中能反射创建 [BotLuckPermsBootstrap]
+ * （lp 子包副本）+ [BotLuckPermsPlugin]（lp 子包副本）。
+ *
+ * 关键断言：
+ * 1. `bootstrapAny` / `pluginAny` 都由 lp-CL 加载（同名 framework-CL 副本属另一 Class）。
+ * 2. 反射调 `pluginAny.getBootstrap()` 返回值就是同一个 `bootstrapAny`（lp-CL 内部一致性）。
+ * 3. 反射调 `bootstrapAny.getDataDirectory()` 与 attach 入参一致。
+ * 4. 反射调 `bootstrapAny.getServerBrand()` 等于 `xkbot`。
+ * 5. **不**触发 `pluginAny.loadAndEnable`（B-1 占位实现什么都不做）。
+ */
+class BotLuckPermsPluginCreationTest {
+
+    private fun sharedDataDir(): Path = Paths.get("build", "lp-test-libs", "plugin-load")
+        .toAbsolutePath()
+        .also { Files.createDirectories(it) }
+
+    @Test
+    fun `attach reflectively creates bootstrap and plugin under lp-CL`() {
+        val env = TestProviderEnv(sharedDataDir())
+        LuckPermsRuntime.attach(env).use { runtime ->
+            assertSame(
+                runtime.isolatedClassLoader,
+                runtime.bootstrapAny.javaClass.classLoader,
+                "BotLuckPermsBootstrap 实例应由 lp-CL 加载",
+            )
+            assertSame(
+                runtime.isolatedClassLoader,
+                runtime.pluginAny.javaClass.classLoader,
+                "BotLuckPermsPlugin 实例应由 lp-CL 加载",
+            )
+            assertEquals(
+                "top.zoyn.xkbot.permission.luckperms.lp.BotLuckPermsPlugin",
+                runtime.pluginAny.javaClass.name,
+            )
+
+            // plugin.getBootstrap() 必须返回同一个 bootstrapAny
+            val getBootstrap = runtime.pluginAny.javaClass.getMethod("getBootstrap")
+            val bs = getBootstrap.invoke(runtime.pluginAny)
+            assertSame(runtime.bootstrapAny, bs, "plugin.getBootstrap() 应返回 attach 时构造的 bootstrap")
+
+            // bootstrap.getDataDirectory()
+            val getDataDir = runtime.bootstrapAny.javaClass.getMethod("getDataDirectory")
+            assertEquals(
+                env.dataDirectory.resolve("luckperms"),
+                getDataDir.invoke(runtime.bootstrapAny) as Path,
+            )
+
+            // bootstrap.getServerBrand()
+            val getServerBrand = runtime.bootstrapAny.javaClass.getMethod("getServerBrand")
+            assertEquals("xkbot", getServerBrand.invoke(runtime.bootstrapAny) as String)
+        }
+    }
+
+    @Test
+    fun `loadAndEnable is a no-op in stage B-1`() {
+        val env = TestProviderEnv(sharedDataDir())
+        LuckPermsRuntime.attach(env).use { runtime ->
+            // 调用占位 facade，不应抛任何异常；plugin 的 running 字段应保持初始 false
+            val loadAndEnable = runtime.pluginAny.javaClass.getMethod("loadAndEnable")
+            loadAndEnable.invoke(runtime.pluginAny)
+
+            // AbstractLuckPermsPlugin.running 是 private boolean，初始 false；
+            // 反射读出验证未被改写
+            val abstractPluginCls = runtime.pluginAny.javaClass.superclass
+            val runningField = abstractPluginCls.getDeclaredField("running").apply { isAccessible = true }
+            assertEquals(false, runningField.getBoolean(runtime.pluginAny))
+        }
+    }
+
+    private class TestProviderEnv(
+        override val dataDirectory: Path,
+    ) : ProviderEnv {
+        override val configSnapshot: Map<String, Any?> = emptyMap()
+        override val logger = LoggerFactory.getLogger("BotLuckPermsPluginCreationTest")
+        override val coroutineContext: CoroutineContext = Dispatchers.Default
+        override val classLoader: ClassLoader = BotLuckPermsPluginCreationTest::class.java.classLoader
+    }
+}

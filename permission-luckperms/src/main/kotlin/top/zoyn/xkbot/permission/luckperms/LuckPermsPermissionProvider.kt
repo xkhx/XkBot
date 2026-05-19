@@ -12,13 +12,13 @@ import top.zoyn.xkbot.api.permission.Tristate
  * LuckPerms PermissionProvider。
  *
  * 阶段进度：
- * - **M6a**：仅实例化 [BotLuckPermsBootstrap]，验证 LP common 接口契约可被满足。
- * - **M6b-1**（当前）：通过 [LuckPermsRuntime] 在隔离 ClassLoader 中加载 LP `LuckPermsBootstrap`
- *   接口，验证 ClassLoader 隔离模型可工作；`check / setNode` 仍返回 UNDEFINED /
- *   `UnsupportedOperationException`，启动失败时退化到 noop 行为不让框架崩溃。
- * - **M6b-2 起（待办）**：通过 [LuckPermsRuntime.runOnIsolatedClassLoader] 在 lp-CL 中
- *   反射创建 `BotLuckPermsPlugin`，触发 LP `plugin.load() / enable()`，并把权限查询
- *   桥接到 LP 内部 API。
+ * - **M6a**：仅实例化 bootstrap 骨架，验证 LP common 接口契约。
+ * - **M6b-1**：lp-CL parent-last + 白名单，加载 LP `LuckPermsBootstrap` 接口。
+ * - **M6b-2-A**：30+ 传递依赖落到 `data/luckperms/libs/`，全部挂入 lp-CL。
+ * - **M6b-2-B-1（当前）**：自家适配器骨架 root 挂入 lp-CL；反射创建
+ *   `BotLuckPermsBootstrap` / `BotLuckPermsPlugin`。**不**调 plugin.load/enable。
+ *   `check / setNode` 仍 UNDEFINED / Unsupported；attach 失败时退化到 noop 行为。
+ * - **M6b-2-B-2 起（待办）**：触发 LP `plugin.load() / enable()` + 反射桥接 `check`。
  */
 public class LuckPermsPermissionProvider : PermissionProvider {
 
@@ -28,21 +28,20 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     private var runtime: LuckPermsRuntime? = null
 
     override val id: String = "luckperms"
-    override val displayName: String = "LuckPerms（阶段 6b-2-A：lp-CL 含 LP common + 传递依赖；权限查询将在 M6b-2-B 启用）"
+    override val displayName: String =
+        "LuckPerms（阶段 6b-2-B-1：lp-CL 已挂载适配器骨架；plugin.enable 未启动；权限查询将在 M6b-2-B-3 启用）"
 
     override suspend fun start(env: ProviderEnv) {
         try {
             val attached = LuckPermsRuntime.attach(env)
             runtime = attached
             env.logger.info(
-                "LuckPerms runtime attached (stage 6b-2-A: {} 个 jar 已挂入 lp-CL，含 LP common + 传递依赖；" +
-                    "plugin.enable 与 check 桥接将在 M6b-2-B 启用，当前权限查询仍返回 UNDEFINED). " +
-                    "data-dir={} version={} server-brand={} type={}",
+                "LuckPerms runtime attached (stage 6b-2-B-1: {} 个 jar/root 已挂入 lp-CL；" +
+                    "plugin.enable 未启动，check 仍返回 UNDEFINED). data-dir={} bootstrap-cl={} plugin-cl={}",
                 attached.urls.size,
-                attached.bootstrap.dataDirectory,
-                attached.bootstrap.version,
-                attached.bootstrap.serverBrand,
-                attached.bootstrap.type,
+                env.dataDirectory.resolve("luckperms"),
+                attached.bootstrapAny.javaClass.classLoader,
+                attached.pluginAny.javaClass.classLoader,
             )
         } catch (t: Throwable) {
             runtime = null
@@ -58,13 +57,13 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         runCatching { runtime?.close() }
             .onFailure { logger.warn("LuckPerms runtime close 失败：{}", it.message, it) }
         runtime = null
-        logger.debug("LuckPerms provider stop（阶段 6b-1：仅关闭隔离 CL 与 bootstrap 内部线程池）")
+        logger.debug("LuckPerms provider stop（阶段 6b-2-B-1：关闭隔离 CL + bootstrap/plugin 占位 shutdown）")
     }
 
     override suspend fun check(subject: PermissionSubject, node: String, ctx: ContextSet): Tristate = Tristate.UNDEFINED
 
     override suspend fun setNode(subject: PermissionSubject, node: String, value: Tristate, ctx: ContextSet) {
-        throw UnsupportedOperationException("LuckPerms 适配器尚未实现写入（阶段 6b-2 起启用）")
+        throw UnsupportedOperationException("LuckPerms 适配器尚未实现写入（阶段 6b-3 起启用）")
     }
 
     override fun supports(capability: PermissionCapability): Boolean = false

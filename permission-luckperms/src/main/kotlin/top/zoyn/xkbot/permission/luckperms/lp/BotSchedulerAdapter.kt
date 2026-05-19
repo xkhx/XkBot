@@ -1,4 +1,4 @@
-package top.zoyn.xkbot.permission.luckperms
+package top.zoyn.xkbot.permission.luckperms.lp
 
 import me.lucko.luckperms.common.plugin.scheduler.SchedulerAdapter
 import me.lucko.luckperms.common.plugin.scheduler.SchedulerTask
@@ -20,9 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * - `asyncLater` / `asyncRepeating`：使用单线程 [ScheduledExecutorService] 触发，
  *   实际任务交给 [async] 执行，避免长任务阻塞调度线程。
  *
- * 阶段 1（M6a）下仅在 `LuckPermsPermissionProvider.stop()` 调用 [shutdownExecutor] /
- * [shutdownScheduler]；LP 自身的 plugin enable / disable 在阶段 6b 接入后才会
- * 通过 LP 内部代码触发这些方法。
+ * **类加载约束**：本类必须由 lp-CL 加载。`SchedulerAdapter` 接口在 lp-CL；
+ * 通过 framework-CL 加载会出现"同名异类"，导致 LP 内部 cast 失败。
  */
 internal class BotSchedulerAdapter : SchedulerAdapter {
 

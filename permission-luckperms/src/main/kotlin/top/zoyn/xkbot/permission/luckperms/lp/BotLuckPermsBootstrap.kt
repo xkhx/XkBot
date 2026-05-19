@@ -1,4 +1,4 @@
-package top.zoyn.xkbot.permission.luckperms
+package top.zoyn.xkbot.permission.luckperms.lp
 
 import me.lucko.luckperms.common.plugin.bootstrap.LuckPermsBootstrap
 import me.lucko.luckperms.common.plugin.classpath.ClassPathAppender
@@ -7,6 +7,7 @@ import me.lucko.luckperms.common.plugin.logging.Slf4jPluginLogger
 import me.lucko.luckperms.common.plugin.scheduler.SchedulerAdapter
 import net.luckperms.api.platform.Platform
 import org.slf4j.Logger
+import java.net.URL
 import java.nio.file.Path
 import java.time.Instant
 import java.util.Collections
@@ -17,38 +18,52 @@ import java.util.concurrent.CountDownLatch
 /**
  * XkBot 适配 LuckPerms 的 [LuckPermsBootstrap]。
  *
- * 阶段 1（M6a）骨架：
- * - 提供 [PluginLogger] / [SchedulerAdapter] / [ClassPathAppender]，使 LP 内部代码
- *   在阶段 6b 启动时可以按 LP 既定流程运行。
- * - 不在阶段 1 触发 `plugin.load() / enable()`；仅满足"实例化即可"的契约（
- *   [LuckPermsPermissionProvider.start] 只是 new 出来后就停手）。
+ * 阶段 6b-2-B：实现完整 [LuckPermsBootstrap] 契约，使 lp-CL 中的 LP 内部代码（[me.lucko.luckperms.common.plugin.AbstractLuckPermsPlugin]）
+ * 在 `plugin.load() / enable()` 流程中能正确读取 dataDir、调度任务、追加 jar 到 classpath。
+ *
+ * **类加载约束**：本类必须由 lp-CL 加载。`LuckPermsBootstrap` 接口在 lp-CL；
+ * 通过 framework-CL 加载会出现"同名异类"，导致 LP 内部 cast 失败。
  *
  * 平台标识：
- * - [Platform.Type] 暂取 [Platform.Type.STANDALONE]，最贴近"非 MC 运行环境"。
+ * - [Platform.Type] 取 [Platform.Type.STANDALONE]，最贴近"非 MC 运行环境"。
  * - [getServerBrand] 固定 `xkbot`，便于 LP 日志 / web editor 区分来源。
  *
  * 玩家映射：
- * - 阶段 1 全部返回空：QQ 用户与 LP 内部 UUID 的映射在 [LuckPermsSubjectMapper] 中
- *   已有定义，但阶段 6b 实现 `BotLuckPermsPlugin` 时才会真正接进 LP 上下文管理器。
+ * - 全部返回空：QQ 用户与 LP 内部 UUID 的映射在 framework-CL 的 [top.zoyn.xkbot.permission.luckperms.LuckPermsSubjectMapper] 中处理，
+ *   不通过 bootstrap 上报到 LP；LP 自己不需要"在线玩家列表"概念。
+ *
+ * @param dataDirectory LP 数据目录（含 storage 文件、libs/、translations/ 等）。
+ * @param slf4jLogger 上层注入的 SLF4J Logger，将被 [Slf4jPluginLogger] 包装。
+ * @param version 版本号，仅日志展示用。
+ * @param urlSink lp-CL 的 `addUrl` 引用；由 framework-CL [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime]
+ *   构造闭包注入。`(URL) -> Unit` 经由 `kotlin.jvm.functions.Function1` + `java.net.URL`
+ *   两条共享路径跨 CL，是 lp-CL 与 framework-CL 之间安全的"值类型"边界。
  */
 internal class BotLuckPermsBootstrap(
     private val dataDirectory: Path,
     slf4jLogger: Logger,
     private val version: String,
+    urlSink: (URL) -> Unit,
 ) : LuckPermsBootstrap {
 
     private val pluginLogger: PluginLogger = Slf4jPluginLogger(slf4jLogger)
     private val schedulerAdapter: BotSchedulerAdapter = BotSchedulerAdapter()
-    private val classPathAppender: BotClassPathAppender = BotClassPathAppender(
-        parent = BotLuckPermsBootstrap::class.java.classLoader,
-    )
+    private val classPathAppender: BotClassPathAppender = BotClassPathAppender(urlSink)
 
     private val loadLatch = CountDownLatch(1)
     private val enableLatch = CountDownLatch(1)
 
-    /** 由阶段 6b 的 enable 钩子设置；阶段 1 保持为 [Instant.EPOCH] 占位。 */
+    /** 由 plugin.enable 钩子设置；初始保持 [Instant.EPOCH] 占位。 */
     @Volatile
     private var startupTime: Instant = Instant.EPOCH
+
+    /**
+     * BotLuckPermsPlugin 在 plugin.enable 开始时调用。LP `AbstractLuckPermsPlugin.enable`
+     * 末尾的耗时统计读取本字段做差。
+     */
+    fun markStarted() {
+        startupTime = Instant.now()
+    }
 
     override fun getPluginLogger(): PluginLogger = pluginLogger
 
@@ -87,8 +102,9 @@ internal class BotLuckPermsBootstrap(
     override fun isPlayerOnline(uniqueId: UUID): Boolean = false
 
     /**
-     * 关闭内部线程池。阶段 1 仅由 [LuckPermsPermissionProvider.stop] 调用；
-     * 阶段 6b 的 LP plugin disable 流程也会经过这里。
+     * 关闭内部线程池。由 framework-CL 的 [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime.close] 调用，
+     * 在 `plugin.disable` 之后执行（plugin.disable 已经走了 LP 自己的 shutdown 路径，
+     * 这里只清自家持有的 scheduler / appender 资源）。
      */
     fun shutdown() {
         runCatching { schedulerAdapter.shutdownScheduler() }

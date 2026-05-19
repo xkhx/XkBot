@@ -3,6 +3,7 @@ package top.zoyn.xkbot.permission.luckperms
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -37,18 +38,25 @@ class LuckPermsRuntimeTest {
         val env = TestProviderEnv(sharedDataDir())
         val runtime = LuckPermsRuntime.attach(env)
         runtime.use {
-            // LP 接口在 child URL（common.jar）上 → child-first 命中
+            // LP 接口由 lp-CL child-first 命中
             val lpInterface = it.isolatedClassLoader.loadClass(
                 "me.lucko.luckperms.common.plugin.bootstrap.LuckPermsBootstrap"
             )
             assertSame(it.isolatedClassLoader, lpInterface.classLoader, "LP 接口应由 lp-CL 加载")
 
-            // 自家 BotLuckPermsBootstrap 字节码在 framework-CL 的 :permission-luckperms classes 输出里，
-            // 不在 lp-CL 的 URL 上，且包前缀不在白名单 → child fail，落到 parent fallback
+            // 自家适配器（lp 子包）也由 lp-CL child-first 命中：
+            // M6b-2-B-1 起 own adapter root 显式挂到 lp-CL URL，且包前缀不在白名单
             val ownBootstrap = it.isolatedClassLoader.loadClass(
-                "top.zoyn.xkbot.permission.luckperms.BotLuckPermsBootstrap"
+                "top.zoyn.xkbot.permission.luckperms.lp.BotLuckPermsBootstrap"
             )
-            assertSame(env.classLoader, ownBootstrap.classLoader, "自家 bootstrap 应由 framework-CL 解析")
+            assertSame(it.isolatedClassLoader, ownBootstrap.classLoader, "自家适配器应由 lp-CL 加载")
+
+            // framework-CL 仍能解析同一 FQN 但拿到不同 Class（同名异类，跨 CL 不可 cast）
+            val frameworkCopy = env.classLoader.loadClass(
+                "top.zoyn.xkbot.permission.luckperms.lp.BotLuckPermsBootstrap"
+            )
+            assertNotSame(ownBootstrap, frameworkCopy, "lp-CL 与 framework-CL 应是不同 Class 副本")
+            assertSame(env.classLoader, frameworkCopy.classLoader, "framework-CL 副本应由 framework-CL 加载")
         }
     }
 

@@ -69,9 +69,11 @@ class LuckPermsIsolatedClassLoaderTest {
     fun `parent fallback - 不在白名单也不在 child URL 上 走 parent`() {
         val cl = LuckPermsIsolatedClassLoader(arrayOf(), parent)
         cl.use {
-            // 自家 BotLuckPermsBootstrap：包前缀 top.zoyn.xkbot.permission.luckperms. 不在白名单，
+            // LuckPermsRuntime：包前缀 top.zoyn.xkbot.permission.luckperms. 不在白名单，
             // lp-CL URL 为空 → child-first 必失败 → 落到 parent fallback。
-            val loaded = it.loadClass("top.zoyn.xkbot.permission.luckperms.BotLuckPermsBootstrap")
+            // 用 LuckPermsRuntime（framework-CL 类，自己是 framework 工具）作为 anchor，
+            // 旧用例的 `BotLuckPermsBootstrap` 已搬到 lp 子包并由 lp-CL 加载，不再适合做本测试。
+            val loaded = it.loadClass("top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime")
             assertSame(parent, loaded.classLoader, "应由 parent 解析（child-first 失败后兜底）")
             // 完全不存在的类：child fail + parent fail → ClassNotFoundException
             assertThrows(ClassNotFoundException::class.java) {

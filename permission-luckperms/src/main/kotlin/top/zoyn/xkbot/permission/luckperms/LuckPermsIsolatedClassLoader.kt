@@ -30,6 +30,18 @@ internal class LuckPermsIsolatedClassLoader(
     }
 
     /**
+     * 暴露 protected [URLClassLoader.addURL] 为 public：lp-CL 中的 [top.zoyn.xkbot.permission.luckperms.lp.BotClassPathAppender]
+     * 通过闭包调用本方法，把 LP `DependencyManager` 在 plugin.enable 阶段下载的 messaging
+     * 等 dep jar 追加到 lp-CL 视野内。
+     *
+     * 调用安全性：[URLClassLoader.addURL] 内部走 `synchronized(this)` 与 [URLClassPath]，
+     * `URLClassLoader` 自身已 [registerAsParallelCapable]，多线程并发安全。
+     */
+    fun addUrl(url: URL) {
+        super.addURL(url)
+    }
+
+    /**
      * 父加载器优先放行的包前缀。
      *
      * - `java.` / `javax.` / `sun.` / `jdk.` / `com.sun.` / `org.w3c.` / `org.xml.`：
