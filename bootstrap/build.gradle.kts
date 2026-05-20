@@ -84,14 +84,10 @@ dependencies {
     xkbotRuntime(libs.clikt)
 }
 
-// 可选依赖直接以坐标形式列出，不走 Gradle resolve（LP 在 nexus.lucko.me 没有标准 pom，
-// 让 bootstrap 在用户启用 luckperms 时再按 enabledWhen 自行下载）。
-val optionalDependencies: List<Map<String, String>> = listOf(
-    mapOf(
-        "coords" to "me.lucko.luckperms:luckperms-common:${libs.versions.luckperms.common.get()}",
-        "enabledWhen" to "permission.provider == luckperms",
-    ),
-)
+// 可选依赖机制（optional + enabledWhen + bootstrap 主动下载）暂不启用：
+// LuckPerms 短期内走 framework/ 通道（顶层 build.gradle.kts 的 lpFrameworkArtifacts），
+// 没有公开发布到 maven 的可选依赖。Dependency.optional / enabledWhen 字段在 Java 端
+// 仍保留，给未来 A2 阶段（GitHub Releases 公开 LP jar）用。
 
 // ---------------------------------------------------------------------------
 // generateLibsJson：把 xkbotRuntime 配置解析出的完整依赖图（含 group/name/version 与 jar 文件）
@@ -111,48 +107,26 @@ abstract class GenerateLibsJsonTask : DefaultTask() {
     @get:Internal
     abstract val mandatoryConfiguration: Property<Configuration>
 
-    /**
-     * 可选依赖坐标列表。
-     *
-     * 每条 entry 形如 `{"coords": "g:n:v", "enabledWhen": "permission.provider == xx"}`。
-     * 这些依赖不走 Gradle resolve，只把坐标和 enabledWhen 写进 libs.json，让 bootstrap 在
-     * 满足条件时按需下载（未启用就跳过）。SHA-256 字段留空字符串。
-     */
-    @get:Input
-    abstract val optionalCoordinates: ListProperty<Map<String, String>>
-
     @get:OutputFile
     abstract val outputFile: RegularFileProperty
 
     @TaskAction
     fun generate() {
         val mandatoryDeps = collectMandatory(mandatoryConfiguration.get())
-        val optionalDeps = optionalCoordinates.get().map {
-            DependencyEntry(
-                coords = requireNotNull(it["coords"]) { "可选依赖缺少 coords: $it" },
-                sha256 = "",
-                optional = true,
-                enabledWhen = it["enabledWhen"],
-            )
-        }
-        val all = mandatoryDeps + optionalDeps
 
         val templateText = template.get().asFile.readText(Charsets.UTF_8)
-        val depsJson = renderDependencies(all)
+        val depsJson = renderDependencies(mandatoryDeps)
         val finalText = templateText.replace("\"__DEPENDENCIES__\"", depsJson)
 
         val outFile = outputFile.get().asFile
         outFile.parentFile.mkdirs()
         outFile.writeText(finalText, Charsets.UTF_8)
-        logger.lifecycle("已生成 {} ({} 个依赖：{} 必需 + {} 可选)",
-            outFile, all.size, mandatoryDeps.size, optionalDeps.size)
+        logger.lifecycle("已生成 {} ({} 个依赖)", outFile, mandatoryDeps.size)
     }
 
     private data class DependencyEntry(
         val coords: String,
         val sha256: String,
-        val optional: Boolean,
-        val enabledWhen: String?,
     )
 
     private fun collectMandatory(configuration: Configuration): List<DependencyEntry> {
@@ -163,8 +137,6 @@ abstract class GenerateLibsJsonTask : DefaultTask() {
                 DependencyEntry(
                     coords = "${id.group}:${id.name}:${id.version}",
                     sha256 = sha256(artifact.file),
-                    optional = false,
-                    enabledWhen = null,
                 )
             }
             .sortedBy { it.coords }
@@ -190,12 +162,6 @@ abstract class GenerateLibsJsonTask : DefaultTask() {
             builder.append("    {")
             builder.append("\"coords\": \"").append(entry.coords).append("\", ")
             builder.append("\"sha256\": \"").append(entry.sha256).append("\"")
-            if (entry.optional) {
-                builder.append(", \"optional\": true")
-                entry.enabledWhen?.let {
-                    builder.append(", \"enabledWhen\": \"").append(escapeJsonString(it)).append("\"")
-                }
-            }
             builder.append("}")
             if (index < entries.size - 1) builder.append(',')
             builder.append('\n')
@@ -203,9 +169,6 @@ abstract class GenerateLibsJsonTask : DefaultTask() {
         builder.append("  ]")
         return builder.toString()
     }
-
-    private fun escapeJsonString(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
 val generatedResourcesDir = layout.buildDirectory.dir("generated/resources/libs-json")
@@ -216,7 +179,6 @@ val generateLibsJson by tasks.registering(GenerateLibsJsonTask::class) {
     template.set(layout.projectDirectory.file("src/main/resources/META-INF/xkbot/libs.template.json"))
     mandatoryConfiguration.set(xkbotRuntime)
     mandatoryArtifacts.from(xkbotRuntime)
-    optionalCoordinates.set(optionalDependencies)
     outputFile.set(generatedResourcesDir.map { it.file("META-INF/xkbot/libs.json") })
 }
 
