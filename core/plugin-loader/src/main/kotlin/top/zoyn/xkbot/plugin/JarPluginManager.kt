@@ -10,6 +10,7 @@ import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.plugin.PluginDescription
+import top.zoyn.xkbot.api.plugin.PluginResourceScope
 import top.zoyn.xkbot.api.plugin.ServiceRegistry
 import top.zoyn.xkbot.api.plugin.XkBotPlugin
 import top.zoyn.xkbot.api.scheduler.Scheduler
@@ -25,8 +26,14 @@ import kotlin.io.path.extension
 /**
  * 插件加载器。
  *
- * 第一版：扫描 `plugins/`，每个 jar 一个 [PluginClassLoader]，按 `depends` 拓扑排序后
- * 调用 `onLoad → onEnable`；关停时反序 `onDisable` 并关闭 ClassLoader。
+ * 阶段语义（对齐 docs/PLAN-revision-001.md §5）：
+ * - [loadAll]：扫描 `plugins/`，每 jar 一个 [PluginClassLoader]；按 `depends` / `softDepends`
+ *   拓扑排序后**逐个完成**：实例化插件 → 注入 [PluginContext] → 配置注入 → 调 `onLoad()`。
+ *   `onLoad` 阶段允许注册服务、自家 schema migration，**不**建议注册命令 / 事件。
+ * - [enableAll]：所有插件已 load 完毕后，按拓扑顺序逐个调 `onEnable()`，
+ *   该阶段才推荐 `commands(...)` / `on<E> {}` / 启动协程。
+ * - [disableAll]：反向拓扑顺序逐个调 `onDisable()`，然后框架统一 `resourceScope.closeAll()`，
+ *   关闭通过基类 helper / context 注册的命令、事件订阅、服务、配置 reload hook 等。
  */
 public class JarPluginManager(
     private val pluginsDirectory: Path,
@@ -81,6 +88,9 @@ public class JarPluginManager(
             logger.info("禁用插件 {}", entry.description.id)
             runCatching { entry.instance.onDisable() }
                 .onFailure { logger.warn("禁用插件 {} 失败", entry.description.id, it) }
+            // 框架统一回收：命令、事件订阅、服务、配置 reload hook 等
+            runCatching { entry.resourceScope.closeAll() }
+                .onFailure { logger.warn("插件 {} 资源回收失败", entry.description.id, it) }
             entry.configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
             try {
                 entry.classLoader.close()
@@ -115,8 +125,12 @@ public class JarPluginManager(
             apiClassLoader = JarPluginManager::class.java.classLoader,
         )
         return try {
-            cl.getResourceAsStream("META-INF/xkbot-plugin.json")?.use { stream ->
-                json.decodeFromString(PluginDescription.serializer(), stream.reader().readText())
+            val descriptorPath = "xkbot-plugin.json"
+            val legacyDescriptorPath = "META-INF/xkbot-plugin.json"
+            val stream = cl.getResourceAsStream(descriptorPath)
+                ?: cl.getResourceAsStream(legacyDescriptorPath)
+            stream?.use {
+                json.decodeFromString(PluginDescription.serializer(), it.reader().readText())
             }
         } catch (t: Throwable) {
             logger.warn("解析插件描述失败: jar={}", jar.fileName, t)
@@ -167,26 +181,18 @@ public class JarPluginManager(
 
         val mainClass = classLoader.loadClass(record.description.main)
         val instance = mainClass.getDeclaredConstructor().newInstance()
-        require(instance is XkBotPlugin) { "${record.description.main} 必须实现 XkBotPlugin" }
+        require(instance is XkBotPlugin) { "${record.description.main} 必须继承 XkBotPlugin" }
 
         record.description.permissions.forEach(permissionRegistry::register)
 
         val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
-
-        // 在 onLoad 之前注入 @Config 字段并注册热重载监听
-        val configCloseables = ConfigInjector.inject(
-            instance = instance,
-            pluginId = record.description.id,
-            dataDirectory = dataDir,
-            configLoader = configLoader,
-            configSerializer = configSerializer,
-            watchService = configWatchService,
-        )
+        val pluginLogger = LoggerFactory.getLogger("Plugin.${record.description.id}")
+        val resourceScope = PluginResourceScope(record.description.id, pluginLogger)
 
         val context = DefaultPluginContext(
             description = record.description,
             dataDirectory = dataDir,
-            logger = LoggerFactory.getLogger("Plugin.${record.description.id}"),
+            logger = pluginLogger,
             bot = bot,
             eventBus = eventBus,
             commands = commands,
@@ -196,9 +202,25 @@ public class JarPluginManager(
             storage = storage,
             scheduler = scheduler,
             services = services,
+            resourceScope = resourceScope,
         )
-        instance.onLoad(context)
-        loaded += Loaded(record.description, instance, classLoader, configCloseables)
+        // 1) 注入 context（之后插件内可读 logger / dataDir 等）
+        instance.injectContext(context)
+
+        // 2) 注入 @Config 字段并注册热重载监听
+        val configCloseables = ConfigInjector.inject(
+            instance = instance,
+            pluginId = record.description.id,
+            dataDirectory = dataDir,
+            configLoader = configLoader,
+            configSerializer = configSerializer,
+            watchService = configWatchService,
+        )
+
+        // 3) 走 onLoad（让插件准备好被其他插件用）
+        instance.onLoad()
+
+        loaded += Loaded(record.description, instance, classLoader, resourceScope, configCloseables)
         logger.info("已加载插件 {} v{}", record.description.id, record.description.version)
     }
 
@@ -208,6 +230,7 @@ public class JarPluginManager(
         val description: PluginDescription,
         val instance: XkBotPlugin,
         val classLoader: PluginClassLoader,
+        val resourceScope: PluginResourceScope,
         val configCloseables: List<AutoCloseable>,
     )
 }

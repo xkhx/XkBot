@@ -2,6 +2,9 @@
 .worktrees/
 PLAN.md
 
+docs/PLAN-revision-001.md
+docs/IMPLEMENTATION-TASK-revision-001.md
+
 # Gradle / IDE
 .gradle/
 .gradle-dist/

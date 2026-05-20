@@ -8,6 +8,7 @@ import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.dsl.MessagePayloadEncoding
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.event.GroupMessageEvent
+import top.zoyn.xkbot.api.event.ListenerRegistration
 import top.zoyn.xkbot.api.event.MessageEvent
 import top.zoyn.xkbot.api.event.subscribe
 import top.zoyn.xkbot.api.permission.GroupMemberSubject
@@ -31,8 +32,25 @@ public class MessageDispatcher(
 
     private val logger = LoggerFactory.getLogger(MessageDispatcher::class.java)
 
+    @Volatile
+    private var registration: ListenerRegistration? = null
+
+    /** 启动监听；重复调用以最后一次注册为准（前一次会被自动 unregister）。 */
     public fun start() {
-        eventBus.subscribe<MessageEvent> { event -> onMessage(event) }
+        registration?.unregister()
+        registration = eventBus.subscribe<MessageEvent> { event -> onMessage(event) }
+    }
+
+    /**
+     * 停止监听。可重复调用，已停止时为 no-op。
+     *
+     * 仅取消事件订阅；底层 [CommandRegistry] / [EventBus] 由调用方负责释放。
+     */
+    public fun stop() {
+        val reg = registration ?: return
+        runCatching { reg.unregister() }
+            .onFailure { logger.warn("MessageDispatcher 取消订阅失败：{}", it.message) }
+        registration = null
     }
 
     private suspend fun onMessage(event: MessageEvent) {

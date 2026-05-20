@@ -54,7 +54,7 @@ public object BootstrapMain {
         val configPath = parseConfigPath(args)
         val pluginsDir = parsePluginsDir(args)
         val config = loadXkBotConfig(configPath)
-        logger.info("XkBot {} 启动 配置文件={}", "0.1.0-SNAPSHOT", configPath)
+        logger.info("XkBot {} 启动 配置文件={}", "0.2.0-SNAPSHOT", configPath)
 
         return try {
             runBlocking {
@@ -267,6 +267,7 @@ public object BootstrapMain {
         suspend fun shutdown() {
             context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPING)
             consoleReader?.stop()
+            messageDispatcher?.stop()
             pluginsCommandHandle?.runCatching { close() }
             lpCommandHandle?.runCatching { close() }
             pluginManager?.disableAll()

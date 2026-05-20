@@ -5,14 +5,14 @@ import kotlinx.serialization.Serializable
 import top.zoyn.xkbot.api.permission.PermissionDeclaration
 
 /**
- * 插件描述（来自 jar 内 `META-INF/xkbot-plugin.json`）。
+ * 插件描述（来自 jar 内根路径 `xkbot-plugin.json`；兼容旧路径 `META-INF/xkbot-plugin.json`）。
  */
 @Serializable
 public data class PluginDescription(
     public val id: String,
     public val name: String,
     public val version: String,
-    /** 主类全限定名，必须实现 [XkBotPlugin]。 */
+    /** 主类全限定名，必须继承 [XkBotPlugin]。 */
     public val main: String,
     public val authors: List<String> = emptyList(),
     /** 硬依赖插件 id 列表，缺一即无法启用。 */

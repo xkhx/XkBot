@@ -9,7 +9,7 @@ plugins {
 
 allprojects {
     group = "top.zoyn.xkbot"
-    version = "0.1.0-SNAPSHOT"
+    version = "0.2.0-SNAPSHOT"
 }
 
 // ---------------------------------------------------------------------------
@@ -17,7 +17,7 @@ allprojects {
 // 复制到 build/runtime/，作为可直接 `java -jar build/runtime/xkbot-bootstrap-*.jar` 运行的产物。
 //
 // PLAN 第 5.2 节里 mainModule 是 Maven 坐标，本意是由 bootstrap 从 Maven 仓库下载 app/core
-// 等模块。但 0.1.0-SNAPSHOT 阶段没有发布，开发期通过这个任务 + bootstrap 的 --framework-dir
+// 等模块。但 0.2.0-SNAPSHOT 阶段没有发布，开发期通过这个任务 + bootstrap 的 --framework-dir
 // 通道跑通启动路径；正式发布后该目录可以为空，框架自身也走 libs.json。
 // ---------------------------------------------------------------------------
 

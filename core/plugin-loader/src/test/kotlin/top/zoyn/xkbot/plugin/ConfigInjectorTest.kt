@@ -140,12 +140,12 @@ class ConfigInjectorTest {
     data class SampleCfg(val greeting: String = "hi")
     data class AltCfg(val flag: Boolean = true)
 
-    private class SamplePlugin : XkBotPlugin {
+    private class SamplePlugin : XkBotPlugin() {
         @Config
         lateinit var cfg: SampleCfg
     }
 
-    private class MultiKeyPlugin : XkBotPlugin {
+    private class MultiKeyPlugin : XkBotPlugin() {
         @Config
         lateinit var cfg: SampleCfg
 

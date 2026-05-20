@@ -9,6 +9,7 @@ import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.plugin.PluginContext
 import top.zoyn.xkbot.api.plugin.PluginDescription
+import top.zoyn.xkbot.api.plugin.PluginResourceScope
 import top.zoyn.xkbot.api.plugin.ServiceRegistry
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
@@ -28,4 +29,5 @@ public data class DefaultPluginContext(
     override val storage: StorageService,
     override val scheduler: Scheduler,
     override val services: ServiceRegistry,
+    override val resourceScope: PluginResourceScope,
 ) : PluginContext
