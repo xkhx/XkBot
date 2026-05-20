@@ -1,0 +1,21 @@
+# XkBot 行尾规范
+#
+# 默认让 git 按平台习惯处理文本文件（避免在 macOS/Linux 上 checkout 出 CRLF）。
+# 但 Windows 批处理脚本必须强制 CRLF，否则 cmd.exe 解析 LF 文件会错位
+# 把多行命令拼成一行，触发类似 'nsole' / 'ework-dir' 之类的诡异报错。
+* text=auto
+
+# Windows 脚本：强制 CRLF
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+
+# Unix 脚本：强制 LF（Git Bash / WSL / Linux 部署都不喜欢 CRLF）
+*.sh   text eol=lf
+
+# 二进制文件：明确标记，避免 git 误判
+*.jar  binary
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.zip  binary
