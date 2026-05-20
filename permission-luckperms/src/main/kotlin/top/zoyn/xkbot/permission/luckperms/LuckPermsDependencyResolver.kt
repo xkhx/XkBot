@@ -5,6 +5,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 用 LuckPerms 自带 `DependencyManagerImpl(Path, Executor)` 备用构造器把 LP 运行时
@@ -57,6 +59,25 @@ internal class LuckPermsDependencyResolver(
             Thread(r, "lp-dep-resolver").apply { isDaemon = true }
         }
 
+        // LP DependencyManagerImpl 内部不打任何下载日志，整段 30-90s 静默会让用户以为
+        // 卡死。起一个守护线程每 3s 扫 cacheDirectory，把 jar 文件数报到日志。
+        // 完成后 progressActive 置 false 让线程退出。
+        val progressActive = AtomicBoolean(true)
+        val progressScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "lp-dep-progress").apply { isDaemon = true }
+        }
+        val startNanos = System.nanoTime()
+        progressScheduler.scheduleAtFixedRate({
+            if (!progressActive.get()) return@scheduleAtFixedRate
+            runCatching {
+                val jarCount = Files.list(cacheDirectory).use { stream ->
+                    stream.filter { it.fileName.toString().endsWith(".jar") }.count()
+                }
+                val elapsedSec = (System.nanoTime() - startNanos) / 1_000_000_000
+                logger.info("LuckPerms 依赖下载进度：已落盘 {} 个 jar，{}s 已过", jarCount, elapsedSec)
+            }
+        }, 3, 3, TimeUnit.SECONDS)
+
         try {
             val depManagerCls = Class.forName(
                 "me.lucko.luckperms.common.dependencies.DependencyManagerImpl"
@@ -70,11 +91,13 @@ internal class LuckPermsDependencyResolver(
                 "me.lucko.luckperms.common.dependencies.relocation.RelocationHandler"
             )
             val relocationDeps = relocationHandlerCls.getField("DEPENDENCIES").get(null) as Set<*>
+            logger.info("LuckPerms 依赖第一阶段：解析 {} 个 relocation 依赖", relocationDeps.size)
             loadDependencies.invoke(dm, relocationDeps)
 
             // 2) 全量加载（standalone preloader 同款做法）
             val depCls = Class.forName("me.lucko.luckperms.common.dependencies.Dependency")
             val allDeps = (depCls.getMethod("values").invoke(null) as Array<*>).toSet()
+            logger.info("LuckPerms 依赖第二阶段：解析 {} 个完整依赖（含 storage / messaging 驱动）", allDeps.size)
             loadDependencies.invoke(dm, allDeps)
 
             // 3) 反射读 loaded private 字段；这里 path 是 *-remapped.jar
@@ -105,8 +128,16 @@ internal class LuckPermsDependencyResolver(
                         )
                     }
                     ResolvedDependency(name = depName, path = originalPath)
+                }.also { resolved ->
+                    val totalSec = (System.nanoTime() - startNanos) / 1_000_000_000
+                    logger.info(
+                        "LuckPerms 依赖下载完成：{} 个 auto-load dep（耗时 {}s，cacheDir={}）",
+                        resolved.size, totalSec, cacheDirectory.toAbsolutePath(),
+                    )
                 }
         } finally {
+            progressActive.set(false)
+            progressScheduler.shutdown()
             (executor as? java.util.concurrent.ExecutorService)?.shutdown()
         }
     }
