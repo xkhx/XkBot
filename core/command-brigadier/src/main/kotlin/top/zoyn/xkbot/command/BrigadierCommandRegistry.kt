@@ -5,10 +5,20 @@ import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.builder.RequiredArgumentBuilder
+import com.mojang.brigadier.exceptions.CommandSyntaxException
+import com.mojang.brigadier.tree.CommandNode
 import com.mojang.brigadier.tree.LiteralCommandNode
-import kotlinx.coroutines.runBlocking
+import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.ExecuteResult
+import top.zoyn.xkbot.api.command.cooldown.Cooldown
+import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
+import top.zoyn.xkbot.api.command.cooldown.CooldownNodeRegistry
+import top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec
+import top.zoyn.xkbot.api.command.cooldown.NodeCoolingHandler
+import top.zoyn.xkbot.api.command.cooldown.PredictResult
+import top.zoyn.xkbot.api.command.cooldown.RuleHandle
 
 /**
  * 默认命令注册中心。
@@ -18,10 +28,15 @@ import top.zoyn.xkbot.api.command.CommandSource
  * 构造时自动注入 `/help` 命令：
  * - `/help`：列出所有顶层命令
  * - `/help <name>`：列出指定命令的子树
+ *
+ * `execute` 实现 predict-then-commit：先 parse → 收集 path 节点链上的所有冷却规则 → 调
+ * [CooldownEngine.predict]；通过则统一 commit + 真正调底层 dispatcher.execute；任一桶拒绝则
+ * 触发剩余时间最长的那条规则的 onCooling（节点未设置时兜底打印一行）。
  */
 public class BrigadierCommandRegistry : CommandRegistry {
 
     private val dispatcher: CommandDispatcher<CommandSource> = CommandDispatcher()
+    private val logger = LoggerFactory.getLogger(BrigadierCommandRegistry::class.java)
 
     init {
         dispatcher.root.addChild(buildHelpCommand())
@@ -32,14 +47,86 @@ public class BrigadierCommandRegistry : CommandRegistry {
     override fun register(node: LiteralCommandNode<CommandSource>): AutoCloseable {
         dispatcher.root.addChild(node)
         val name = node.name
-        return AutoCloseable { removeChild(name) }
+        return AutoCloseable {
+            // 先清节点冷却索引（递归整棵子树），再从 dispatcher 摘除
+            clearCooldownsRecursively(node)
+            removeChild(name)
+        }
+    }
+
+    override suspend fun execute(payload: String, source: CommandSource): ExecuteResult {
+        val parse = dispatcher.parse(payload, source)
+        val nodes = parse.context.nodes
+        if (nodes.isEmpty()) return ExecuteResult.NotMatched
+
+        // 收集 path 上所有节点的内联冷却规则与具名共享冷却 + 命中时的 onCooling 回调
+        val rules = mutableListOf<CooldownRuleSpec>()
+        val shared = mutableListOf<Cooldown>()
+        var nodeHandler: NodeCoolingHandler? = null
+        for (parsedNode in nodes) {
+            val cmdNode: CommandNode<CommandSource> = parsedNode.node
+            rules += CooldownNodeRegistry.rulesOf(cmdNode)
+            shared += CooldownNodeRegistry.sharedCooldownsOf(cmdNode)
+            // 子节点的 handler 覆盖父节点（leaf-most wins）
+            CooldownNodeRegistry.coolingHandlerOf(cmdNode)?.let { nodeHandler = it }
+        }
+
+        if (rules.isNotEmpty() || shared.isNotEmpty()) {
+            when (val pre = CooldownEngine.predict(rules, shared, source)) {
+                PredictResult.Pass -> {
+                    CooldownEngine.commit(rules, shared, source)
+                }
+                is PredictResult.Cooling -> {
+                    triggerCoolingFeedback(source, pre, nodeHandler)
+                    return ExecuteResult.Cooling(pre.remainMillis)
+                }
+            }
+        }
+
+        return try {
+            ExecuteResult.Executed(dispatcher.execute(parse))
+        } catch (ex: CommandSyntaxException) {
+            ExecuteResult.Failed(ex)
+        } catch (ex: Throwable) {
+            ExecuteResult.Failed(ex)
+        }
+    }
+
+    private suspend fun triggerCoolingFeedback(
+        source: CommandSource,
+        cooling: PredictResult.Cooling,
+        nodeHandler: NodeCoolingHandler?,
+    ) {
+        val handle = cooling.handle
+        // 优先节点级 handler（仅对 Inline 规则有效；Named 走 Cooldown 自身的 onCooling）
+        if (handle is RuleHandle.Inline && nodeHandler != null) {
+            runCatching { nodeHandler.invoke(source, handle.rule, cooling.remainMillis) }
+                .onFailure { logger.warn("节点级 onCooling 抛异常 rule={}", handle.rule.name, it) }
+            return
+        }
+        if (handle is RuleHandle.Named) {
+            // 让具名 cooldown 自身的 onCooling 触发一次（通过 tryAcquire 的兼容路径，但只读 peek 完毕直接走）
+            // 这里为了避免再消费一次，转而直接打默认提示
+            runCatching { source.reply("命令冷却中，${cooling.remainMillis} ms 后再试") }
+            return
+        }
+        // 未设置回调 → 兜底
+        runCatching { source.reply("命令冷却中，${cooling.remainMillis} ms 后再试") }
+    }
+
+    private fun clearCooldownsRecursively(node: CommandNode<CommandSource>) {
+        CooldownNodeRegistry.clear(node)
+        for (child in node.children) {
+            @Suppress("UNCHECKED_CAST")
+            clearCooldownsRecursively(child as CommandNode<CommandSource>)
+        }
     }
 
     private fun buildHelpCommand(): LiteralCommandNode<CommandSource> {
         val help = LiteralArgumentBuilder.literal<CommandSource>("help")
             .executes { ctx ->
                 val text = HelpFormatter.renderOverview(dispatcher)
-                runBlocking { ctx.source.reply(text) }
+                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
                 Command.SINGLE_SUCCESS
             }
         val nameArg = RequiredArgumentBuilder.argument<CommandSource, String>("name", StringArgumentType.word())
@@ -47,7 +134,7 @@ public class BrigadierCommandRegistry : CommandRegistry {
                 val name = StringArgumentType.getString(ctx, "name")
                 val tree = HelpFormatter.renderTree(dispatcher, name)
                 val text = tree ?: "未找到命令：$name"
-                runBlocking { ctx.source.reply(text) }
+                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
                 Command.SINGLE_SUCCESS
             }
         help.then(nameArg)

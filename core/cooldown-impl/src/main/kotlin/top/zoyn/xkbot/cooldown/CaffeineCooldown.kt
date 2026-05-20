@@ -52,6 +52,22 @@ internal class CaffeineCooldown(
         CooldownStrategy.SLIDING_WINDOW -> SlidingWindowBucket(spec.capacity, windowMs)
     }
 
+    override suspend fun peek(source: CommandSource): Long {
+        val keyStr = CooldownKeyEncoder.encode(spec.keyExtractor(source))
+        val bucket = cache.get(keyStr) { newBucket() }
+        val now = System.currentTimeMillis()
+        return if (bucket.peek(now)) 0L else bucket.remainMs(now)
+    }
+
+    override suspend fun commit(source: CommandSource) {
+        val keyStr = CooldownKeyEncoder.encode(spec.keyExtractor(source))
+        val bucket = cache.get(keyStr) { newBucket() }
+        val now = System.currentTimeMillis()
+        if (bucket.tryAcquire(now)) {
+            persistIfNeeded(keyStr, bucket)
+        }
+    }
+
     override suspend fun tryAcquire(source: CommandSource): CooldownAcquireResult {
         val keyStr = CooldownKeyEncoder.encode(spec.keyExtractor(source))
         val bucket = cache.get(keyStr) { newBucket() }

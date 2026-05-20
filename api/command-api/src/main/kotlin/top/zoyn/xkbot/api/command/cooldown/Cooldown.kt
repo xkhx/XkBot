@@ -28,12 +28,46 @@ public sealed interface CooldownAcquireResult {
 }
 
 /**
- * 冷却 SPI。由 [cooldown] DSL 构造，命令 DSL 的 `executes(cooldown = ...)` 使用。
+ * 冷却 SPI。由 [cooldown] DSL 构造，供具名共享冷却使用；节点级 `cooldown {}` 内联规则
+ * 走 [CooldownRuleSpec] 而非这里。
+ *
+ * 该接口对外是「单桶」抽象。框架的 predict-then-commit 通过 [peek] / [commit] 两步实现：
+ * - 先在所有桶上调 [peek] 看是否有额度（不消费）；
+ * - 全部通过后再统一调 [commit] 真正扣减额度。
+ *
+ * 旧 [tryAcquire] 在向后兼容场景下保留：等价于 peek + commit + onCooling 兜底，仍是
+ * 单桶语义。新代码请优先用 [peek] / [commit]。
  */
 public interface Cooldown {
     public val name: String
 
-    public suspend fun tryAcquire(source: CommandSource): CooldownAcquireResult
+    /**
+     * 只读地判断当前 source 是否能获取额度，**不消费**。
+     *
+     * 返回 0 表示当前可获取；正值是剩余等待毫秒数。
+     */
+    public suspend fun peek(source: CommandSource): Long
+
+    /**
+     * 真正扣减一个额度。调用方需先 [peek] 确认 0；不做检查直接 commit 在并发下可能超卖一格，
+     * 实现层应保证单桶 thread-safety。
+     */
+    public suspend fun commit(source: CommandSource)
+
+    /**
+     * 一步式：peek 不通过则触发 onCooling 并返回 [CooldownAcquireResult.Cooling]；
+     * 通过则 commit + 返回 [CooldownAcquireResult.Acquired]。
+     *
+     * 默认实现走 peek + commit。实现可视情况 override 优化。
+     */
+    public suspend fun tryAcquire(source: CommandSource): CooldownAcquireResult {
+        val remain = peek(source)
+        if (remain == 0L) {
+            commit(source)
+            return CooldownAcquireResult.Acquired
+        }
+        return CooldownAcquireResult.Cooling(remain, handled = false)
+    }
 
     /** 仅测试 / 调试用：清空所有桶。 */
     public fun resetAll()

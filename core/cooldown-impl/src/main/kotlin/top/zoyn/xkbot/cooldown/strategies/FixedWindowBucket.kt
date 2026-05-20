@@ -5,11 +5,13 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * 通用桶接口。
  *
- * - [tryAcquire] 尝试消耗一个名额，成功返回 true。
+ * - [peek] 只读地判断当前是否可获取一个名额，**不消费**额度，用于 predict 阶段。
+ * - [tryAcquire] 尝试消耗一个名额，成功返回 true；用于 commit 阶段。
  * - [remainMs] 命中失败时计算还需等待多久。
  * - [snapshot] / [restore] 仅 [FixedWindowBucket] 实现，用于 KV 持久化；其它策略调用会抛 [UnsupportedOperationException]。
  */
 internal interface CooldownBucket {
+    fun peek(now: Long): Boolean
     fun tryAcquire(now: Long): Boolean
     fun remainMs(now: Long): Long
 }
@@ -33,6 +35,13 @@ internal class FixedWindowBucket(
 
     private val remaining = AtomicLong(capacity.toLong())
     private val windowStart = AtomicLong(initialStart)
+
+    override fun peek(now: Long): Boolean {
+        val start = windowStart.get()
+        // 跨窗口：已过期的视为下一窗的满额，可获取
+        if (now - start >= windowMs) return true
+        return remaining.get() > 0
+    }
 
     override fun tryAcquire(now: Long): Boolean {
         val start = windowStart.get()

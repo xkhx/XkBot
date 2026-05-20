@@ -25,6 +25,11 @@ internal class SlidingWindowBucket(
     private val lock = ReentrantLock()
     private val timestamps: ArrayDeque<Long> = ArrayDeque(capacity)
 
+    override fun peek(now: Long): Boolean = lock.withLock {
+        evictExpired(now)
+        timestamps.size < capacity
+    }
+
     override fun tryAcquire(now: Long): Boolean = lock.withLock {
         evictExpired(now)
         if (timestamps.size < capacity) {

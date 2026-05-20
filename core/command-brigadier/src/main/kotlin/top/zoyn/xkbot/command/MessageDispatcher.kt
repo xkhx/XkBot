@@ -1,6 +1,5 @@
 package top.zoyn.xkbot.command
 
-import com.mojang.brigadier.exceptions.CommandSyntaxException
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.CommandSource
@@ -71,18 +70,19 @@ public class MessageDispatcher(
             permissionService = permissionService,
             segmentRefs = segmentRefs,
         )
-        val parse = commands.dispatcher().parse(payload, source)
-        if (parse.context.nodes.isEmpty()) {
-            // 不是已注册的命令；忽略。
-            return
-        }
-        try {
-            commands.dispatcher().execute(parse)
-        } catch (ex: CommandSyntaxException) {
-            event.reply(ex.message ?: "命令解析失败")
-        } catch (ex: Throwable) {
-            logger.error("命令执行抛出异常: payload={}", payload, ex)
-            event.reply("命令执行出错：${ex.message ?: ex.javaClass.simpleName}")
+        when (val result = commands.execute(payload, source)) {
+            is top.zoyn.xkbot.api.command.ExecuteResult.Executed -> Unit
+            top.zoyn.xkbot.api.command.ExecuteResult.NotMatched -> Unit
+            is top.zoyn.xkbot.api.command.ExecuteResult.Cooling -> Unit
+            is top.zoyn.xkbot.api.command.ExecuteResult.Failed -> {
+                val cause = result.cause
+                if (cause is com.mojang.brigadier.exceptions.CommandSyntaxException) {
+                    event.reply(cause.message ?: "命令解析失败")
+                } else {
+                    logger.error("命令执行抛出异常: payload={}", payload, cause)
+                    event.reply("命令执行出错：${cause.message ?: cause.javaClass.simpleName}")
+                }
+            }
         }
     }
 }

@@ -88,12 +88,24 @@ public class ConsoleCommandReader(
             // runBlocking 是必要的：dispatcher.execute 内部 runBlocking 包裹的 suspend executes
             // 必须在阻塞上下文里跑；这里反正在独立线程，不会卡 main loop
             runBlocking {
-                registry.dispatcher().execute(line, source)
+                when (val result = registry.execute(line, source)) {
+                    is top.zoyn.xkbot.api.command.ExecuteResult.Executed -> Unit
+                    top.zoyn.xkbot.api.command.ExecuteResult.NotMatched ->
+                        output("命令解析失败: Unknown command \"$line\"")
+                    is top.zoyn.xkbot.api.command.ExecuteResult.Cooling -> Unit
+                    is top.zoyn.xkbot.api.command.ExecuteResult.Failed -> {
+                        val cause = result.cause
+                        if (cause is CommandSyntaxException) {
+                            output("命令解析失败: ${cause.message}")
+                        } else {
+                            logger.error("控制台命令执行异常: line={}", line, cause)
+                            output("命令执行出错: ${cause.message ?: cause.javaClass.simpleName}")
+                        }
+                    }
+                }
             }
-        } catch (ex: CommandSyntaxException) {
-            output("命令解析失败: ${ex.message}")
         } catch (ex: Throwable) {
-            logger.error("控制台命令执行异常: line={}", line, ex)
+            logger.error("控制台命令派发异常: line={}", line, ex)
             output("命令执行出错: ${ex.message ?: ex.javaClass.simpleName}")
         }
     }

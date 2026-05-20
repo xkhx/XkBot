@@ -19,6 +19,12 @@ public sealed interface CooldownKey {
         /** 按群号散开（私聊场景请用 [user] 或 [string]）。 */
         public fun group(groupId: Long): GroupKey = GroupKey(groupId)
 
+        /** 按 Bot 账号散开（多账号场景）。 */
+        public fun bot(botId: Long): BotKey = BotKey(botId)
+
+        /** 全局单桶；通常配合 [CompositeKey] 与规则名使用。 */
+        public fun global(): GlobalKey = GlobalKey
+
         /**
          * 从 [PermissionSubject] 提取一个 key。
          * - [UserSubject] → [UserKey]
@@ -37,6 +43,8 @@ public sealed interface CooldownKey {
 
 public data class UserKey(public val qq: Long) : CooldownKey
 public data class GroupKey(public val groupId: Long) : CooldownKey
+public data class BotKey(public val botId: Long) : CooldownKey
+public data object GlobalKey : CooldownKey
 public data class StringKey(public val value: String) : CooldownKey
 public data class CompositeKey(public val parts: List<CooldownKey>) : CooldownKey
 

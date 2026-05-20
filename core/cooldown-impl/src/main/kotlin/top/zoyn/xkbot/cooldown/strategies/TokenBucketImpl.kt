@@ -28,6 +28,17 @@ internal class TokenBucketImpl(
     private var tokens: Double = capacity.toDouble()
     private var lastRefillMs: Long = System.currentTimeMillis()
 
+    override fun peek(now: Long): Boolean = lock.withLock {
+        // 模拟 refill 但不写回；仅用读
+        val delta = now - lastRefillMs
+        val effective = if (delta > 0) {
+            (tokens + delta * refillPerMs).coerceAtMost(capacity.toDouble())
+        } else {
+            tokens
+        }
+        effective >= 1.0
+    }
+
     override fun tryAcquire(now: Long): Boolean = lock.withLock {
         refill(now)
         if (tokens >= 1.0) {

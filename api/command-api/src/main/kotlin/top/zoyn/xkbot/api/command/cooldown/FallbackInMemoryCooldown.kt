@@ -31,6 +31,22 @@ internal class FallbackInMemoryCooldown(
 
     private val buckets = ConcurrentHashMap<CooldownKey, Bucket>()
 
+    override suspend fun peek(source: CommandSource): Long {
+        val key = spec.keyExtractor(source)
+        val bucket = buckets.computeIfAbsent(key) { Bucket(spec.capacity, System.currentTimeMillis()) }
+        val now = System.currentTimeMillis()
+        val windowMs = spec.window.inWholeMilliseconds
+        return if (bucket.peek(now, windowMs)) 0L else bucket.remainMs(now, windowMs)
+    }
+
+    override suspend fun commit(source: CommandSource) {
+        val key = spec.keyExtractor(source)
+        val bucket = buckets.computeIfAbsent(key) { Bucket(spec.capacity, System.currentTimeMillis()) }
+        val now = System.currentTimeMillis()
+        val windowMs = spec.window.inWholeMilliseconds
+        bucket.tryAcquire(now, windowMs, spec.capacity)
+    }
+
     override suspend fun tryAcquire(source: CommandSource): CooldownAcquireResult {
         val key = spec.keyExtractor(source)
         val bucket = buckets.computeIfAbsent(key) { Bucket(spec.capacity, System.currentTimeMillis()) }
@@ -54,6 +70,12 @@ internal class FallbackInMemoryCooldown(
     private class Bucket(initial: Int, startedAt: Long) {
         private val remaining = AtomicLong(initial.toLong())
         private val windowStart = AtomicLong(startedAt)
+
+        fun peek(now: Long, windowMs: Long): Boolean {
+            val start = windowStart.get()
+            if (now - start >= windowMs) return true
+            return remaining.get() > 0
+        }
 
         fun tryAcquire(now: Long, windowMs: Long, capacity: Int): Boolean {
             val start = windowStart.get()

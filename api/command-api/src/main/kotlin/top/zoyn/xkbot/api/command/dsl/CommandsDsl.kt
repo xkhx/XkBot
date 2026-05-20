@@ -10,24 +10,32 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.suggestion.Suggestions
 import com.mojang.brigadier.suggestion.SuggestionsBuilder
+import com.mojang.brigadier.tree.CommandNode
 import com.mojang.brigadier.tree.LiteralCommandNode
 import kotlinx.coroutines.runBlocking
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
-import top.zoyn.xkbot.api.command.cooldown.CooldownAcquireResult
+import top.zoyn.xkbot.api.command.cooldown.CooldownNodeRegistry
+import top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec
+import top.zoyn.xkbot.api.command.cooldown.CooldownScope
+import top.zoyn.xkbot.api.command.cooldown.CooldownStrategy
+import top.zoyn.xkbot.api.command.cooldown.NodeCoolingHandler
 import java.util.concurrent.CompletableFuture
 import kotlin.reflect.KProperty
+import kotlin.time.Duration
 
 /**
  * DSL 入口：构建一组共享根字面量的命令树。
  *
  * 使用：
  * ```
- * val node = commands {
- *     literal("ping") {
- *         requires { hasPermission("foo.ping") }
- *         executes { source -> source.reply("pong"); 1 }
+ * val node = commands("ping") {
+ *     requires { hasPermission("foo.ping") }
+ *     cooldown {
+ *         user(1.seconds)
+ *         onCooling { rule, remain -> source.reply("再等 ${remain} ms") }
  *     }
+ *     executes { source -> source.reply("pong"); 1 }
  * }
  * ```
  *
@@ -38,22 +46,43 @@ public fun commands(
     block: LiteralBuilder.() -> Unit,
 ): LiteralCommandNode<CommandSource> {
     val builder = LiteralArgumentBuilder.literal<CommandSource>(name)
-    LiteralBuilder(builder).apply(block)
-    return builder.build()
+    val lb = LiteralBuilder(builder).apply(block)
+    val root = builder.build()
+    lb.applyCooldownsTo(root)
+    return root
 }
 
 /** [LiteralArgumentBuilder] 的 Kotlin 包装。 */
 @DslMarker
 public annotation class CommandDsl
 
+/** 节点级冷却 / 共享冷却的待挂载状态，由 [LiteralBuilder] / [ArgBuilder] 共享。 */
+internal class CooldownAttachment {
+    val rules: MutableList<CooldownRuleSpec> = mutableListOf()
+    val shared: MutableList<Cooldown> = mutableListOf()
+    var coolingHandler: NodeCoolingHandler? = null
+
+    fun applyTo(node: CommandNode<CommandSource>) {
+        rules.forEach { CooldownNodeRegistry.addRule(node, it) }
+        shared.forEach { CooldownNodeRegistry.addSharedCooldown(node, it) }
+        coolingHandler?.let { CooldownNodeRegistry.setCoolingHandler(node, it) }
+    }
+
+    fun isEmpty(): Boolean = rules.isEmpty() && shared.isEmpty() && coolingHandler == null
+}
+
 @CommandDsl
 public class LiteralBuilder(
     private val raw: LiteralArgumentBuilder<CommandSource>,
 ) {
+    private val attachment = CooldownAttachment()
+
     public fun literal(name: String, block: LiteralBuilder.() -> Unit) {
         val child = LiteralArgumentBuilder.literal<CommandSource>(name)
-        LiteralBuilder(child).apply(block)
-        raw.then(child)
+        val sub = LiteralBuilder(child).apply(block)
+        val node = child.build()
+        sub.applyCooldownsTo(node)
+        raw.then(node)
     }
 
     public fun <T : Any> argument(
@@ -62,8 +91,10 @@ public class LiteralBuilder(
         block: ArgBuilder<T>.() -> Unit,
     ) {
         val child = RequiredArgumentBuilder.argument<CommandSource, T>(name, type)
-        ArgBuilder(name, child).apply(block)
-        raw.then(child)
+        val sub = ArgBuilder(name, child).apply(block)
+        val node = child.build()
+        sub.applyCooldownsTo(node)
+        raw.then(node)
     }
 
     public fun requires(predicate: suspend CommandSource.() -> Boolean) {
@@ -71,18 +102,31 @@ public class LiteralBuilder(
     }
 
     /**
-     * 注册命令体。
+     * 节点级冷却声明。
      *
-     * @param cooldown 可选的冷却控制；命中冷却时实现层会先尝试调用用户提供的 `onCooling`，
-     *   若用户没设置或调用失败，DSL 兜底输出一行默认提示，并返回 0（不算成功）。
+     * 声明的每条作用域原语 ([NodeCooldownBuilder.user] / [group] / [global] / [bot] / [key])
+     * 对应一个独立桶；多条同时声明 = 多桶串行判定。父子节点的桶会**叠加**：执行命令时框架
+     * 会从根到叶收集所有规则，统一 predict-then-commit。
      */
-    public fun executes(
-        cooldown: Cooldown? = null,
-        handler: suspend (source: CommandSource) -> Int,
-    ) {
+    public fun cooldown(block: NodeCooldownBuilder.() -> Unit) {
+        val nb = NodeCooldownBuilder().apply(block)
+        attachment.rules += nb.rules
+        nb.coolingHandler?.let { attachment.coolingHandler = it }
+    }
+
+    /** 把已有的具名共享冷却挂到当前节点。同一 [Cooldown] 可挂在多个节点上共享桶。 */
+    public fun cooldown(named: Cooldown) {
+        attachment.shared += named
+    }
+
+    public fun executes(handler: suspend (source: CommandSource) -> Int) {
         raw.executes { ctx ->
-            runBlocking { runWithCooldown(cooldown, ctx.source) { handler(ctx.source) } }
+            runBlocking { handler(ctx.source) }
         }
+    }
+
+    internal fun applyCooldownsTo(node: CommandNode<CommandSource>) {
+        if (!attachment.isEmpty()) attachment.applyTo(node)
     }
 }
 
@@ -91,10 +135,14 @@ public class ArgBuilder<T : Any>(
     private val argName: String,
     private val raw: RequiredArgumentBuilder<CommandSource, T>,
 ) {
+    private val attachment = CooldownAttachment()
+
     public fun literal(name: String, block: LiteralBuilder.() -> Unit) {
         val child = LiteralArgumentBuilder.literal<CommandSource>(name)
-        LiteralBuilder(child).apply(block)
-        raw.then(child)
+        val sub = LiteralBuilder(child).apply(block)
+        val node = child.build()
+        sub.applyCooldownsTo(node)
+        raw.then(node)
     }
 
     public fun <X : Any> argument(
@@ -103,8 +151,10 @@ public class ArgBuilder<T : Any>(
         block: ArgBuilder<X>.() -> Unit,
     ) {
         val child = RequiredArgumentBuilder.argument<CommandSource, X>(name, type)
-        ArgBuilder(name, child).apply(block)
-        raw.then(child)
+        val sub = ArgBuilder(name, child).apply(block)
+        val node = child.build()
+        sub.applyCooldownsTo(node)
+        raw.then(node)
     }
 
     public fun requires(predicate: suspend CommandSource.() -> Boolean) {
@@ -134,38 +184,117 @@ public class ArgBuilder<T : Any>(
         raw.suggests { ctx, builder -> runBlocking { provider(ctx, builder) } }
     }
 
-    public fun executes(
-        cooldown: Cooldown? = null,
-        handler: suspend (CommandContext<CommandSource>) -> Int,
-    ) {
+    public fun executes(handler: suspend (CommandContext<CommandSource>) -> Int) {
         raw.executes { ctx ->
-            runBlocking { runWithCooldown(cooldown, ctx.source) { handler(ctx) } }
+            runBlocking { handler(ctx) }
         }
+    }
+
+    /** 同 [LiteralBuilder.cooldown]：节点级冷却。 */
+    public fun cooldown(block: NodeCooldownBuilder.() -> Unit) {
+        val nb = NodeCooldownBuilder().apply(block)
+        attachment.rules += nb.rules
+        nb.coolingHandler?.let { attachment.coolingHandler = it }
+    }
+
+    /** 同 [LiteralBuilder.cooldown]：挂具名共享冷却。 */
+    public fun cooldown(named: Cooldown) {
+        attachment.shared += named
+    }
+
+    internal fun applyCooldownsTo(node: CommandNode<CommandSource>) {
+        if (!attachment.isEmpty()) attachment.applyTo(node)
     }
 }
 
 /**
- * DSL 内部工具：把冷却检查叠加在命令体之前。
+ * 节点级冷却 DSL。提供作用域原语 [user] / [group] / [global] / [bot] / [key]，每条
+ * 等价于一个独立桶；多条同时声明 = 多桶串行判定。
  *
- * - `cooldown == null`：直接执行 [body]。
- * - 命中冷却 + 实现层已 invoke 用户 onCooling：仅返回 0。
- * - 命中冷却 + 实现层未处理：DSL 兜底 reply 一行默认提示后返回 0。
+ * 默认 key 维度由作用域决定（详见 [CooldownScope] 注释）；私聊 [group] 维度由框架自动
+ * 跳过。`anonymousNamePrefix` 暴露给框架推导匿名规则名（暂未启用，留作后续配置覆盖）。
  */
-private suspend fun runWithCooldown(
-    cooldown: Cooldown?,
-    source: CommandSource,
-    body: suspend () -> Int,
-): Int {
-    if (cooldown == null) return body()
-    return when (val result = cooldown.tryAcquire(source)) {
-        CooldownAcquireResult.Acquired -> body()
-        is CooldownAcquireResult.Cooling -> {
-            if (!result.handled) {
-                source.reply("命令冷却中，${result.remainMillis} ms 后再试")
-            }
-            0
-        }
+@CommandDsl
+public class NodeCooldownBuilder internal constructor() {
+    internal val rules: MutableList<CooldownRuleSpec> = mutableListOf()
+    internal var coolingHandler: NodeCoolingHandler? = null
+
+    /**
+     * `(name, botId, userId)` 维度。`name` 默认从命令路径派生；显式传入 [name] 可参与
+     * 配置覆盖与 bypass 权限节点 `cooldown.bypass.<name>`。
+     */
+    public fun user(
+        duration: Duration,
+        capacity: Int = 1,
+        name: String = anonymousName("user"),
+        strategy: CooldownStrategy = CooldownStrategy.FIXED_WINDOW,
+        persistent: Boolean = false,
+    ) {
+        rules += CooldownRuleSpec(name, CooldownScope.USER, duration, capacity, strategy, persistent)
     }
+
+    /** `(name, botId, groupId)` 维度；私聊场景该桶**自动跳过**。 */
+    public fun group(
+        duration: Duration,
+        capacity: Int = 1,
+        name: String = anonymousName("group"),
+        strategy: CooldownStrategy = CooldownStrategy.FIXED_WINDOW,
+        persistent: Boolean = false,
+    ) {
+        rules += CooldownRuleSpec(name, CooldownScope.GROUP, duration, capacity, strategy, persistent)
+    }
+
+    /** `(name)` 维度，全局单桶。 */
+    public fun global(
+        duration: Duration,
+        capacity: Int = 1,
+        name: String = anonymousName("global"),
+        strategy: CooldownStrategy = CooldownStrategy.FIXED_WINDOW,
+        persistent: Boolean = false,
+    ) {
+        rules += CooldownRuleSpec(name, CooldownScope.GLOBAL, duration, capacity, strategy, persistent)
+    }
+
+    /** `(name, botId)` 维度。 */
+    public fun bot(
+        duration: Duration,
+        capacity: Int = 1,
+        name: String = anonymousName("bot"),
+        strategy: CooldownStrategy = CooldownStrategy.FIXED_WINDOW,
+        persistent: Boolean = false,
+    ) {
+        rules += CooldownRuleSpec(name, CooldownScope.BOT, duration, capacity, strategy, persistent)
+    }
+
+    /**
+     * 自定义 key 兜底。`builder` 返回 null 表示该桶跳过（与私聊 group 的 fallback 一致）。
+     */
+    public fun key(
+        duration: Duration,
+        capacity: Int = 1,
+        name: String = anonymousName("custom"),
+        strategy: CooldownStrategy = CooldownStrategy.FIXED_WINDOW,
+        persistent: Boolean = false,
+        builder: (top.zoyn.xkbot.api.command.CommandSource) -> top.zoyn.xkbot.api.command.cooldown.CooldownKey?,
+    ) {
+        rules += CooldownRuleSpec(
+            name = name,
+            scope = CooldownScope.CUSTOM,
+            window = duration,
+            capacity = capacity,
+            strategy = strategy,
+            persistent = persistent,
+            keyBuilder = builder,
+        )
+    }
+
+    /** 节点级 onCooling 回调。多桶同时拒绝时，dispatcher 仅会调用一次（剩余时间最长的那条）。 */
+    public fun onCooling(handler: NodeCoolingHandler) {
+        coolingHandler = handler
+    }
+
+    private fun anonymousName(scopeTag: String): String =
+        "anon-${scopeTag}-${System.identityHashCode(this).toString(16)}-${rules.size}"
 }
 
 /** [Command.SINGLE_SUCCESS] 别名，便于在 DSL 中收尾。 */
