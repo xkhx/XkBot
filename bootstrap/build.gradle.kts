@@ -31,6 +31,8 @@ dependencies {
     xkbotRuntime(libs.kotlinx.coroutines.slf4j)
     xkbotRuntime(libs.kotlinx.serialization.core)
     xkbotRuntime(libs.kotlinx.serialization.json)
+    // CBOR：cooldown-impl 持久化 FixedWindowSnapshot 用 CBOR 编码（PLAN §6.5.6）
+    xkbotRuntime(libs.kotlinx.serialization.cbor)
 
     // Ktor 全套（CIO 客户端 + WebSocket + 反向 ws 服务端占位）
     xkbotRuntime(libs.ktor.client.core)
