@@ -4,8 +4,10 @@
 
       时间 [级别] [Logger] 内容
 
-  控制台开启颜色：INFO 绿、WARN 黄、ERROR 红、logger 青；通过 logback PatternLayout 内置
-  converter `%highlight` / `%cyan` 实现，无需额外注册。文件日志保持纯文本（不写入 ANSI 转义码）。
+  控制台开启颜色：INFO 绿、WARN 黄、ERROR 红、logger 青；方括号本身保持原色，
+  仅给中间的级别名 / logger 名上色，便于扫读。INFO 着色由自定义 levelcolor
+  converter 实现（logback 内置 %highlight 默认对 INFO 不上色）。文件日志不引用
+  彩色 converter，保持纯文本。
 
   分流：
   - 普通运行日志    → STDOUT + logs/xkbot.log
@@ -14,9 +16,13 @@
 -->
 <configuration>
 
-    <!-- 控制台带颜色的 pattern -->
+    <!-- 自定义 level 着色：INFO 绿 / WARN 黄 / ERROR 红 / 其它原色 -->
+    <conversionRule conversionWord="levelcolor"
+                    converterClass="top.zoyn.xkbot.app.logging.LevelColorConverter"/>
+
+    <!-- 控制台带颜色的 pattern：方括号在外保持原色，仅给中间的 level 与 logger 上色 -->
     <property name="STDOUT_PATTERN"
-              value="%d{HH:mm:ss} %highlight([%-5level]) %cyan([%logger{0}]) %msg%n"/>
+              value="%d{HH:mm:ss} [%levelcolor(%-5level)] [%cyan(%logger{0})] %msg%n"/>
     <!-- 文件纯文本 pattern -->
     <property name="FILE_PATTERN"
               value="%d{HH:mm:ss} [%-5level] [%logger{0}] %msg%n"/>
@@ -72,3 +78,4 @@
     <logger name="com.zaxxer.hikari" level="WARN"/>
 
 </configuration>
+

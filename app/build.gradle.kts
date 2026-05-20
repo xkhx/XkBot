@@ -33,6 +33,9 @@ dependencies {
     implementation(libs.clikt)
     runtimeOnly(libs.logback.classic)
     runtimeOnly(libs.jansi)
+    // 自定义 LevelColorConverter 编译期需要 logback API，仅编译期依赖（运行期由 runtimeOnly 提供）
+    compileOnly(libs.logback.classic)
+    compileOnly(libs.logback.core)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.logback.classic)

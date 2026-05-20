@@ -46,15 +46,24 @@ class LogbackConfigTest {
     }
 
     @Test
-    fun `STDOUT pattern 包含 highlight 与 cyan converter`() {
+    fun `STDOUT pattern 包含 levelcolor 与 cyan converter 但方括号在外`() {
         val root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
         val stdout = root.getAppender("STDOUT")
         assertNotNull(stdout, "未找到 STDOUT appender")
         val pattern = (stdout.let {
             it.javaClass.getMethod("getEncoder").invoke(it) as PatternLayoutEncoder
         }).pattern
-        assertTrue(pattern.contains("%highlight"), "STDOUT 应使用 %highlight 给级别上色: $pattern")
+        assertTrue(pattern.contains("%levelcolor"), "STDOUT 应使用自定义 %levelcolor 给级别上色: $pattern")
         assertTrue(pattern.contains("%cyan"), "STDOUT 应使用 %cyan 给 logger 上色: $pattern")
+        // 颜色 converter 必须仅包裹 level / logger 字段本身，方括号在外（保持原色）
+        assertTrue(
+            pattern.contains("[%levelcolor(%-5level)]"),
+            "level 应是 [%levelcolor(...)] 形态，方括号在外: $pattern",
+        )
+        assertTrue(
+            pattern.contains("[%cyan(%logger{0})]"),
+            "logger 应是 [%cyan(...)] 形态，方括号在外: $pattern",
+        )
     }
 
     @Test
@@ -62,6 +71,7 @@ class LogbackConfigTest {
         val root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
         val file = root.getAppender("FILE") as RollingFileAppender<ILoggingEvent>
         val pattern = (file.encoder as PatternLayoutEncoder).pattern
+        assertFalse(pattern.contains("%levelcolor"), "FILE pattern 不应包含 %levelcolor: $pattern")
         assertFalse(pattern.contains("%highlight"), "FILE pattern 不应包含 %highlight: $pattern")
         assertFalse(pattern.contains("%cyan"), "FILE pattern 不应包含 %cyan: $pattern")
         assertFalse(pattern.contains("%boldRed"), "FILE pattern 不应包含 %boldRed: $pattern")
@@ -120,6 +130,50 @@ class LogbackConfigTest {
         } finally {
             root.detachAppender(capture)
         }
+    }
+
+    @Test
+    fun `INFO WARN ERROR 渲染出对应 ANSI 颜色 方括号在颜色区间外`() {
+        val root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
+        val stdout = root.getAppender("STDOUT")!!
+        @Suppress("UNCHECKED_CAST")
+        val encoder = stdout.javaClass.getMethod("getEncoder").invoke(stdout) as PatternLayoutEncoder
+        val layout = encoder.layout
+
+        val infoLine = layout.doLayout(makeEvent(Level.INFO, "Chat", "hi"))
+        val warnLine = layout.doLayout(makeEvent(Level.WARN, "Chat", "hi"))
+        val errorLine = layout.doLayout(makeEvent(Level.ERROR, "Chat", "hi"))
+        val debugLine = layout.doLayout(makeEvent(Level.DEBUG, "Chat", "hi"))
+
+        // 颜色码：32=GREEN, 33=YELLOW, 31=RED, 39=DEFAULT_FG, 36=CYAN
+        // 内容形如：`...时间 [\u001b[32mINFO \u001b[0;39m] [\u001b[36mChat\u001b[0;39m] hi\n`
+        assertTrue(infoLine.contains("\u001b[32m"), "INFO 应含 GREEN(32) 转义：$infoLine")
+        assertTrue(warnLine.contains("\u001b[33m"), "WARN 应含 YELLOW(33) 转义：$warnLine")
+        assertTrue(errorLine.contains("\u001b[31m"), "ERROR 应含 RED(31) 转义：$errorLine")
+        assertTrue(debugLine.contains("\u001b[39m"), "DEBUG 应含 DEFAULT_FG(39) 转义：$debugLine")
+
+        // logger 永远 cyan
+        assertTrue(infoLine.contains("\u001b[36m"), "logger 应含 CYAN(36) 转义：$infoLine")
+
+        // 方括号在颜色区间外：渲染后 `[` 紧跟在「非 ANSI 字符 / 空格」后，颜色 ANSI 在 `[` 之后
+        assertTrue(
+            Regex("""\[\u001b\[\d+(;\d+)*m""").containsMatchIn(infoLine),
+            "应能看到 `[` 紧接 ANSI 起始序列，证明方括号在外：$infoLine",
+        )
+    }
+
+    private fun makeEvent(level: Level, loggerName: String, message: String): ILoggingEvent {
+        val event = ch.qos.logback.classic.spi.LoggingEvent(
+            /* fqcn = */ "test",
+            /* logger = */ context.getLogger(loggerName),
+            /* level = */ level,
+            /* message = */ message,
+            /* throwable = */ null,
+            /* argArray = */ emptyArray(),
+        )
+        // PatternLayout 的 %d 会读 timeStamp；这里固定到一个时间避免测试断言带时间
+        event.timeStamp = 0L
+        return event
     }
 
     /** 简单 in-memory appender，用于断言事件分发到了 root。 */
