@@ -40,6 +40,79 @@ public data class Message(
     public fun textOnly(): String =
         segments.filterIsInstance<MessageSegment.Text>().joinToString(separator = "") { it.text }
 
+    /**
+     * 转成适合写入聊天日志 / 命令回显 / 调试输出的紧凑可读字符串。
+     *
+     * 与 [contentToString] 的差别：
+     * - [contentToString] 输出 OneBot CQ 码风格，便于关键字匹配 / 协议层互转。
+     * - [toLogString] 输出人类可读、紧凑、不丢失关键语义的标记，适合日志。
+     *
+     * 段映射规则：
+     * - `Text` → 原文
+     * - `At` → `[At:<qq>]`；`qq <= 0` 视为 @全体（OneBot 协议层把 `qq=all` 解码为 0）→ `[At:All]`
+     * - `Image url=...` → `[Image:<url>]`
+     * - `Image base64,...` → `[Image:base64,size=<原始字符串长度>]`
+     * - `Image file=...` → `[Image:file=<路径>]`
+     * - `Image` 其它 → `[Image:<file>]`
+     * - `Reply id=...` → `[Reply:<id>]`
+     * - `Face id=...` → `[Face:<id>]`
+     * - `Record file=...` → `[Record:<file>]`
+     * - `Forward id=...` → `[ForwardMsg]`（id 为空）/ `[ForwardMsg:<id>]`
+     * - `Json data=...` → `[Json]`（仅占位，避免把整段 JSON 塞进日志）
+     * - `Custom type/data` → `[<type>]` 或 `[<type>:k=v,...]`
+     */
+    public fun toLogString(): String =
+        buildString {
+            for (segment in segments) {
+                when (segment) {
+                    is MessageSegment.Text -> append(segment.text)
+                    is MessageSegment.At -> {
+                        if (segment.qq <= 0L) append("[At:All]") else append("[At:").append(segment.qq).append(']')
+                    }
+                    is MessageSegment.Image -> appendImage(segment)
+                    is MessageSegment.Reply -> append("[Reply:").append(segment.messageId).append(']')
+                    is MessageSegment.Face -> append("[Face:").append(segment.id).append(']')
+                    is MessageSegment.Record -> append("[Record:file=").append(segment.file).append(']')
+                    is MessageSegment.Forward -> {
+                        append("[ForwardMsg")
+                        if (segment.id.isNotEmpty()) append(':').append(segment.id)
+                        append(']')
+                    }
+                    is MessageSegment.Json -> append("[Json]")
+                    is MessageSegment.Custom -> {
+                        append('[').append(segment.type)
+                        if (segment.data.isNotEmpty()) {
+                            append(':')
+                            segment.data.entries.joinTo(this, separator = ",") { (k, v) -> "$k=$v" }
+                        }
+                        append(']')
+                    }
+                }
+            }
+        }
+
+    /**
+     * `Image` 段的可读化：按 url / base64 / file 顺序识别。
+     *
+     * - [MessageSegment.Image.url] 优先（OneBot 协议层填好的下载 URL）
+     * - 否则按 [MessageSegment.Image.file]：`http(s)://` / `base64://` / 其它当本地路径
+     * - Base64 输出 size 为去掉 `base64://` 前缀后的原始字符串长度
+     */
+    private fun StringBuilder.appendImage(image: MessageSegment.Image) {
+        val file = image.file
+        val url = image.url
+        when {
+            !url.isNullOrEmpty() && (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) ->
+                append("[Image:").append(url).append(']')
+            file.startsWith("http://", ignoreCase = true) || file.startsWith("https://", ignoreCase = true) ->
+                append("[Image:").append(file).append(']')
+            file.startsWith("base64://", ignoreCase = true) ->
+                append("[Image:base64,size=").append(file.length - "base64://".length).append(']')
+            else ->
+                append("[Image:file=").append(file).append(']')
+        }
+    }
+
     public companion object {
         public val EMPTY: Message = Message(emptyList())
 

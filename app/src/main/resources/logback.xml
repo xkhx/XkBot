@@ -1,12 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  XkBot 日志格式（参考 docs/LOGGING-FORMAT-IMPLEMENTATION-TASK.md §1, §10）：
+
+      时间 [级别] [Logger] 内容
+
+  控制台开启颜色：INFO 绿、WARN 黄、ERROR 红、logger 青；通过 logback PatternLayout 内置
+  converter `%highlight` / `%cyan` 实现，无需额外注册。文件日志保持纯文本（不写入 ANSI 转义码）。
+
+  分流：
+  - 普通运行日志    → STDOUT + logs/xkbot.log
+  - 聊天消息日志    → STDOUT + logs/chat.log（独立 appender，避免污染运行日志）
+  - 协议层握手 / 帧 → DEBUG 级别可选打开（默认 INFO）
+-->
 <configuration>
+
+    <!-- 控制台带颜色的 pattern -->
+    <property name="STDOUT_PATTERN"
+              value="%d{HH:mm:ss} %highlight([%-5level]) %cyan([%logger{0}]) %msg%n"/>
+    <!-- 文件纯文本 pattern -->
+    <property name="FILE_PATTERN"
+              value="%d{HH:mm:ss} [%-5level] [%logger{0}] %msg%n"/>
 
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} %X{bot_id}%X{plugin_id}- %msg%n</pattern>
+            <pattern>${STDOUT_PATTERN}</pattern>
         </encoder>
     </appender>
 
+    <!-- 普通运行日志（按日期滚动） -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>logs/xkbot.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
@@ -14,7 +35,19 @@
             <maxHistory>30</maxHistory>
         </rollingPolicy>
         <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} %X{bot_id}%X{plugin_id}- %msg%n</pattern>
+            <pattern>${FILE_PATTERN}</pattern>
+        </encoder>
+    </appender>
+
+    <!-- 聊天消息独立日志（按日期滚动），仅文件，不污染主运行日志 -->
+    <appender name="CHAT_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>logs/chat.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>logs/chat-%d{yyyy-MM-dd}.log</fileNamePattern>
+            <maxHistory>30</maxHistory>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${FILE_PATTERN}</pattern>
         </encoder>
     </appender>
 
@@ -22,6 +55,15 @@
         <appender-ref ref="STDOUT"/>
         <appender-ref ref="FILE"/>
     </root>
+
+    <!--
+      Chat logger：聊天消息走 STDOUT 让用户能看见，同时仅落到 chat.log（不进 xkbot.log）。
+      additivity=false 阻止事件继续上抛 root，避免出现在 xkbot.log 里。
+    -->
+    <logger name="Chat" level="INFO" additivity="false">
+        <appender-ref ref="STDOUT"/>
+        <appender-ref ref="CHAT_FILE"/>
+    </logger>
 
     <logger name="top.zoyn.xkbot" level="INFO"/>
     <!-- 协议层 DEBUG 级别会打印每帧上下行，仅在排查时单独打开 -->

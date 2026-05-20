@@ -51,10 +51,11 @@ public object BootstrapMain {
 
     @JvmStatic
     public fun start(args: Array<String>): Int {
+        installAnsiConsoleIfPresent()
         val configPath = parseConfigPath(args)
         val pluginsDir = parsePluginsDir(args)
         val config = loadXkBotConfig(configPath)
-        logger.info("XkBot {} 启动 配置文件={}", "0.2.0-SNAPSHOT", configPath)
+        logger.info("XkBot {} 启动 配置文件={}", "0.2.1-SNAPSHOT", configPath)
 
         return try {
             runBlocking {
@@ -71,6 +72,7 @@ public object BootstrapMain {
             }
         } finally {
             stopComplete.countDown()
+            uninstallAnsiConsoleIfPresent()
         }
     }
 
@@ -99,6 +101,37 @@ public object BootstrapMain {
         var idx = args.indexOf("--plugins-dir")
         if (idx >= 0 && idx + 1 < args.size) return Paths.get(args[idx + 1])
         return Paths.get("plugins")
+    }
+
+    /**
+     * 反射安装 Jansi `AnsiConsole.systemInstall()`。
+     *
+     * 反射是为了让 [libs.jansi] 留作 `runtimeOnly`：编译期不依赖、测试与库使用方无负担；
+     * 运行期 classpath 上有 Jansi 就生效，没有就静默跳过（Win10 1607+ / Linux / macOS 的
+     * 终端原生支持 ANSI，logback 的 `%highlight` / `%cyan` 仍然可读，只是旧 cmd 上颜色不
+     * 走 Win32 console API 桥）。多次调用会累积安装计数，需要由 [uninstallAnsiConsoleIfPresent]
+     * 成对回收。
+     */
+    private fun installAnsiConsoleIfPresent() {
+        try {
+            val cls = Class.forName("org.fusesource.jansi.AnsiConsole")
+            cls.getMethod("systemInstall").invoke(null)
+        } catch (_: ClassNotFoundException) {
+            // Jansi 不在 classpath 上：在已支持 ANSI 的终端上不影响着色，跳过
+        } catch (t: Throwable) {
+            logger.warn("Jansi systemInstall 失败：{}（不影响其它启动流程）", t.message)
+        }
+    }
+
+    private fun uninstallAnsiConsoleIfPresent() {
+        try {
+            val cls = Class.forName("org.fusesource.jansi.AnsiConsole")
+            cls.getMethod("systemUninstall").invoke(null)
+        } catch (_: ClassNotFoundException) {
+            // 同上
+        } catch (t: Throwable) {
+            logger.warn("Jansi systemUninstall 失败：{}", t.message)
+        }
     }
 
     /** 单次运行实例。 */

@@ -24,6 +24,7 @@ luckperms-common      = "5.5-SNAPSHOT"
 # 日志
 slf4j                 = "2.0.17"
 logback               = "1.5.18"
+jansi                 = "2.4.1"
 
 # 缓存（冷却）
 caffeine              = "3.2.0"
@@ -101,6 +102,7 @@ luckperms-common-loader-utils       = { module = "me.lucko.luckperms:common-load
 slf4j-api                           = { module = "org.slf4j:slf4j-api",                                     version.ref = "slf4j" }
 logback-classic                     = { module = "ch.qos.logback:logback-classic",                          version.ref = "logback" }
 logback-core                        = { module = "ch.qos.logback:logback-core",                             version.ref = "logback" }
+jansi                               = { module = "org.fusesource.jansi:jansi",                              version.ref = "jansi" }
 
 # 缓存
 caffeine                            = { module = "com.github.ben-manes.caffeine:caffeine",                  version.ref = "caffeine" }

@@ -186,7 +186,7 @@ public class JarPluginManager(
         record.description.permissions.forEach(permissionRegistry::register)
 
         val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
-        val pluginLogger = LoggerFactory.getLogger("Plugin.${record.description.id}")
+        val pluginLogger = LoggerFactory.getLogger("Plugin-${record.description.id}")
         val resourceScope = PluginResourceScope(record.description.id, pluginLogger)
 
         val context = DefaultPluginContext(

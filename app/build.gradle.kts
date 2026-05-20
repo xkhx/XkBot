@@ -32,4 +32,9 @@ dependencies {
     implementation(libs.slf4j.api)
     implementation(libs.clikt)
     runtimeOnly(libs.logback.classic)
+    runtimeOnly(libs.jansi)
+
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.logback.classic)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

@@ -37,6 +37,15 @@ internal class OneBotEventDispatcher(
 ) {
     private val logger = LoggerFactory.getLogger(OneBotEventDispatcher::class.java)
 
+    /**
+     * 聊天消息独立 logger，名字固定为 `Chat`。
+     *
+     * 该 logger 在 `app/src/main/resources/logback.xml` 中配置为 `additivity=false`，
+     * 仅写到 `logs/chat.log` + STDOUT，不会污染 `logs/xkbot.log`。聊天日志正文走
+     * [top.zoyn.xkbot.api.message.Message.toLogString]，不输出原始结构化对象。
+     */
+    private val chatLogger = LoggerFactory.getLogger("Chat")
+
     suspend fun dispatch(json: JsonElement) {
         if (json !is JsonObject) return
         val postType = (json["post_type"] as? JsonPrimitive)?.content ?: return
@@ -81,6 +90,7 @@ internal class OneBotEventDispatcher(
         when (messageType) {
             "group" -> {
                 val groupId = (json["group_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
+                logChat(messageType = "Group", target = groupId.toString(), nickname = nickname, senderId = senderId, content = content)
                 eventBus.publish(
                     GroupMessageEvent(
                         bot = bot,
@@ -94,6 +104,7 @@ internal class OneBotEventDispatcher(
             }
 
             "private" -> {
+                logChat(messageType = "Private", target = null, nickname = nickname, senderId = senderId, content = content)
                 eventBus.publish(
                     PrivateMessageEvent(
                         bot = bot,
@@ -107,6 +118,24 @@ internal class OneBotEventDispatcher(
 
             else -> logger.debug("忽略消息类型 {} body={}", messageType, json)
         }
+    }
+
+    /**
+     * 把一条收到的群 / 私聊消息写入 `Chat` logger。
+     *
+     * 输出格式：`[OneBot][<Group:gid|Private>] <nickname>(<qq>): <toLogString 内容>`，
+     * 与任务文档 §1 / §7 中给出的示例对齐。
+     */
+    private fun logChat(
+        messageType: String,
+        target: String?,
+        nickname: String?,
+        senderId: Long,
+        content: Message,
+    ) {
+        val locator = if (target != null) "[OneBot][$messageType:$target]" else "[OneBot][$messageType]"
+        val displayName = nickname ?: senderId.toString()
+        chatLogger.info("{} {}({}): {}", locator, displayName, senderId, content.toLogString())
     }
 
     // ---------------------------------------------------------------------

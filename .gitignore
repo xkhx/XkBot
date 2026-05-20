@@ -4,6 +4,7 @@ PLAN.md
 
 docs/PLAN-revision-001.md
 docs/IMPLEMENTATION-TASK-revision-001.md
+docs/LOGGING-FORMAT-IMPLEMENTATION-TASK.md
 
 # Gradle / IDE
 .gradle/
@@ -22,3 +23,7 @@ gradle.zip
 /libs/
 /plugins/
 /data/luckperms/
+
+# 测试期 logback 实测产物（每个模块跑测试时可能往 ./logs 落盘）
+**/build/logs/
+*/logs/
