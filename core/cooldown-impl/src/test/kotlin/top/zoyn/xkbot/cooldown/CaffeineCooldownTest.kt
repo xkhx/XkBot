@@ -94,4 +94,30 @@ class CaffeineCooldownTest {
             CaffeineCooldown(spec1, store = null)
         }
     }
+
+    @Test
+    fun `persistent + 非 FIXED_WINDOW 在构造期抛 IllegalArgumentException`() {
+        val tokenSpec = CooldownSpec(
+            name = "p-token", window = 1.seconds, capacity = 1,
+            strategy = CooldownStrategy.TOKEN_BUCKET, persistent = true,
+            keyExtractor = { CooldownKey.string("x") }, coolingHandler = null,
+        )
+        val slidingSpec = CooldownSpec(
+            name = "p-sliding", window = 1.seconds, capacity = 1,
+            strategy = CooldownStrategy.SLIDING_WINDOW, persistent = true,
+            keyExtractor = { CooldownKey.string("x") }, coolingHandler = null,
+        )
+        // 这里仅验证 init 校验，而非 store 行为；用一个 stub store 喂进去也不会到达 commit 路径
+        // 直接 store=null 触发的是 "store missing"——为了精确验证 strategy 检查，需要一个非空 store。
+        // CaffeineCooldown 构造会先校验 strategy，然后才校验 store；对 persistent=true 与非 FIXED_WINDOW，
+        // 应该抛 strategy 那条信息。
+        val ex1 = assertThrows(IllegalArgumentException::class.java) {
+            CaffeineCooldown(tokenSpec, store = null)
+        }
+        assertTrue(ex1.message?.contains("FIXED_WINDOW") == true, "msg=${ex1.message}")
+        val ex2 = assertThrows(IllegalArgumentException::class.java) {
+            CaffeineCooldown(slidingSpec, store = null)
+        }
+        assertTrue(ex2.message?.contains("FIXED_WINDOW") == true, "msg=${ex2.message}")
+    }
 }

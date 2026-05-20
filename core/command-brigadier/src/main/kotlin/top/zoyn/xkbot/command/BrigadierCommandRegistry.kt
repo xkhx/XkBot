@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.ExecuteResult
+import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
 import top.zoyn.xkbot.api.command.cooldown.CooldownNodeRegistry
@@ -19,6 +20,9 @@ import top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec
 import top.zoyn.xkbot.api.command.cooldown.NodeCoolingHandler
 import top.zoyn.xkbot.api.command.cooldown.PredictResult
 import top.zoyn.xkbot.api.command.cooldown.RuleHandle
+import top.zoyn.xkbot.api.event.CooldownHitEvent
+import top.zoyn.xkbot.api.event.CooldownPassEvent
+import top.zoyn.xkbot.api.event.EventBus
 
 /**
  * 默认命令注册中心。
@@ -32,8 +36,12 @@ import top.zoyn.xkbot.api.command.cooldown.RuleHandle
  * `execute` 实现 predict-then-commit：先 parse → 收集 path 节点链上的所有冷却规则 → 调
  * [CooldownEngine.predict]；通过则统一 commit + 真正调底层 dispatcher.execute；任一桶拒绝则
  * 触发剩余时间最长的那条规则的 onCooling（节点未设置时兜底打印一行）。
+ *
+ * 当传入 [eventBus] 时，每次派发会发布 [CooldownPassEvent] / [CooldownHitEvent] 埋点事件。
  */
-public class BrigadierCommandRegistry : CommandRegistry {
+public class BrigadierCommandRegistry(
+    private val eventBus: EventBus? = null,
+) : CommandRegistry {
 
     private val dispatcher: CommandDispatcher<CommandSource> = CommandDispatcher()
     private val logger = LoggerFactory.getLogger(BrigadierCommandRegistry::class.java)
@@ -75,8 +83,10 @@ public class BrigadierCommandRegistry : CommandRegistry {
             when (val pre = CooldownEngine.predict(rules, shared, source)) {
                 PredictResult.Pass -> {
                     CooldownEngine.commit(rules, shared, source)
+                    publishPass(rules, shared, source, payload)
                 }
                 is PredictResult.Cooling -> {
+                    publishHit(pre, source, payload)
                     triggerCoolingFeedback(source, pre, nodeHandler)
                     return ExecuteResult.Cooling(pre.remainMillis)
                 }
@@ -90,6 +100,62 @@ public class BrigadierCommandRegistry : CommandRegistry {
         } catch (ex: Throwable) {
             ExecuteResult.Failed(ex)
         }
+    }
+
+    private suspend fun publishPass(
+        rules: List<CooldownRuleSpec>,
+        shared: List<Cooldown>,
+        source: CommandSource,
+        payload: String,
+    ) {
+        val bus = eventBus ?: return
+        // 标签策略：取最后一条 rule（深度最大），或最后一条 shared cooldown。规则名 + 作用域。
+        val (name, scope) = lastTag(rules, shared) ?: return
+        runCatching {
+            bus.publish(
+                CooldownPassEvent(
+                    ruleName = name,
+                    scope = scope,
+                    botId = resolveBotId(source),
+                    command = payload,
+                )
+            )
+        }.onFailure { logger.warn("发布 cooldown.pass 事件失败 rule={}", name, it) }
+    }
+
+    private suspend fun publishHit(
+        cooling: PredictResult.Cooling,
+        source: CommandSource,
+        payload: String,
+    ) {
+        val bus = eventBus ?: return
+        val handle = cooling.handle
+        val (name, scope) = when (handle) {
+            is RuleHandle.Inline -> handle.rule.name to handle.rule.scope.name
+            is RuleHandle.Named -> handle.cooldown.name to "NAMED"
+        }
+        runCatching {
+            bus.publish(
+                CooldownHitEvent(
+                    ruleName = name,
+                    scope = scope,
+                    botId = resolveBotId(source),
+                    command = payload,
+                    remainMillis = cooling.remainMillis,
+                )
+            )
+        }.onFailure { logger.warn("发布 cooldown.hit 事件失败 rule={}", name, it) }
+    }
+
+    private fun lastTag(rules: List<CooldownRuleSpec>, shared: List<Cooldown>): Pair<String, String>? {
+        val lastRule = rules.lastOrNull()
+        if (lastRule != null) return lastRule.name to lastRule.scope.name
+        val lastShared = shared.lastOrNull() ?: return null
+        return lastShared.name to "NAMED"
+    }
+
+    private fun resolveBotId(source: CommandSource): Long {
+        return (source as? MessageCommandSource)?.bot?.id ?: 0L
     }
 
     private suspend fun triggerCoolingFeedback(

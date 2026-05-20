@@ -227,3 +227,48 @@ public data class PluginErrorEvent(
     public val cause: Throwable,
     override val timestamp: Long = System.currentTimeMillis(),
 ) : Event
+
+// ---------------------------------------------------------------------------
+// 冷却埋点事件
+//
+// 每次命令派发触及节点链上的冷却规则时，框架发布如下事件之一：
+// - [CooldownPassEvent]：predict 通过、即将 commit + execute
+// - [CooldownHitEvent]：predict 至少一桶拒绝；handle/remainMillis 是剩余时间最长的那条
+//
+// 字段命名与 PLAN-revision-001.md §2.5 中"标签 name / scope / botId / command"对齐。
+// 接入 metrics 系统的插件可订阅这两个事件做统计。
+// ---------------------------------------------------------------------------
+
+/** 命令冷却派发的通用事件父类，承载冷却派发的上下文标签。 */
+public sealed interface CooldownDispatchEvent : Event {
+    /** 触及的最深规则名（passed 时取最后一条；hit 时取剩余最长那条）。 */
+    public val ruleName: String
+
+    /** 触及规则的作用域名字（USER / GROUP / GLOBAL / BOT / CUSTOM）；具名共享冷却时为 "NAMED"。 */
+    public val scope: String
+
+    /** Bot id；控制台 / 无 bot 时为 0L。 */
+    public val botId: Long
+
+    /** 命令 path，如 `admin op`。 */
+    public val command: String
+}
+
+/** 命令冷却 predict 通过。 */
+public data class CooldownPassEvent(
+    override val ruleName: String,
+    override val scope: String,
+    override val botId: Long,
+    override val command: String,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : CooldownDispatchEvent
+
+/** 命令冷却 predict 命中至少一桶拒绝；[remainMillis] 是剩余时间最长那条桶的剩余毫秒数。 */
+public data class CooldownHitEvent(
+    override val ruleName: String,
+    override val scope: String,
+    override val botId: Long,
+    override val command: String,
+    public val remainMillis: Long,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : CooldownDispatchEvent

@@ -100,7 +100,15 @@ internal class CaffeineCooldown(
         val store = store ?: return
         if (!spec.persistent) return
         val snapshot = (bucket as? SnapshotableBucket)?.snapshot() ?: return
+        // 仅当桶剩余时间 > 5s 时写盘，避免高频小冷却把 KV 写穿
+        val now = System.currentTimeMillis()
+        if (bucket.remainMs(now) <= PERSIST_THRESHOLD_MS) return
         val kvKey = PersistentBucketStore.keyFor(spec.name, keyStr)
         store.scheduleWrite(kvKey, snapshot)
+    }
+
+    private companion object {
+        /** 持久化写入阈值：剩余时间小于等于该值时跳过写盘。 */
+        private const val PERSIST_THRESHOLD_MS: Long = 5_000L
     }
 }

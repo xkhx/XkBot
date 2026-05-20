@@ -1,6 +1,7 @@
 package top.zoyn.xkbot.command
 
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -38,6 +39,14 @@ class CommandCooldownIntegrationTest {
     @BeforeEach
     fun resetEngine() {
         CooldownEngine.resetAll()
+        // 默认所有控制台测试用例关闭豁免（控制台 hasPermission 永真，会让所有桶都被
+        // bypass 拦下）。需要测试豁免行为的用例自行设回 true。
+        CooldownEngine.bypassEnabled = false
+    }
+
+    @AfterEach
+    fun restoreEngine() {
+        CooldownEngine.bypassEnabled = true
     }
 
     @Test
@@ -242,6 +251,117 @@ class CommandCooldownIntegrationTest {
         assertEquals(2, executed.get())
     }
 
+    @Test
+    fun `多桶同时拒绝时只触发一条回执 取剩余时间最长者`() = runBlocking {
+        val handlerCalls = AtomicInteger(0)
+        var lastRemain = 0L
+        var lastRuleName: String? = null
+
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("multi") {
+                cooldown {
+                    user(30.seconds, name = "test-multi-30s")
+                    user(120.seconds, name = "test-multi-120s")
+                    onCooling { _, rule, remain ->
+                        handlerCalls.incrementAndGet()
+                        lastRemain = remain
+                        lastRuleName = rule.name
+                    }
+                }
+                executes { _ -> SINGLE_SUCCESS }
+            }
+        )
+        val source = ConsoleCommandSource()
+
+        // 第一次 pass，两个桶都被消费
+        registry.execute("multi", source)
+        // 第二次：两个桶都拒绝。onCooling 只该被调一次，remain 应取 120s 那条
+        registry.execute("multi", source)
+
+        assertEquals(1, handlerCalls.get(), "多桶同时拒绝时 onCooling 只调一次")
+        assertEquals("test-multi-120s", lastRuleName, "代表桶应是剩余时间最长的 120s 桶")
+        assertTrue(lastRemain > 60_000L, "remain 应接近 120s，实际：$lastRemain")
+    }
+
+    @Test
+    fun `管理员具名豁免 cooldown_bypass_name 命中时不消费桶`() = runBlocking {
+        // 这个用例必须开启豁免开关
+        CooldownEngine.bypassEnabled = true
+
+        val executed = AtomicInteger(0)
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("op") {
+                cooldown {
+                    user(60.seconds, name = "test-bypass-named")
+                }
+                executes { _ -> executed.incrementAndGet(); SINGLE_SUCCESS }
+            }
+        )
+
+        // 控制台 hasPermission 永真 → 命中具名 bypass → 桶不消费 → 多次执行都成功
+        val source = ConsoleCommandSource()
+        repeat(5) {
+            assertTrue(
+                registry.execute("op", source) is ExecuteResult.Executed,
+                "豁免命中时第 $it 次应执行",
+            )
+        }
+        assertEquals(5, executed.get())
+    }
+
+    @Test
+    fun `管理员匿名豁免 cooldown_bypass_star 命中时不消费桶`() = runBlocking {
+        CooldownEngine.bypassEnabled = true
+
+        val executed = AtomicInteger(0)
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("anon") {
+                cooldown {
+                    // 不传 name → 走 anonymousName，前缀 anon-，被通配 cooldown.bypass.* 命中
+                    user(60.seconds)
+                }
+                executes { _ -> executed.incrementAndGet(); SINGLE_SUCCESS }
+            }
+        )
+
+        val source = ConsoleCommandSource()
+        repeat(3) { assertTrue(registry.execute("anon", source) is ExecuteResult.Executed) }
+        assertEquals(3, executed.get())
+    }
+
+    @Test
+    fun `cooldown_pass 与 cooldown_hit 事件埋点`() = runBlocking {
+        val passEvents = mutableListOf<top.zoyn.xkbot.api.event.CooldownPassEvent>()
+        val hitEvents = mutableListOf<top.zoyn.xkbot.api.event.CooldownHitEvent>()
+        val bus = StubEventBus(passEvents, hitEvents)
+
+        val registry = BrigadierCommandRegistry(eventBus = bus)
+        registry.register(
+            commands("ev") {
+                cooldown {
+                    user(60.seconds, name = "test-event")
+                }
+                executes { _ -> SINGLE_SUCCESS }
+            }
+        )
+
+        val source = ConsoleCommandSource()
+        registry.execute("ev", source) // pass
+        registry.execute("ev", source) // hit
+
+        assertEquals(1, passEvents.size, "应有一次 pass 事件")
+        assertEquals("test-event", passEvents[0].ruleName)
+        assertEquals("USER", passEvents[0].scope)
+        assertEquals("ev", passEvents[0].command)
+
+        assertEquals(1, hitEvents.size, "应有一次 hit 事件")
+        assertEquals("test-event", hitEvents[0].ruleName)
+        assertTrue(hitEvents[0].remainMillis > 0, "remainMillis 应为正")
+    }
+
     // ---------- helpers ----------
 
     private fun privateSource(userId: Long = 7L): CommandSource {
@@ -293,5 +413,25 @@ class CommandCooldownIntegrationTest {
         override suspend fun hasPermission(subject: PermissionSubject, node: String, ctx: ContextSet) = false
         override suspend fun setPermission(subject: PermissionSubject, node: String, value: Boolean, ctx: ContextSet) = Unit
         override suspend fun unsetPermission(subject: PermissionSubject, node: String, ctx: ContextSet) = Unit
+    }
+
+    private class StubEventBus(
+        private val passSink: MutableList<top.zoyn.xkbot.api.event.CooldownPassEvent>,
+        private val hitSink: MutableList<top.zoyn.xkbot.api.event.CooldownHitEvent>,
+    ) : top.zoyn.xkbot.api.event.EventBus {
+        override fun <E : top.zoyn.xkbot.api.event.Event> subscribe(
+            eventType: Class<E>,
+            priority: top.zoyn.xkbot.api.event.EventPriority,
+            listener: suspend (E) -> Unit,
+        ): top.zoyn.xkbot.api.event.ListenerRegistration =
+            top.zoyn.xkbot.api.event.ListenerRegistration { /* no-op */ }
+
+        override suspend fun publish(event: top.zoyn.xkbot.api.event.Event) {
+            when (event) {
+                is top.zoyn.xkbot.api.event.CooldownPassEvent -> passSink += event
+                is top.zoyn.xkbot.api.event.CooldownHitEvent -> hitSink += event
+                else -> Unit
+            }
+        }
     }
 }

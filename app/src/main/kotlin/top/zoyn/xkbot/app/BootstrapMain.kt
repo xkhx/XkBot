@@ -112,7 +112,7 @@ public object BootstrapMain {
         private val storage = HikariStorageService(config.database)
         private val permissionRegistry = SimplePermissionRegistry()
         private val permissionManager: DefaultPermissionManager = DefaultPermissionManager(permissionRegistry)
-        private val commandRegistry = BrigadierCommandRegistry()
+        private val commandRegistry = BrigadierCommandRegistry(eventBus = context.eventBus)
         private val configLoader = HopliteConfigLoader()
         private val configSerializer = HoconConfigSerializer()
         private var configWatchService: ConfigWatchService? = null

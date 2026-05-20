@@ -1,9 +1,7 @@
 package top.zoyn.xkbot.api.command.cooldown
 
 import top.zoyn.xkbot.api.command.CommandSource
-import top.zoyn.xkbot.api.event.GroupMessageEvent
 import top.zoyn.xkbot.api.permission.GroupMemberSubject
-import top.zoyn.xkbot.api.permission.UserSubject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -17,7 +15,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 实现要点：
  * - **私聊 [CooldownScope.GROUP] 自动跳过**：[CommandSource] 非群消息时 group 桶不参与判定。
- * - **具名共享**：[CooldownRuleSpec.name] 相同则在内部共享同一 [Cooldown] 实例（具名共享冷却）。
+ * - **管理员豁免**：每条规则在 predict / commit 之前检查 `cooldown.bypass.<name>`（具名）或
+ *   `cooldown.bypass.*`（匿名规则；name 以 `anon-` 开头视为匿名）；命中豁免**直接跳过该桶**，
+ *   既不参与 predict 也不参与 commit。
+ * - **具名共享**：[CooldownRuleSpec.name] 相同则在内部共享同一 [Cooldown] 实例。
  * - **跨桶**不强一致：predict 与 commit 之间存在微小竞态，单桶内由 [Cooldown] 实现保证 thread-safety。
  *
  * 该对象是单例：跨命令注册周期共享 spec 缓存。具名 [Cooldown] 在节点注销时仍保留，下次同名
@@ -26,6 +27,16 @@ import java.util.concurrent.ConcurrentHashMap
 public object CooldownEngine {
 
     private val specCooldowns = ConcurrentHashMap<String, Cooldown>()
+
+    /**
+     * 全局豁免开关。默认 true：每个桶在 predict / commit 前会先查
+     * `cooldown.bypass.<name>` / `cooldown.bypass.*`。
+     *
+     * 单元测试若需要绕开 [top.zoyn.xkbot.api.command.ConsoleCommandSource.hasPermission]
+     * 默认永真带来的"控制台所有冷却豁免"行为，可在测试 setUp 中临时设为 false。
+     */
+    @Volatile
+    public var bypassEnabled: Boolean = true
 
     /**
      * 把 [rules] 与 [sharedCooldowns] 拍平成一个统一执行清单，依次 [Cooldown.peek]。
@@ -41,15 +52,16 @@ public object CooldownEngine {
         var worstRule: RuleHandle? = null
         for (rule in rules) {
             if (shouldSkip(rule, source)) continue
+            if (isBypassed(rule.name, source)) continue
             val cooldown = cooldownFor(rule)
-            val effectiveSource = wrap(rule, source)
-            val remain = cooldown.peek(effectiveSource)
+            val remain = cooldown.peek(source)
             if (remain > worstRemain) {
                 worstRemain = remain
                 worstRule = RuleHandle.Inline(rule)
             }
         }
         for (named in sharedCooldowns) {
+            if (isBypassed(named.name, source)) continue
             val remain = named.peek(source)
             if (remain > worstRemain) {
                 worstRemain = remain
@@ -71,11 +83,12 @@ public object CooldownEngine {
     ) {
         for (rule in rules) {
             if (shouldSkip(rule, source)) continue
+            if (isBypassed(rule.name, source)) continue
             val cooldown = cooldownFor(rule)
-            val effectiveSource = wrap(rule, source)
-            cooldown.commit(effectiveSource)
+            cooldown.commit(source)
         }
         for (named in sharedCooldowns) {
+            if (isBypassed(named.name, source)) continue
             named.commit(source)
         }
     }
@@ -90,6 +103,19 @@ public object CooldownEngine {
     private fun shouldSkip(rule: CooldownRuleSpec, source: CommandSource): Boolean {
         if (rule.scope != CooldownScope.GROUP) return false
         return resolveGroupId(source) == null
+    }
+
+    /**
+     * 管理员豁免查询：
+     * - 具名规则查 `cooldown.bypass.<name>`
+     * - 匿名规则（name 以 `anon-` 开头）查 `cooldown.bypass.*`
+     *
+     * 命中豁免时桶完全不参与判定 / 消费。
+     */
+    private suspend fun isBypassed(name: String, source: CommandSource): Boolean {
+        if (!bypassEnabled) return false
+        val node = if (name.startsWith("anon-")) "cooldown.bypass.*" else "cooldown.bypass.$name"
+        return runCatching { source.hasPermission(node) }.getOrDefault(false)
     }
 
     private fun resolveGroupId(source: CommandSource): Long? {
@@ -135,13 +161,6 @@ public object CooldownEngine {
         val bot = (source as? top.zoyn.xkbot.api.command.MessageCommandSource)?.bot
         return bot?.id ?: 0L
     }
-
-    /**
-     * 当前实现下 [Cooldown.peek] / [Cooldown.commit] 直接接收 [CommandSource]，所有 key 派生
-     * 已经包在 [cooldownFor] 内的 keyExtractor 里；本函数留作 wrap 钩子，未来如果引入 user/group/bot
-     * **复合 key**（"同群同用户"自动叠加）可在这里派生。
-     */
-    private fun wrap(@Suppress("UNUSED_PARAMETER") rule: CooldownRuleSpec, source: CommandSource): CommandSource = source
 }
 
 /** 命中桶来源描述：内联规则或具名共享 [Cooldown]。 */

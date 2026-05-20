@@ -9,4 +9,7 @@ dependencies {
     api(project(":api:permission-api"))
     api(project(":api:config-api"))
     api(project(":api:storage-api"))
+
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

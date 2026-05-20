@@ -104,8 +104,9 @@ public abstract class XkBotPlugin {
 
     // ---------- 冷却 DSL ----------
     //
-    // 批 A 阶段保留旧形态：顶层 cooldown(name){} 工厂方法 + executes(cooldown=...) 旁路参数。
-    // 批 B 会引入节点级 cooldown {} DSL，届时本方法的语义保留（具名共享冷却）。
+    // 节点级 cooldown { user(...) / group(...) / global(...) / bot(...) / key {} } 在
+    // command-api 的 LiteralBuilder / ArgBuilder 内提供；本基类仅暴露具名共享冷却的
+    // cooldown(name){} 工厂方法，方便插件作者把同一桶挂到多个命令节点。
     //
     // ---------------------------------------------------------------
 
