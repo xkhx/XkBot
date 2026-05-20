@@ -23,10 +23,10 @@ if [[ -z "${BOOT_JAR}" ]]; then
     exit 3
 fi
 
-# LP 运行时检测：缺 framework/common-*.jar 提前提示，免得 LP 静默退化到 noop。
+# LP 运行时检测：缺 framework/luckperms-common-*.jar 提前提示，免得 LP 静默退化到 noop。
 # 不阻断启动——用户可能就是想跑 noop 模式。
-if ! ls "${SCRIPT_DIR}"/framework/common-*.jar >/dev/null 2>&1; then
-    echo "[run-xkbot] 注意：framework/ 下未发现 LuckPerms 运行时（common-*.jar）" >&2
+if ! ls "${SCRIPT_DIR}"/framework/luckperms-common-*.jar >/dev/null 2>&1; then
+    echo "[run-xkbot] 注意：framework/ 下未发现 LuckPerms 运行时（luckperms-common-*.jar）" >&2
     echo "[run-xkbot] 配置 permission.provider=luckperms 时会退回 noop（无法 setPermission）" >&2
     echo "[run-xkbot] 启用 LP：在主仓跑 scripts/setup-luckperms.sh，再 ./gradlew assembleRuntime" >&2
 fi

@@ -78,11 +78,20 @@ dependencies {
 val collectFrameworkJars by tasks.registering(Copy::class) {
     group = "xkbot"
     description = "把所有框架模块 jar 收集到 build/runtime/framework/"
+    // 框架自家 jar 加 xkbot- 前缀（除非已经叫 xkbot-）；与 LP 那一组的 luckperms- 前缀视觉对齐，
+    // 也避免短名（如 app-0.2.1-SNAPSHOT.jar / api-0.2.1-SNAPSHOT.jar）跟 LP 自带的同名 jar 撞。
     frameworkProjectPaths.forEach { path ->
-        from(project(path).tasks.named("jar"))
+        from(project(path).tasks.named("jar")) {
+            rename { name -> if (name.startsWith("xkbot-")) name else "xkbot-$name" }
+        }
     }
-    // LP common / api：缺失时（用户没跑 setup-luckperms）lenient 不抛错，由 assembleRuntime 打 warning。
-    from(lpFrameworkArtifacts.incoming.artifactView { lenient(true) }.files)
+    // LP common / api + 18 个 compile-scope 传递依赖（Adventure / Guava / Gson / OkHttp / Okio
+    // / byte-buddy / Caffeine 2.9 / Configurate × 4 / event-api / checker-qual）。
+    // 全部加 luckperms- 前缀，方便用户 ls framework/ 一眼分清"框架自家 vs LP 阵营"。
+    // 缺失时（用户没跑 setup-luckperms）lenient 不抛错，由 assembleRuntime 打 warning。
+    from(lpFrameworkArtifacts.incoming.artifactView { lenient(true) }.files) {
+        rename { name -> if (name.startsWith("luckperms-")) name else "luckperms-$name" }
+    }
     into(frameworkOutDir)
     duplicatesStrategy = DuplicatesStrategy.WARN
 }
@@ -122,17 +131,18 @@ tasks.register("assembleRuntime") {
     dependsOn(collectFrameworkJars, collectBootstrapJar, collectRuntimeScripts)
     doLast {
         val frameworkDir = frameworkOutDir.get().asFile
-        val hasLpCommon = frameworkDir.listFiles()?.any { it.name.startsWith("common-") && it.name.endsWith(".jar") } == true
-        val hasLpApi = frameworkDir.listFiles()?.any { it.name.startsWith("api-") && it.name.endsWith(".jar") } == true
+        val files = frameworkDir.listFiles()?.toList().orEmpty()
+        val hasLpCommon = files.any { it.name.startsWith("luckperms-common-") && it.name.endsWith(".jar") }
+        val hasLpApi = files.any { it.name.startsWith("luckperms-api-") && it.name.endsWith(".jar") }
         logger.lifecycle("Runtime 已生成: {}", runtimeRoot.get().asFile.absolutePath)
         if (hasLpCommon && hasLpApi) {
-            logger.lifecycle("LuckPerms 运行时已就位（framework/common-*.jar + api-*.jar），权限会真启动")
+            logger.lifecycle("LuckPerms 运行时已就位（framework/luckperms-common-*.jar + luckperms-api-*.jar），权限会真启动")
         } else {
             // 兜底分支：lpFrameworkArtifacts 用 lenient artifactView，理论上 ~/.m2 缺 LP 时不抛错。
             // 但通常用户先卡在 :permission-luckperms:compileKotlin（compileOnly LP 解析失败），
             // 所以这条 warning 只是防御性日志，实际触发概率低。
             logger.warn(
-                "framework/ 缺少 LuckPerms 运行时（common-*.jar / api-*.jar）。\n" +
+                "framework/ 缺少 LuckPerms 运行时（luckperms-common-*.jar / luckperms-api-*.jar）。\n" +
                     "    启动时 LP 将退化到 noop（无法 setPermission）。\n" +
                     "    启用步骤：(1) git submodule update --init " +
                     "(2) scripts/setup-luckperms.cmd（Windows）或 bash scripts/setup-luckperms.sh（Unix） " +
