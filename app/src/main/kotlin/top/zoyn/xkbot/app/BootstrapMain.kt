@@ -186,13 +186,18 @@ public object BootstrapMain {
                 )
             }
             try {
+                // 提前从注册中心查 provider 实例，拿到正确的 logTag（LP -> "LuckPerms"，
+                // 兜底是 id 首字母大写）。activate 之前 logger 已创建，符合"启动期日志格式
+                // 一开始就稳定"的预期。
+                val providerLogTag = permissionManager.list().firstOrNull { it.id == providerId }?.logTag
+                    ?: providerId.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
                 val env = DefaultProviderEnv(
                     dataDirectory = Paths.get("data"),
                     configSnapshot = mapOf(
                         "storageMethod" to config.permission.luckperms.storageMethod,
                         "autoDownloadDeps" to config.permission.luckperms.autoDownloadDeps,
                     ),
-                    logger = LoggerFactory.getLogger("Permission.$providerId"),
+                    logger = LoggerFactory.getLogger("Permission.$providerLogTag"),
                     coroutineContext = context.scope.coroutineContext,
                     classLoader = this.javaClass.classLoader,
                     eventBus = context.eventBus,
@@ -217,7 +222,7 @@ public object BootstrapMain {
                 val env = DefaultProviderEnv(
                     dataDirectory = Paths.get("data"),
                     configSnapshot = emptyMap(),
-                    logger = LoggerFactory.getLogger("Permission.noop"),
+                    logger = LoggerFactory.getLogger("Permission.Noop"),
                     coroutineContext = context.scope.coroutineContext,
                     classLoader = this.javaClass.classLoader,
                     eventBus = context.eventBus,

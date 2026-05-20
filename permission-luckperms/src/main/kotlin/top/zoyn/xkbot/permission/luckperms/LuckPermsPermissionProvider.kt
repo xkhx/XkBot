@@ -46,6 +46,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     private var eventBridgeHandle: AutoCloseable? = null
 
     override val id: String = "luckperms"
+    override val logTag: String = "LuckPerms"
     override val displayName: String =
         "LuckPerms（M6b 完成：plugin.enable / check / setNode / 上下文派生 / Sender wrapper / /lp 命令路由 / EventBus 桥接 全部就绪）"
 

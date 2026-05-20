@@ -41,6 +41,16 @@ public interface PermissionProvider {
     public val id: String
     public val displayName: String
 
+    /**
+     * Logger / 日志展示用的简短标签。默认把 [id] 首字母大写（`luckperms` → `Luckperms`）。
+     * 各 provider 可自行 override 出更规范的写法（LP 是 `LuckPerms`、骆驼峰）。
+     *
+     * 与 [id] 分离：[id] 是配置文件 / 注册中心 key，必须保持小写稳定；[logTag] 仅影响
+     * `[Permission.<tag>]` 在控制台日志里的视觉。
+     */
+    public val logTag: String
+        get() = id.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+
     public suspend fun start(env: ProviderEnv)
     public suspend fun stop()
 
