@@ -32,7 +32,11 @@ import java.util.concurrent.CountDownLatch
  * - 全部返回空：QQ 用户与 LP 内部 UUID 的映射在 framework-CL 的 [top.zoyn.xkbot.permission.luckperms.LuckPermsSubjectMapper] 中处理，
  *   不通过 bootstrap 上报到 LP；LP 自己不需要"在线玩家列表"概念。
  *
- * @param dataDirectory LP 数据目录（含 storage 文件、libs/、translations/ 等）。
+ * @param dataDirectory LP 数据目录（含 storage 文件、libs/、translations/ 等）。可以传相对
+ *   path——[getDataDirectory] 会在返回前 toAbsolutePath().normalize()，因为 LP 5.x 的 H2
+ *   ConnectionFactory 直接把这个路径拼进 `jdbc:h2:<dir>/luckperms-h2-v2`，新版 H2 拒绝隐式
+ *   相对 path（`JdbcSQLNonTransientConnectionException: A file path that is implicitly
+ *   relative to the current working directory is not allowed`）。
  * @param slf4jLogger 上层注入的 SLF4J Logger，将被 [Slf4jPluginLogger] 包装。
  * @param version 版本号，仅日志展示用。
  * @param urlSink lp-CL 的 `addUrl` 引用；由 framework-CL [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime]
@@ -85,7 +89,7 @@ internal class BotLuckPermsBootstrap(
 
     override fun getServerVersion(): String = version
 
-    override fun getDataDirectory(): Path = dataDirectory
+    override fun getDataDirectory(): Path = dataDirectory.toAbsolutePath().normalize()
 
     override fun getPlayer(uniqueId: UUID): Optional<*> = Optional.empty<Any>()
 
