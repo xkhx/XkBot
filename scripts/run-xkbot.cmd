@@ -26,4 +26,14 @@ if "%BOOT_JAR%"=="" (
     exit /b 3
 )
 
+rem LP 运行时检测：缺 framework\common-*.jar 提前提示，免得 LP 静默退化到 noop。
+rem 不阻断启动——用户可能就是想跑 noop 模式。
+set "LP_COMMON="
+for %%F in ("%~dp0framework\common-*.jar") do set "LP_COMMON=%%~fF"
+if "%LP_COMMON%"=="" (
+    echo [run-xkbot] 注意：framework\ 下未发现 LuckPerms 运行时（common-*.jar）
+    echo [run-xkbot] 配置 permission.provider=luckperms 时会退回 noop（无法 setPermission）
+    echo [run-xkbot] 启用 LP：在主仓跑 scripts\setup-luckperms.cmd，再 gradlew assembleRuntime
+)
+
 java -jar "%BOOT_JAR%" %*

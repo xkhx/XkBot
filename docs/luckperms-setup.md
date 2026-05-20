@@ -40,6 +40,34 @@ bash scripts/setup-luckperms.sh
 
 之后主仓的 `./gradlew build` 即可正常使用。
 
+## build/runtime 集成（M8-A 起）
+
+`./gradlew assembleRuntime` 会从 `~/.m2` 把 `me.lucko.luckperms:common:5.5-SNAPSHOT`、`net.luckperms:api:5.5` 与它们的 18 个 compile-scope 传递依赖（Adventure × 8 / Guava 19 / Gson 2.7 / OkHttp / Okio / byte-buddy / Caffeine 2.9 / Configurate × 4 / event-api / checker-qual）一并复制到 `build/runtime/framework/`。原因：LP `Dependency` 枚举静态初始化引用了 `ImmutableList`（Guava），不能仅靠 LP common.jar + LP api.jar 起步；那 18 个 compile-scope 必须与 LP common 同处一个 ClassLoader。
+
+完整启动验收：
+
+```
+$ cd build/runtime
+$ java -jar xkbot-bootstrap-*.jar --config config.conf
+...
+[INFO] DefaultPermissionManager 切换权限 provider: noop -> luckperms
+[INFO] luckperms 正在解析 LuckPerms 传递依赖到 data\luckperms\libs（首次启动需要 30-60 秒）...
+[INFO] luckperms LuckPerms API registered on xkbot platform
+[INFO] luckperms Successfully enabled. (took 406ms)
+[INFO] luckperms LuckPerms runtime attached (stage 6b-3: 36 个 jar/root 已挂入 lp-CL)
+[INFO] luckperms LuckPerms 事件桥接已启动（NodeAdd/Remove/Clear → framework EventBus）
+[INFO] BootstrapMain LuckPerms /lp 命令已注册到 framework dispatcher
+[INFO] BootstrapMain XkBot 启动完成
+```
+
+如果 `~/.m2` 没有 LP jar（用户没跑过 `setup-luckperms`），`:permission-luckperms:compileKotlin` 会先因 `compileOnly` 解析失败而 fail；这是预期，不必走 lenient warning 路径。
+
+`run-xkbot.cmd` / `.sh` 启动前会自检 `framework/common-*.jar` 是否存在，缺失时打提示但**不**阻断启动（用户可能就是想跑 noop 模式）。`BootstrapMain` 在 LP 激活失败 → noop 回退时会附一条引导日志，告诉用户跑 `setup-luckperms`。
+
+### Caffeine 版本冲突
+
+LP 期望 Caffeine 2.9.0，framework 自己用 3.2.0。两者同处 IsolatedClassLoader 时按 URL 顺序选——bootstrap 加载 `libs/` 在前、`framework/` 在后，所以 framework 的 3.2.0 优先生效。多数情况下 LP 用的 Caffeine API（CacheBuilder / LoadingCache）在 2.9 → 3.2 间稳定兼容，自用场景能跑。完整 lp-CL 隔离（让 LP 用自己的 2.9 副本）留待 1.0.0-RC（PLAN §11.4 A2 阶段）。
+
 ## 涉及文件
 
 | 路径 | 作用 |

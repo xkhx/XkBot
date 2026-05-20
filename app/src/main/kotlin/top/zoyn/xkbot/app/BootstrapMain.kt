@@ -204,6 +204,16 @@ public object BootstrapMain {
                     providerId,
                     t.message,
                 )
+                // LP attach 抛 IllegalStateException 多半是 framework/ 里没 LP common.jar——
+                // 给新手一条具体的修复指引，免得对着冷冰冰的报错抓瞎。
+                if (providerId == "luckperms" && t is IllegalStateException) {
+                    logger.error(
+                        "LuckPerms 启用步骤：(1) 在主仓执行 git submodule update --init " +
+                            "(2) 跑 scripts/setup-luckperms.cmd（Windows）或 bash scripts/setup-luckperms.sh（Unix）" +
+                            "把 LP 三个 jar 发到 ~/.m2 (3) 重跑 gradlew assembleRuntime " +
+                            "(4) 重启 run-xkbot；详见 docs/luckperms-setup.md。"
+                    )
+                }
                 val env = DefaultProviderEnv(
                     dataDirectory = Paths.get("data"),
                     configSnapshot = emptyMap(),

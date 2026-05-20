@@ -47,12 +47,42 @@ val frameworkProjectPaths = listOf(
 val runtimeRoot = layout.buildDirectory.dir("runtime")
 val frameworkOutDir = layout.buildDirectory.dir("runtime/framework")
 
+// LP 自家依赖：LP common.jar 的 <clinit> 直接引用 Guava 的 ImmutableList，
+// Adventure/Gson/Okio/byte-buddy/Caffeine/Configurate × 4 等也都是 compile-scope。
+// LP standalone 把这些一并装进 standalone-loader，我们没走 standalone 路径，
+// 所以必须自己把它们也复制到 framework/，让 IsolatedClassLoader 能解析 LP 静态初始化。
+//
+// 注意：这部分会跟 framework 自身的依赖（特别是 Caffeine 3.2.0 vs LP 要的 2.9.0）冲突。
+// 解决：framework 自己的 jar 在 collectFrameworkJars 里早进 from()，DuplicatesStrategy.WARN
+// 会保留先到的。换句话说 LP 拿到 framework 的 Caffeine 3.2.0；多数情况下 LP 2.9 → 3.2
+// API 兼容（CacheBuilder / LoadingCache 接口稳定），自用场景能跑。
+// 完整 lp-CL 隔离留待 1.0.0-RC 把 LP common 真正搬到 lp-CL（PLAN §11.4 二阶段）。
+val lpFrameworkArtifacts by configurations.creating {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = true
+    // Caffeine 2.9.0 同时发布 external / shadowed 两种 variant，需要明确选 external（普通 jar）。
+    attributes {
+        attribute(
+            org.gradle.api.attributes.Bundling.BUNDLING_ATTRIBUTE,
+            objects.named(org.gradle.api.attributes.Bundling::class, org.gradle.api.attributes.Bundling.EXTERNAL),
+        )
+    }
+}
+
+dependencies {
+    lpFrameworkArtifacts(libs.luckperms.api)
+    lpFrameworkArtifacts(libs.luckperms.common)
+}
+
 val collectFrameworkJars by tasks.registering(Copy::class) {
     group = "xkbot"
     description = "把所有框架模块 jar 收集到 build/runtime/framework/"
     frameworkProjectPaths.forEach { path ->
         from(project(path).tasks.named("jar"))
     }
+    // LP common / api：缺失时（用户没跑 setup-luckperms）lenient 不抛错，由 assembleRuntime 打 warning。
+    from(lpFrameworkArtifacts.incoming.artifactView { lenient(true) }.files)
     into(frameworkOutDir)
     duplicatesStrategy = DuplicatesStrategy.WARN
 }
@@ -91,7 +121,24 @@ tasks.register("assembleRuntime") {
     description = "归集 bootstrap + framework 产物，开发期可直接 java -jar 运行"
     dependsOn(collectFrameworkJars, collectBootstrapJar, collectRuntimeScripts)
     doLast {
+        val frameworkDir = frameworkOutDir.get().asFile
+        val hasLpCommon = frameworkDir.listFiles()?.any { it.name.startsWith("common-") && it.name.endsWith(".jar") } == true
+        val hasLpApi = frameworkDir.listFiles()?.any { it.name.startsWith("api-") && it.name.endsWith(".jar") } == true
         logger.lifecycle("Runtime 已生成: {}", runtimeRoot.get().asFile.absolutePath)
+        if (hasLpCommon && hasLpApi) {
+            logger.lifecycle("LuckPerms 运行时已就位（framework/common-*.jar + api-*.jar），权限会真启动")
+        } else {
+            // 兜底分支：lpFrameworkArtifacts 用 lenient artifactView，理论上 ~/.m2 缺 LP 时不抛错。
+            // 但通常用户先卡在 :permission-luckperms:compileKotlin（compileOnly LP 解析失败），
+            // 所以这条 warning 只是防御性日志，实际触发概率低。
+            logger.warn(
+                "framework/ 缺少 LuckPerms 运行时（common-*.jar / api-*.jar）。\n" +
+                    "    启动时 LP 将退化到 noop（无法 setPermission）。\n" +
+                    "    启用步骤：(1) git submodule update --init " +
+                    "(2) scripts/setup-luckperms.cmd（Windows）或 bash scripts/setup-luckperms.sh（Unix） " +
+                    "(3) 重跑 gradlew assembleRuntime"
+            )
+        }
         logger.lifecycle("启动方式（Windows cmd / 中文乱码用户）: cd build/runtime && run-xkbot.cmd")
         logger.lifecycle("启动方式（Linux / macOS / Git Bash）: cd build/runtime && ./run-xkbot.sh")
         logger.lifecycle("或裸 jar 启动: java -jar build/runtime/xkbot-bootstrap-{}.jar", project.version)
