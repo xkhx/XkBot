@@ -1,6 +1,8 @@
 // 根脚本只做 group/version 与 conventions plugin 的传播。
 // 各子项目通过 buildSrc 中的预编译 conventions plugin 注入编译选项。
 
+import org.apache.tools.ant.filters.FixCrLfFilter
+
 plugins {
     id("xkbot.kotlin-conventions") apply false
     id("xkbot.api-conventions") apply false
@@ -65,8 +67,18 @@ val collectBootstrapJar by tasks.registering(Copy::class) {
 val collectRuntimeScripts by tasks.registering(Copy::class) {
     group = "xkbot"
     description = "把启动脚本（run-xkbot.cmd / .sh）复制到 build/runtime/"
+    // .cmd 强制 CRLF：cmd.exe 解析 LF 行尾的批处理会把多行命令拼到一起，
+    // 触发 'nsole' / 'ework-dir' 之类的诡异错误。
+    // .sh  强制 LF：bash / dash 看到 CRLF 会把 \r 当成命令名一部分，同样炸。
+    val crlf = FixCrLfFilter.CrLf().apply { value = "crlf" }
+    val lf = FixCrLfFilter.CrLf().apply { value = "lf" }
     from(layout.projectDirectory.dir("scripts")) {
-        include("run-xkbot.cmd", "run-xkbot.sh")
+        include("run-xkbot.cmd")
+        filter(mapOf("eol" to crlf), FixCrLfFilter::class.java)
+    }
+    from(layout.projectDirectory.dir("scripts")) {
+        include("run-xkbot.sh")
+        filter(mapOf("eol" to lf), FixCrLfFilter::class.java)
     }
     into(runtimeRoot)
     filePermissions {
