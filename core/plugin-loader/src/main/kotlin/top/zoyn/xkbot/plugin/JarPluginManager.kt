@@ -186,7 +186,10 @@ public class JarPluginManager(
         record.description.permissions.forEach(permissionRegistry::register)
 
         val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
-        val pluginLogger = LoggerFactory.getLogger("Plugin-${record.description.id}")
+        // logger name 用 `Permission.LuckPerms` / `Plugin.echo` 这种点分前缀，
+        // 与 logback `%logger{0}` 取末段的渲染规则配合，控制台显示成 [LuckPerms] / [echo]，
+        // 同时 `%logger{1}` 等更长截断也能保留 `Plugin.` 前缀，方便后续过滤。
+        val pluginLogger = LoggerFactory.getLogger("Plugin.${record.description.id}")
         val resourceScope = PluginResourceScope(record.description.id, pluginLogger)
 
         val context = DefaultPluginContext(
