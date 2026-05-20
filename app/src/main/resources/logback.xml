@@ -18,7 +18,7 @@
 
     <!-- 自定义 level 着色：INFO 绿 / WARN 黄 / ERROR 红 / 其它原色 -->
     <conversionRule conversionWord="levelcolor"
-                    converterClass="top.zoyn.xkbot.app.logging.LevelColorConverter"/>
+                    class="top.zoyn.xkbot.app.logging.LevelColorConverter"/>
 
     <!-- 控制台带颜色的 pattern：方括号在外保持原色，仅给中间的 level 与 logger 上色 -->
     <property name="STDOUT_PATTERN"

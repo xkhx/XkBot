@@ -7,6 +7,7 @@ import ch.qos.logback.classic.joran.JoranConfigurator
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.AppenderBase
 import ch.qos.logback.core.rolling.RollingFileAppender
+import ch.qos.logback.core.status.Status
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -160,6 +161,29 @@ class LogbackConfigTest {
             Regex("""\[\u001b\[\d+(;\d+)*m""").containsMatchIn(infoLine),
             "应能看到 `[` 紧接 ANSI 起始序列，证明方括号在外：$infoLine",
         )
+    }
+
+    @Test
+    fun `logback 加载过程不应产生 WARN 或 ERROR status`() {
+        // logback 1.5+ 行为：StatusManager 里只要有 WARN/ERROR 级别状态，就会把整段
+        // status 历史 dump 到 stderr，造成"22:17:26,881 |-INFO in ..."这样的噪音。
+        // 本测试断言生产 logback.xml 加载完后状态干净。
+        val statuses = context.statusManager.copyOfStatusList
+        val problematic = statuses.filter { it.level == Status.WARN || it.level == Status.ERROR }
+        if (problematic.isNotEmpty()) {
+            val dump = problematic.joinToString("\n") { s ->
+                val cause = s.throwable?.let { " caused by ${it.javaClass.name}: ${it.message}" } ?: ""
+                "[${levelName(s.level)}] ${s.origin?.javaClass?.simpleName}: ${s.message}$cause"
+            }
+            error("logback 加载产生了 ${problematic.size} 条 WARN/ERROR status，启动会刷屏：\n$dump")
+        }
+    }
+
+    private fun levelName(level: Int): String = when (level) {
+        Status.INFO -> "INFO"
+        Status.WARN -> "WARN"
+        Status.ERROR -> "ERROR"
+        else -> level.toString()
     }
 
     private fun makeEvent(level: Level, loggerName: String, message: String): ILoggingEvent {
