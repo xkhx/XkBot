@@ -62,12 +62,26 @@ val collectBootstrapJar by tasks.registering(Copy::class) {
     into(runtimeRoot)
 }
 
+val collectRuntimeScripts by tasks.registering(Copy::class) {
+    group = "xkbot"
+    description = "把启动脚本（run-xkbot.cmd / .sh）复制到 build/runtime/"
+    from(layout.projectDirectory.dir("scripts")) {
+        include("run-xkbot.cmd", "run-xkbot.sh")
+    }
+    into(runtimeRoot)
+    filePermissions {
+        unix("rwxr-xr-x") // 让 .sh 在 Linux/macOS 上可执行
+    }
+}
+
 tasks.register("assembleRuntime") {
     group = "xkbot"
     description = "归集 bootstrap + framework 产物，开发期可直接 java -jar 运行"
-    dependsOn(collectFrameworkJars, collectBootstrapJar)
+    dependsOn(collectFrameworkJars, collectBootstrapJar, collectRuntimeScripts)
     doLast {
         logger.lifecycle("Runtime 已生成: {}", runtimeRoot.get().asFile.absolutePath)
-        logger.lifecycle("启动方式: java -jar build/runtime/xkbot-bootstrap-{}.jar", project.version)
+        logger.lifecycle("启动方式（Windows cmd / 中文乱码用户）: cd build/runtime && run-xkbot.cmd")
+        logger.lifecycle("启动方式（Linux / macOS / Git Bash）: cd build/runtime && ./run-xkbot.sh")
+        logger.lifecycle("或裸 jar 启动: java -jar build/runtime/xkbot-bootstrap-{}.jar", project.version)
     }
 }

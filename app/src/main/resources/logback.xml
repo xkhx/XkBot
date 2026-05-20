@@ -29,6 +29,7 @@
 
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
+            <charset>UTF-8</charset>
             <pattern>${STDOUT_PATTERN}</pattern>
         </encoder>
     </appender>
@@ -41,6 +42,7 @@
             <maxHistory>30</maxHistory>
         </rollingPolicy>
         <encoder>
+            <charset>UTF-8</charset>
             <pattern>${FILE_PATTERN}</pattern>
         </encoder>
     </appender>
@@ -53,6 +55,7 @@
             <maxHistory>30</maxHistory>
         </rollingPolicy>
         <encoder>
+            <charset>UTF-8</charset>
             <pattern>${FILE_PATTERN}</pattern>
         </encoder>
     </appender>
