@@ -29,6 +29,17 @@ public object CooldownEngine {
     private val specCooldowns = ConcurrentHashMap<String, Cooldown>()
 
     /**
+     * 由配置层注入的命名规则覆盖表（[CooldownRuleSpec.name] → [CooldownOverride]）。
+     *
+     * `cooldownFor(rule)` 在构造桶之前会先用这张表合并 spec：non-null 字段覆盖，
+     * 其它保留代码里声明的值。覆盖只在桶**首次构造**时生效；改了配置后想立刻生效要
+     * 先调 [resetAll] 或 [resetByName] 把已缓存的桶清掉。匿名规则（name 以 `anon-`
+     * 开头）通常会随节点路径变化，建议显式给规则起名再走配置覆盖。
+     */
+    @Volatile
+    private var overrides: Map<String, CooldownOverride> = emptyMap()
+
+    /**
      * 全局豁免开关。默认 true：每个桶在 predict / commit 前会先查
      * `cooldown.bypass.<name>` / `cooldown.bypass.*`。
      *
@@ -99,6 +110,29 @@ public object CooldownEngine {
         specCooldowns.clear()
     }
 
+    /**
+     * 清空指定规则名的桶缓存。配置层调 [applyOverrides] 后，对受影响的规则名调本方法
+     * 让下一次访问按新合并的 spec 重新构造桶。
+     */
+    public fun resetByName(name: String) {
+        specCooldowns.remove(name)?.runCatching { resetAll() }
+    }
+
+    /**
+     * 由配置层注入命名规则覆盖表。内部做了浅拷贝，调用方不必关心后续修改。
+     *
+     * 当前实现**不会**主动 reset 已缓存的桶；如要让覆盖立刻对所有 hot 桶生效，
+     * 调用方应在 [applyOverrides] 之后再调 [resetAll]。这是因为生产环境通常在
+     * 启动期一次性推入 overrides，hot 桶在更新覆盖前还没构造，无须 reset；
+     * 热重载场景再走 [resetAll] / [resetByName]。
+     */
+    public fun applyOverrides(overrides: Map<String, CooldownOverride>) {
+        this.overrides = overrides.toMap()
+    }
+
+    /** 仅测试用：读当前覆盖表。 */
+    internal fun overridesSnapshot(): Map<String, CooldownOverride> = overrides
+
     /** 私聊场景下 group 桶自动跳过；其它情况由实现层自决。 */
     private fun shouldSkip(rule: CooldownRuleSpec, source: CommandSource): Boolean {
         if (rule.scope != CooldownScope.GROUP) return false
@@ -125,15 +159,19 @@ public object CooldownEngine {
     /**
      * 把 spec 转成单桶 [Cooldown]。具名规则在 [specCooldowns] 内复用——多个命令节点共享同名规则
      * 时落到同一个桶，符合"具名共享冷却"语义。
+     *
+     * 在构造桶之前会先用 [overrides] 合并 spec：配置层传入的 [CooldownOverride] 会覆盖代码声明
+     * 的 window / capacity / persistent / strategy 字段。
      */
     private fun cooldownFor(rule: CooldownRuleSpec): Cooldown {
         return specCooldowns.computeIfAbsent(rule.name) {
-            cooldown(rule.name) {
-                window = rule.window
-                capacity = rule.capacity
-                strategy = rule.strategy
-                persistent = rule.persistent
-                key { src -> deriveKey(rule, src) }
+            val effectiveSpec = overrides[rule.name]?.let(rule::applyOverride) ?: rule
+            cooldown(effectiveSpec.name) {
+                window = effectiveSpec.window
+                capacity = effectiveSpec.capacity
+                strategy = effectiveSpec.strategy
+                persistent = effectiveSpec.persistent
+                key { src -> deriveKey(effectiveSpec, src) }
             }
         }
     }

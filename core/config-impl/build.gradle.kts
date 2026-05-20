@@ -6,6 +6,7 @@ plugins {
 dependencies {
     api(project(":api:config-api"))
     implementation(project(":api:core-api"))
+    implementation(project(":api:command-api"))
 
     implementation(libs.hoplite.core)
     implementation(libs.hoplite.hocon)

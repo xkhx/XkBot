@@ -12,6 +12,7 @@ import top.zoyn.xkbot.api.command.ExecuteResult
 import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
 import top.zoyn.xkbot.api.command.cooldown.CooldownKey
+import top.zoyn.xkbot.api.command.cooldown.CooldownOverride
 import top.zoyn.xkbot.api.command.cooldown.cooldown
 import top.zoyn.xkbot.api.command.dsl.SINGLE_SUCCESS
 import top.zoyn.xkbot.api.command.dsl.commands
@@ -39,6 +40,8 @@ class CommandCooldownIntegrationTest {
     @BeforeEach
     fun resetEngine() {
         CooldownEngine.resetAll()
+        // applyOverrides 不会主动清桶；为防止上轮测试残留覆盖污染本轮，显式清空。
+        CooldownEngine.applyOverrides(emptyMap())
         // 默认所有控制台测试用例关闭豁免（控制台 hasPermission 永真，会让所有桶都被
         // bypass 拦下）。需要测试豁免行为的用例自行设回 true。
         CooldownEngine.bypassEnabled = false
@@ -47,6 +50,7 @@ class CommandCooldownIntegrationTest {
     @AfterEach
     fun restoreEngine() {
         CooldownEngine.bypassEnabled = true
+        CooldownEngine.applyOverrides(emptyMap())
     }
 
     @Test
@@ -360,6 +364,91 @@ class CommandCooldownIntegrationTest {
         assertEquals(1, hitEvents.size, "应有一次 hit 事件")
         assertEquals("test-event", hitEvents[0].ruleName)
         assertTrue(hitEvents[0].remainMillis > 0, "remainMillis 应为正")
+    }
+
+    @Test
+    fun `applyOverrides 把 capacity 调到 3 后允许 3 次连续执行`() = runBlocking {
+        // 代码声明 capacity=1（一次就冷却），配置覆盖 capacity=3 后应允许 3 次
+        CooldownEngine.applyOverrides(mapOf(
+            "test-override-cap" to CooldownOverride(capacity = 3)
+        ))
+
+        val executed = AtomicInteger(0)
+        val source = ConsoleCommandSource()
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("ovcap") {
+                cooldown { user(60.seconds, capacity = 1, name = "test-override-cap") }
+                executes { _ -> executed.incrementAndGet(); SINGLE_SUCCESS }
+            }
+        )
+
+        repeat(3) {
+            assertTrue(
+                registry.execute("ovcap", source) is ExecuteResult.Executed,
+                "覆盖 capacity=3 时第 ${it + 1} 次应执行",
+            )
+        }
+        assertTrue(registry.execute("ovcap", source) is ExecuteResult.Cooling, "第 4 次应冷却")
+        assertEquals(3, executed.get())
+    }
+
+    @Test
+    fun `applyOverrides 在桶构造前生效；构造后需 resetByName 才生效`() = runBlocking {
+        // 第 1 阶段：先构造一个 capacity=1 的桶（不带覆盖），消费一次
+        val executed = AtomicInteger(0)
+        val source = ConsoleCommandSource()
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("ovreset") {
+                cooldown { user(60.seconds, capacity = 1, name = "test-override-reset") }
+                executes { _ -> executed.incrementAndGet(); SINGLE_SUCCESS }
+            }
+        )
+        assertTrue(registry.execute("ovreset", source) is ExecuteResult.Executed)
+
+        // 第 2 阶段：此时桶已被缓存。仅 applyOverrides 不会让覆盖立刻对已缓存桶生效
+        CooldownEngine.applyOverrides(mapOf(
+            "test-override-reset" to CooldownOverride(capacity = 5)
+        ))
+        assertTrue(
+            registry.execute("ovreset", source) is ExecuteResult.Cooling,
+            "applyOverrides 不主动 reset 已缓存桶，应仍按旧 capacity=1 冷却",
+        )
+
+        // 第 3 阶段：调 resetByName 让下次访问按合并后的 spec 重新构造
+        CooldownEngine.resetByName("test-override-reset")
+        repeat(5) {
+            assertTrue(
+                registry.execute("ovreset", source) is ExecuteResult.Executed,
+                "resetByName 后覆盖 capacity=5 应允许第 ${it + 1} 次",
+            )
+        }
+        assertEquals(6, executed.get(), "1 次旧桶 + 5 次新桶")
+    }
+
+    @Test
+    fun `匿名规则名 anon 前缀仍可被覆盖`() = runBlocking {
+        // 极少用：匿名规则名会随节点路径漂移，但仍允许配置层显式覆盖。
+        // 这里直接给规则起一个 anon-* 风格的固定名字模拟。
+        CooldownEngine.applyOverrides(mapOf(
+            "anon-test-fixture-1" to CooldownOverride(capacity = 2)
+        ))
+
+        val executed = AtomicInteger(0)
+        val source = ConsoleCommandSource()
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("anonov") {
+                cooldown { user(60.seconds, capacity = 1, name = "anon-test-fixture-1") }
+                executes { _ -> executed.incrementAndGet(); SINGLE_SUCCESS }
+            }
+        )
+
+        assertTrue(registry.execute("anonov", source) is ExecuteResult.Executed)
+        assertTrue(registry.execute("anonov", source) is ExecuteResult.Executed)
+        assertTrue(registry.execute("anonov", source) is ExecuteResult.Cooling)
+        assertEquals(2, executed.get())
     }
 
     // ---------- helpers ----------

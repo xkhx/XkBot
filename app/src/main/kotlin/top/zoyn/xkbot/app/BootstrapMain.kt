@@ -5,10 +5,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
 import top.zoyn.xkbot.api.permission.PermissionManager
 import top.zoyn.xkbot.command.BrigadierCommandRegistry
 import top.zoyn.xkbot.command.MessageDispatcher
 import top.zoyn.xkbot.config.ConfigWatchService
+import top.zoyn.xkbot.config.CooldownOverrideMapper
 import top.zoyn.xkbot.config.HoconConfigSerializer
 import top.zoyn.xkbot.config.HopliteConfigLoader
 import top.zoyn.xkbot.config.XkBotConfig
@@ -164,8 +166,13 @@ public object BootstrapMain {
             // 2. 数据库迁移
             withContext(Dispatchers.IO) { storage.migrate() }
 
-            // 2.5 冷却系统：把 KV 持久化能力装到 CooldownFactory
+            // 2.5 冷却系统：把 KV 持久化能力装到 CooldownFactory，并注入 HOCON 覆盖表
             CooldownInstaller.attach(storage, context.scope)
+            val cooldownOverrides = CooldownOverrideMapper.toRuntimeAll(config.cooldowns)
+            CooldownEngine.applyOverrides(cooldownOverrides)
+            if (cooldownOverrides.isNotEmpty()) {
+                logger.info("已加载 {} 条 xkbot.cooldowns 覆盖：{}", cooldownOverrides.size, cooldownOverrides.keys)
+            }
 
             // 3. 权限：注册 LP 占位 + ServiceLoader 发现 + 激活
             permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())

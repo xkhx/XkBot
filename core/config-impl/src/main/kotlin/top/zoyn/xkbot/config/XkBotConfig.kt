@@ -11,6 +11,16 @@ public data class XkBotConfig(
     val command: CommandConfig = CommandConfig(),
     val serialization: SerializationConfig = SerializationConfig(),
     val protocol: ProtocolConfig = ProtocolConfig(),
+    /**
+     * 命名冷却规则覆盖：
+     * `<规则名> -> { window=..., capacity=..., persistent=..., strategy=... }`。
+     *
+     * 仅匹配 [top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec.name] 时生效；
+     * 字段任意一项缺省即不覆盖该字段（保留代码声明的值）。
+     *
+     * 详见 [CooldownOverrideEntry] 的字段说明，以及 PLAN.md §6.5.7 配置覆盖。
+     */
+    val cooldowns: Map<String, CooldownOverrideEntry> = emptyMap(),
 )
 
 public data class DatabaseConfig(
@@ -68,4 +78,22 @@ public data class ReverseWsConfig(
     val port: Int = 8080,
     val path: String = "/onebot",
     val accessToken: String = "",
+)
+
+/**
+ * 单条命名冷却规则的覆盖项。
+ *
+ * - [window]：HOCON 时长字面量，如 `"3s"` / `"500ms"` / `"5m"`；空串表示不覆盖。
+ * - [capacity]：窗口内容量，0 或负数表示不覆盖。
+ * - [persistent]：是否走 KV 持久化；null 表示不覆盖（HOCON 里写成省略字段或 `null`）。
+ * - [strategy]：策略名，`fixed_window` / `token_bucket` / `sliding_window`，大小写不敏感；空串表示不覆盖。
+ *
+ * 解析为 [top.zoyn.xkbot.api.command.cooldown.CooldownOverride] 的逻辑见
+ * [top.zoyn.xkbot.config.CooldownOverrideMapper.toRuntime]。
+ */
+public data class CooldownOverrideEntry(
+    val window: String = "",
+    val capacity: Int = 0,
+    val persistent: Boolean? = null,
+    val strategy: String = "",
 )
