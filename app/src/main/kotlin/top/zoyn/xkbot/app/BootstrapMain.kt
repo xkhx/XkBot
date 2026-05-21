@@ -41,6 +41,9 @@ import java.util.concurrent.atomic.AtomicReference
  */
 public object BootstrapMain {
 
+    /** 框架版本号。LP / 日志 / 插件 API 等多处引用。 */
+    public const val VERSION: String = "0.2.1-SNAPSHOT"
+
     private val logger = LoggerFactory.getLogger(BootstrapMain::class.java)
     private val running = AtomicReference<Runtime?>(null)
     private val readyForStop = CompletableDeferred<Unit>()
@@ -57,7 +60,7 @@ public object BootstrapMain {
         val configPath = parseConfigPath(args)
         val pluginsDir = parsePluginsDir(args)
         val config = loadXkBotConfig(configPath)
-        logger.info("XkBot {} 启动 配置文件={}", "0.2.1-SNAPSHOT", configPath)
+        logger.info("XkBot {} 启动 配置文件={}", VERSION, configPath)
 
         return try {
             runBlocking {
@@ -196,6 +199,7 @@ public object BootstrapMain {
                     configSnapshot = mapOf(
                         "storageMethod" to config.permission.luckperms.storageMethod,
                         "autoDownloadDeps" to config.permission.luckperms.autoDownloadDeps,
+                        "frameworkVersion" to VERSION,
                     ),
                     logger = LoggerFactory.getLogger("Permission.$providerLogTag"),
                     coroutineContext = context.scope.coroutineContext,

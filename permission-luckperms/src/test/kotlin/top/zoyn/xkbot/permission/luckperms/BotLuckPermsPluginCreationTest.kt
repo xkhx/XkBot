@@ -56,13 +56,13 @@ class BotLuckPermsPluginCreationTest {
             // bootstrap.getDataDirectory()
             val getDataDir = runtime.bootstrapAny.javaClass.getMethod("getDataDirectory")
             assertEquals(
-                env.dataDirectory.resolve("luckperms"),
+                env.dataDirectory.resolve("luckperms").toAbsolutePath().normalize(),
                 getDataDir.invoke(runtime.bootstrapAny) as Path,
             )
 
             // bootstrap.getServerBrand()
             val getServerBrand = runtime.bootstrapAny.javaClass.getMethod("getServerBrand")
-            assertEquals("xkbot", getServerBrand.invoke(runtime.bootstrapAny) as String)
+            assertEquals("XkBot", getServerBrand.invoke(runtime.bootstrapAny) as String)
         }
     }
 

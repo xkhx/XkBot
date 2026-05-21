@@ -170,10 +170,11 @@ internal class LuckPermsRuntime private constructor(
                 String::class.java,
                 Function1::class.java,
             ).apply { isAccessible = true }
+            val frameworkVersion = env.configSnapshot["frameworkVersion"]?.toString() ?: "unknown"
             val bootstrapAny = bootstrapCtor.newInstance(
                 dataDir,
                 pluginLogger,
-                "0.1.0-stage6b2b1",
+                frameworkVersion,
                 urlSink,
             )
 
