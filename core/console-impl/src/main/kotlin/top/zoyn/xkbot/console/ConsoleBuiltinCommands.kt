@@ -60,7 +60,10 @@ public object ConsoleBuiltinCommands {
                         val text = if (list.isEmpty()) {
                             "插件列表 (0): 无"
                         } else {
-                            val plugins = list.joinToString(", ") { "${it.name} v${it.version}" }
+                            val plugins = list.joinToString(", ") { d ->
+                                val authors = if (d.authors.isEmpty()) "" else " by ${d.authors.joinToString(", ")}"
+                                "${d.name} v${d.version}$authors"
+                            }
                             "插件列表 (${list.size}): $plugins"
                         }
                         runBlocking { ctx.source.reply(text) }
