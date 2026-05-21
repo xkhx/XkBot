@@ -213,8 +213,14 @@ public class BrigadierCommandRegistry(
         val nameArg = RequiredArgumentBuilder.argument<CommandSource, String>("name", StringArgumentType.word())
             .executes { ctx ->
                 val name = StringArgumentType.getString(ctx, "name")
-                val tree = HelpFormatter.renderTree(dispatcher, name)
-                val text = tree ?: "未找到命令: $name"
+                val node = dispatcher.root.children.firstOrNull { it.name == name }
+                val text = if (node != null) {
+                    kotlinx.coroutines.runBlocking {
+                        buildCommandMenu(node, ctx.source, name)
+                    } ?: "/$name — 无子命令"
+                } else {
+                    "未找到命令: $name"
+                }
                 kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
                 Command.SINGLE_SUCCESS
             }
