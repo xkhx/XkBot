@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicReference
 public object BootstrapMain {
 
     /** 框架版本号。LP / 日志 / 插件 API 等多处引用。 */
-    public const val VERSION: String = "0.2.1-SNAPSHOT"
+    public const val VERSION: String = "1.0.0"
 
     private val logger = LoggerFactory.getLogger(BootstrapMain::class.java)
     private val running = AtomicReference<Runtime?>(null)

@@ -11,7 +11,7 @@ plugins {
 
 allprojects {
     group = "top.zoyn.xkbot"
-    version = "0.2.1-SNAPSHOT"
+    version = "1.0.0"
 }
 
 // ---------------------------------------------------------------------------
@@ -19,7 +19,7 @@ allprojects {
 // 复制到 build/runtime/，作为可直接 `java -jar build/runtime/xkbot-bootstrap-*.jar` 运行的产物。
 //
 // PLAN 第 5.2 节里 mainModule 是 Maven 坐标，本意是由 bootstrap 从 Maven 仓库下载 app/core
-// 等模块。但 0.2.1-SNAPSHOT 阶段没有发布，开发期通过这个任务 + bootstrap 的 --framework-dir
+// 等模块。但 1.0.0 阶段没有发布，开发期通过这个任务 + bootstrap 的 --framework-dir
 // 通道跑通启动路径；正式发布后该目录可以为空，框架自身也走 libs.json。
 // ---------------------------------------------------------------------------
 
@@ -79,7 +79,7 @@ val collectFrameworkJars by tasks.registering(Copy::class) {
     group = "xkbot"
     description = "把所有框架模块 jar 收集到 build/runtime/framework/"
     // 框架自家 jar 加 xkbot- 前缀（除非已经叫 xkbot-）；与 LP 那一组的 luckperms- 前缀视觉对齐，
-    // 也避免短名（如 app-0.2.1-SNAPSHOT.jar / api-0.2.1-SNAPSHOT.jar）跟 LP 自带的同名 jar 撞。
+    // 也避免短名（如 app-1.0.0.jar / api-1.0.0.jar）跟 LP 自带的同名 jar 撞。
     frameworkProjectPaths.forEach { path ->
         from(project(path).tasks.named("jar")) {
             rename { name -> if (name.startsWith("xkbot-")) name else "xkbot-$name" }
