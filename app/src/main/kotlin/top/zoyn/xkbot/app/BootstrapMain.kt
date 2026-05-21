@@ -343,6 +343,16 @@ public object BootstrapMain {
             statusCommandHandle = commandRegistry.register(
                 ConsoleBuiltinCommands.status { buildStatusText() }
             )
+            commandRegistry.register(
+                ConsoleBuiltinCommands.perms(
+                    allPermissions = { permissionRegistry.all() },
+                    checkPermission = { userId, node ->
+                        permissionManager.service.hasPermission(
+                            top.zoyn.xkbot.api.permission.UserSubject(userId), node
+                        )
+                    },
+                )
+            )
             consoleReader = ConsoleCommandReader(
                 registry = commandRegistry,
                 onExitRequested = { stop() },

@@ -134,4 +134,65 @@ public object ConsoleBuiltinCommands {
             }
             .build()
     }
+
+    /**
+     * `perms` 命令树: 权限节点查询。
+     *
+     * 子命令: 
+     * - `/perms list` — 列出所有已注册的权限节点
+     * - `/perms check <user> <node>` — 检查指定用户是否拥有某权限
+     */
+    public fun perms(
+        allPermissions: () -> List<top.zoyn.xkbot.api.permission.PermissionDeclaration>,
+        checkPermission: suspend (userId: Long, node: String) -> Boolean,
+    ): LiteralCommandNode<CommandSource> {
+        CommandDescriptionRegistry.register("perms", "权限节点查询")
+        CommandDescriptionRegistry.register("perms/list", "列出所有权限节点")
+        CommandDescriptionRegistry.register("perms/check", "检查用户权限")
+
+        return LiteralArgumentBuilder.literal<CommandSource>("perms")
+            // /perms list
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("list")
+                    .executes { ctx ->
+                        val perms = allPermissions()
+                        val text = if (perms.isEmpty()) {
+                            "（无已注册权限节点）"
+                        } else {
+                            "已注册权限节点 (${perms.size}):\n" + perms.joinToString("\n") { p ->
+                                val default = if (p.defaultValue) "默认允许" else "默认拒绝"
+                                "  ${p.node} - ${p.description.ifEmpty { "无描述" }} [$default]"
+                            }
+                        }
+                        runBlocking { ctx.source.reply(text) }
+                        Command.SINGLE_SUCCESS
+                    }
+            )
+            // /perms check <user> <node>
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("check")
+                    .then(
+                        com.mojang.brigadier.builder.RequiredArgumentBuilder
+                            .argument<CommandSource, String>("user", StringArgumentType.word())
+                            .then(
+                                com.mojang.brigadier.builder.RequiredArgumentBuilder
+                                    .argument<CommandSource, String>("node", StringArgumentType.word())
+                                    .executes { ctx ->
+                                        val userStr = StringArgumentType.getString(ctx, "user")
+                                        val node = StringArgumentType.getString(ctx, "node")
+                                        val userId = userStr.toLongOrNull()
+                                        if (userId == null) {
+                                            runBlocking { ctx.source.reply("用户 ID 必须是数字（QQ 号）") }
+                                            return@executes Command.SINGLE_SUCCESS
+                                        }
+                                        val has = runBlocking { checkPermission(userId, node) }
+                                        val result = if (has) "✓ 拥有" else "✗ 没有"
+                                        runBlocking { ctx.source.reply("用户 $userId 权限 $node: $result") }
+                                        Command.SINGLE_SUCCESS
+                                    }
+                            )
+                    )
+            )
+            .build()
+    }
 }
