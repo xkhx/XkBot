@@ -51,8 +51,11 @@ public class JLineConsoleReader(
 
     public fun start() {
         if (!running.compareAndSet(false, true)) return
+        // 禁用 JLine jansi provider deprecated 警告（JDK 21 上 FFM 不完全可用，仍需 jansi）
+        System.setProperty("org.jline.terminal.disableDeprecatedProviderWarning", "true")
         val term = TerminalBuilder.builder()
             .system(true)
+            .jansi(true)
             .build()
         // 如果创建的是 dumb terminal（无法支持补全/行编辑），主动放弃让外层 fallback
         if (term.type == "dumb" || term.type == "dumb-color") {
