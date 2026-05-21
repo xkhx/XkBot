@@ -89,7 +89,11 @@ public class LiteralBuilder(
         descriptionText = text
     }
 
-    public fun literal(name: String, aliases: List<String> = emptyList(), block: LiteralBuilder.() -> Unit) {
+    public fun literal(name: String, block: LiteralBuilder.() -> Unit) {
+        literal(name, emptyList(), block)
+    }
+
+    public fun literal(name: String, aliases: List<String>, block: LiteralBuilder.() -> Unit) {
         val child = LiteralArgumentBuilder.literal<CommandSource>(name)
         val childPath = if (pathPrefix.isEmpty()) name else "$pathPrefix/$name"
         val sub = LiteralBuilder(child, pathPrefix = childPath).apply(block)
