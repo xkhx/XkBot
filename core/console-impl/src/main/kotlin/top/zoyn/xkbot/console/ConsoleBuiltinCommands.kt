@@ -4,10 +4,13 @@ import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import com.mojang.brigadier.suggestion.Suggestions
+import com.mojang.brigadier.suggestion.SuggestionsBuilder
 import com.mojang.brigadier.tree.LiteralCommandNode
 import kotlinx.coroutines.runBlocking
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.plugin.PluginDescription
+import java.util.concurrent.CompletableFuture
 
 /**
  * 控制台内置命令。每个函数返回一个 [LiteralCommandNode]，由 BootstrapMain 注册到全局 dispatcher。
@@ -34,6 +37,12 @@ public object ConsoleBuiltinCommands {
         onUnload: suspend (id: String) -> String,
         onReload: suspend (id: String) -> String,
     ): LiteralCommandNode<CommandSource> {
+        // 建议已加载的插件 id（用于 unload / reload）
+        val loadedIdSuggestions = { _: CommandContext<CommandSource>, builder: SuggestionsBuilder ->
+            descriptionsProvider().forEach { builder.suggest(it.id) }
+            builder.buildFuture()
+        }
+
         return LiteralArgumentBuilder.literal<CommandSource>("plugin")
             // /plugin list
             .then(
@@ -72,6 +81,7 @@ public object ConsoleBuiltinCommands {
                     .then(
                         com.mojang.brigadier.builder.RequiredArgumentBuilder
                             .argument<CommandSource, String>("id", StringArgumentType.word())
+                            .suggests(loadedIdSuggestions)
                             .executes { ctx: CommandContext<CommandSource> ->
                                 val id = StringArgumentType.getString(ctx, "id")
                                 val result = runBlocking { onUnload(id) }
@@ -86,6 +96,7 @@ public object ConsoleBuiltinCommands {
                     .then(
                         com.mojang.brigadier.builder.RequiredArgumentBuilder
                             .argument<CommandSource, String>("id", StringArgumentType.word())
+                            .suggests(loadedIdSuggestions)
                             .executes { ctx: CommandContext<CommandSource> ->
                                 val id = StringArgumentType.getString(ctx, "id")
                                 val result = runBlocking { onReload(id) }

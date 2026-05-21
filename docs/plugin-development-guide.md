@@ -1242,3 +1242,68 @@ interface DemoService {
 8. **日志**：使用 `logger`（SLF4J），控制台自动彩色，文件日志纯文本。Logger 名称为 `Plugin.<id>`。
 9. **`contentToString()` 输出人类可读文本**（`@123` / `[图片]`），不再是 CQ 码。如果需要 CQ 码格式，用 `toCQString()`。
 10. **外部插件项目**需要在修改 API 后重新 `./gradlew publishToMavenLocal`（在 XkBot 主仓执行），然后重新编译插件 jar。
+
+---
+
+## 13. 热加载
+
+框架支持运行时加载、卸载和重载插件，无需重启。
+
+### 控制台命令
+
+```
+/plugin list              列出已加载插件
+/plugin load <id>         加载新插件（从 plugins/ 目录扫描）
+/plugin unload <id>       卸载插件
+/plugin reload <id>       重载插件（卸载 → 重新加载）
+```
+
+### 热加载流程
+
+```
+/plugin load <id>
+  ├─ 扫描 plugins/ 找到匹配 id 的 jar
+  ├─ 检查硬依赖是否已加载
+  ├─ 实例化 + 注入 context + 配置注入 + migration
+  ├─ 调用 onLoad()
+  └─ 调用 onEnable()
+
+/plugin unload <id>
+  ├─ 检查是否有其他插件硬依赖该插件（有则拒绝）
+  ├─ 调用 onDisable()
+  ├─ 框架自动回收所有资源（命令/事件/服务/权限/配置监听）
+  └─ 关闭 ClassLoader
+
+/plugin reload <id>
+  └─ unload → load（等价于先卸载再加载）
+```
+
+### 开发时热重载工作流
+
+1. 修改插件代码
+2. 重新编译插件 jar（`./gradlew :samples:echo-plugin:jar`）
+3. 在控制台输入 `/plugin reload echo`
+4. 插件立即生效，无需重启框架
+
+### 编写热加载友好的插件
+
+1. **不要依赖 static 状态**：卸载后 ClassLoader 被关闭，旧类的 static 字段会随之消失。重载后是全新的类实例，static 状态不会保留。如果需要持久状态，用 KV 存储。
+
+2. **在 `onDisable` 中清理自管资源**：通过框架 helper 注册的资源（命令、事件、服务）会自动回收。但自己创建的线程池、网络连接、文件句柄等必须在 `onDisable` 中手动关闭，否则热重载会泄漏。
+
+3. **避免跨插件持有对象引用**：如果插件 A 持有插件 B 的对象引用，B 被热重载后 A 持有的是旧 ClassLoader 的对象，可能导致 `ClassCastException`。跨插件交互应通过 `ServiceRegistry` 接口。
+
+4. **配置文件不会丢失**：热重载不会删除 `plugins/<id>/` 目录下的配置文件，重载后框架会重新读取。
+
+5. **数据库 migration 是幂等的**：重载时 Flyway 会再次检查 migration，已执行过的不会重复执行。
+
+### 依赖保护
+
+- **硬依赖（`depends`）**：如果插件 B 声明 `"depends": ["A"]`，则卸载 A 时会被拒绝，提示 "被以下插件依赖: B"。
+- **软依赖（`softDepends`）**：不阻止卸载，但框架会打 warn 日志提醒。
+
+### 限制
+
+- Windows 上 jar 文件可能被 JVM 锁定，替换 jar 文件前需要先 `/plugin unload`，替换后再 `/plugin load`。或者直接 `/plugin reload`（框架会先关闭 ClassLoader 释放文件锁）。
+- 热加载不支持修改 `xkbot-plugin.json` 中的 `id` 字段（id 是插件的唯一标识）。
+- 如果插件的硬依赖尚未加载，`/plugin load` 会失败并提示缺少哪些依赖。
