@@ -9,7 +9,7 @@ import kotlin.concurrent.withLock
  * - 容量 [capacity]、补充速率 = `capacity / windowMs` 个 / 毫秒。
  * - 内部维护浮点 `tokens` 与 `lastRefillMs`，每次 acquire 之前先按时间差补充。
  *
- * 与 [FixedWindowBucket] 的差异：连续平滑、不会出现"跨窗瞬间清零再爆发"。
+ * 与 [FixedWindowBucket] 的差异: 连续平滑、不会出现"跨窗瞬间清零再爆发"。
  */
 internal class TokenBucketImpl(
     private val capacity: Int,

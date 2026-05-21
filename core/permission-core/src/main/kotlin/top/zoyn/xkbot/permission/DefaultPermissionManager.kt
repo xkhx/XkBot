@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * 默认 [PermissionManager] 实现。
  *
- * 启动顺序：
+ * 启动顺序: 
  * 1. 框架构造时主动注册 [NoopPermissionProvider]。
  * 2. 通过 [discoverFromServiceLoader] 自动发现 jar 中暴露的 Provider。
  * 3. 配置中 `permission.provider` 决定 [activate] 哪一个。
@@ -46,7 +46,7 @@ public class DefaultPermissionManager(
     override fun active(): PermissionProvider? = activeRef.get()
 
     override suspend fun activate(id: String, env: ProviderEnv): PermissionProvider {
-        val target = providers[id] ?: error("没有注册的权限 provider: $id；可用：${providers.keys}")
+        val target = providers[id] ?: error("没有注册的权限 provider: $id；可用: ${providers.keys}")
         val current = activeRef.get()
         if (current === target) return target
         logger.info("切换权限 provider: {} -> {}", current.id, target.id)

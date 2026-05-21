@@ -24,10 +24,10 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 写入 / 回填 [KeyValueStore] 的 [FixedWindowSnapshot] 持久化层。
  *
- * 设计：
- * - **write-through 异步**：[scheduleWrite] 立刻返回，真正的 KV.put 走 [scope] 异步执行。
- * - **同 key 串行**：每个 KV key 一个 [Mutex]，避免乱序写入；不同 key 完全并行。
- * - **关停 join**：[joinPending] 在 BootstrapMain.shutdown 中调用，等所有在途写完成（带超时）。
+ * 设计: 
+ * - **write-through 异步**: [scheduleWrite] 立刻返回，真正的 KV.put 走 [scope] 异步执行。
+ * - **同 key 串行**: 每个 KV key 一个 [Mutex]，避免乱序写入；不同 key 完全并行。
+ * - **关停 join**: [joinPending] 在 BootstrapMain.shutdown 中调用，等所有在途写完成（带超时）。
  *
  * KV key 形如 `cooldown:<name>:<keyHash>`，便于按前缀 list。
  */
@@ -58,7 +58,7 @@ internal class PersistentBucketStore(
     /**
      * 按 `cooldown:<name>:` 前缀回填到 [restore]。
      *
-     * 阻塞调用：仅在 [CooldownInstaller.attach] 启动期使用，量不大。
+     * 阻塞调用: 仅在 [CooldownInstaller.attach] 启动期使用，量不大。
      */
     fun restoreAll(name: String, restore: (String, FixedWindowSnapshot) -> Unit) {
         val prefix = prefixFor(name)
@@ -102,7 +102,7 @@ internal class PersistentBucketStore(
         fun prefixFor(name: String): String = "cooldown:$name:"
         fun keyFor(name: String, encodedKey: String): String = prefixFor(name) + encodedKey
 
-        /** 反推：从 KV key 提取出 [CooldownKeyEncoder] 编码后的 key 字符串。 */
+        /** 反推: 从 KV key 提取出 [CooldownKeyEncoder] 编码后的 key 字符串。 */
         fun extractEncodedKey(name: String, kvKey: String): String? {
             val prefix = prefixFor(name)
             return if (kvKey.startsWith(prefix)) kvKey.substring(prefix.length) else null

@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * 基于优先级排序的事件总线实现。
  *
- * - 同步分发：在调用 [publish] 的协程中按优先级顺序串行调用监听器，便于实现 cancel / IgnoreCancelled。
+ * - 同步分发: 在调用 [publish] 的协程中按优先级顺序串行调用监听器，便于实现 cancel / IgnoreCancelled。
  * - 监听器抛出的异常会被捕获并 logger.error；如果事件本身不是 [PluginErrorEvent]，再额外发布一个 [PluginErrorEvent]。
  */
 public class SharedFlowEventBus(

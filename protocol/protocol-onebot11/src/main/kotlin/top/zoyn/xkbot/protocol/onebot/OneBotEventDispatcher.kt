@@ -22,13 +22,13 @@ import top.zoyn.xkbot.api.message.Message
 /**
  * 把 OneBot 上行 JSON 转成框架事件并发布到 [EventBus]。
  *
- * 覆盖：
- * - `post_type=meta_event`：心跳 fast-path 丢弃；`lifecycle` 发 [BotLifecycleEvent]
- * - `post_type=message`：[GroupMessageEvent] / [PrivateMessageEvent]
- * - `post_type=notice`：群增减员、撤回、禁言、管理变动
- * - `post_type=request`：好友 / 群申请
+ * 覆盖: 
+ * - `post_type=meta_event`: 心跳 fast-path 丢弃；`lifecycle` 发 [BotLifecycleEvent]
+ * - `post_type=message`: [GroupMessageEvent] / [PrivateMessageEvent]
+ * - `post_type=notice`: 群增减员、撤回、禁言、管理变动
+ * - `post_type=request`: 好友 / 群申请
  *
- * 设计点：所有 sub_type 用专属 enum 表示，未知值落 `UNKNOWN`，避免不同 OneBot 实现
+ * 设计点: 所有 sub_type 用专属 enum 表示，未知值落 `UNKNOWN`，避免不同 OneBot 实现
  * （go-cqhttp / Lagrange / NapCat）字符串差异让框架挂掉。
  */
 internal class OneBotEventDispatcher(
@@ -123,7 +123,7 @@ internal class OneBotEventDispatcher(
     /**
      * 把一条收到的群 / 私聊消息写入 `Chat` logger。
      *
-     * 输出格式：`[OneBot][<Group:gid|Private>] <nickname>(<qq>): <toLogString 内容>`，
+     * 输出格式: `[OneBot][<Group:gid|Private>] <nickname>(<qq>): <toLogString 内容>`，
      * 与任务文档 §1 / §7 中给出的示例对齐。
      */
     private fun logChat(

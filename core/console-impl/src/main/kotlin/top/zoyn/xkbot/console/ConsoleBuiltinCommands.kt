@@ -15,7 +15,7 @@ import top.zoyn.xkbot.api.plugin.PluginDescription
 public object ConsoleBuiltinCommands {
 
     /**
-     * `plugins`：列出已加载插件的 `id v<version> by <authors>`。
+     * `plugins`: 列出已加载插件的 `id v<version> by <authors>`。
      */
     public fun plugins(
         descriptionsProvider: () -> List<PluginDescription>,

@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 
 /**
- * 简单 [ServiceRegistry] 实现：按 [KClass] 直接索引。
+ * 简单 [ServiceRegistry] 实现: 按 [KClass] 直接索引。
  */
 public class SimpleServiceRegistry : ServiceRegistry {
 

@@ -13,13 +13,13 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 把 Caffeine + KV 持久化的 [Cooldown] 实现装到 [CooldownFactory]。
  *
- * 使用顺序：
+ * 使用顺序: 
  * 1. 框架启动时调 [attach]，拿到 [StorageService] 与全局 scope。
  * 2. 插件 / 命令通过 [top.zoyn.xkbot.api.command.cooldown.cooldown] DSL 创建 Cooldown，
  *    实际由这里的 factory 走 [CaffeineCooldown]。
  * 3. 框架关停时调 [shutdown]，等所有未完成的 KV 写入完成；超时强行返回。
  *
- * 单例：单进程不会有两个 Runtime 同时 attach；多次 attach 以最后一次为准。
+ * 单例: 单进程不会有两个 Runtime 同时 attach；多次 attach 以最后一次为准。
  */
 public object CooldownInstaller {
 

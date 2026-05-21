@@ -50,7 +50,7 @@ public object CooldownOverrideMapper {
         return runCatching { CooldownStrategy.valueOf(normalized) }
             .onFailure {
                 logger.warn(
-                    "xkbot.cooldowns.{}.strategy 未识别 raw={}（合法值：{}）",
+                    "xkbot.cooldowns.{}.strategy 未识别 raw={}（合法值: {}）",
                     name, raw, CooldownStrategy.values().joinToString { it.name },
                 )
             }

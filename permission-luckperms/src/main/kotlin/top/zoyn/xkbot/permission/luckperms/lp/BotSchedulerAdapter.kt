@@ -14,13 +14,13 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * LuckPerms [SchedulerAdapter] 的 XkBot 实现。
  *
- * 设计：
- * - `async()`：使用 cached thread pool（延迟 60s 回收），命名 `xkbot-lp-async-N`。
- * - `sync()`：QQ Bot 没有"主线程"概念；退化为与 [async] 同一执行器，等价 LP standalone 的处理。
- * - `asyncLater` / `asyncRepeating`：使用单线程 [ScheduledExecutorService] 触发，
+ * 设计: 
+ * - `async()`: 使用 cached thread pool（延迟 60s 回收），命名 `xkbot-lp-async-N`。
+ * - `sync()`: QQ Bot 没有"主线程"概念；退化为与 [async] 同一执行器，等价 LP standalone 的处理。
+ * - `asyncLater` / `asyncRepeating`: 使用单线程 [ScheduledExecutorService] 触发，
  *   实际任务交给 [async] 执行，避免长任务阻塞调度线程。
  *
- * **类加载约束**：本类必须由 lp-CL 加载。`SchedulerAdapter` 接口在 lp-CL；
+ * **类加载约束**: 本类必须由 lp-CL 加载。`SchedulerAdapter` 接口在 lp-CL；
  * 通过 framework-CL 加载会出现"同名异类"，导致 LP 内部 cast 失败。
  */
 internal class BotSchedulerAdapter : SchedulerAdapter {

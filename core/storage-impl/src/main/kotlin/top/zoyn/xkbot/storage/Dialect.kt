@@ -9,10 +9,10 @@ internal enum class Dialect {
 
     /**
      * 当前 dialect 是否支持 schema 级别的命名空间隔离。
-     * - H2：原生 `CREATE SCHEMA IF NOT EXISTS`
-     * - PostgreSQL：原生 `CREATE SCHEMA IF NOT EXISTS`
-     * - MySQL：schema = database，建库代价更大且需要单独权限，本轮不走 schema 路径
-     * - SQLite：单文件库，无 schema 概念
+     * - H2: 原生 `CREATE SCHEMA IF NOT EXISTS`
+     * - PostgreSQL: 原生 `CREATE SCHEMA IF NOT EXISTS`
+     * - MySQL: schema = database，建库代价更大且需要单独权限，本轮不走 schema 路径
+     * - SQLite: 单文件库，无 schema 概念
      */
     val supportsSchemaIsolation: Boolean get() = this == H2 || this == POSTGRESQL
 }

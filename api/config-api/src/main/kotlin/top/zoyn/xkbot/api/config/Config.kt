@@ -8,15 +8,15 @@ import kotlin.reflect.KClass
  * 标记插件中的字段，让框架在 onLoad 时把对应配置注入进来。
  *
  * 字段必须是 `lateinit var`，类型为带主构造器且所有字段都有默认值的 Kotlin data class。
- * 框架会在以下时机操作：
- * - 加载阶段（[XkBotPlugin.onLoad] 之前）：
+ * 框架会在以下时机操作: 
+ * - 加载阶段（[XkBotPlugin.onLoad] 之前）: 
  *   - 若 `plugins/<id>/<file>` 存在，按文件加载并注入；
  *   - 若不存在，构造默认实例并反向序列化为 HOCON 写盘，再注入；
  * - 文件被外部修改时通过 [ConfigReloadEvent] 触发热重载，自动写回字段。
  *
  * @param key 配置子键。
- *   - 空字符串（默认）：对应文件 `plugins/<id>/config.conf`。
- *   - 非空：对应文件 `plugins/<id>/<key>.conf`，并以 `<key>` 作为文件名（不含扩展）。
+ *   - 空字符串（默认）: 对应文件 `plugins/<id>/config.conf`。
+ *   - 非空: 对应文件 `plugins/<id>/<key>.conf`，并以 `<key>` 作为文件名（不含扩展）。
  */
 @Target(AnnotationTarget.FIELD, AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)

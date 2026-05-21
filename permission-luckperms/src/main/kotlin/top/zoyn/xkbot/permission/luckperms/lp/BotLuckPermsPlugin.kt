@@ -34,16 +34,16 @@ import java.util.stream.Stream
 /**
  * XkBot 的 [AbstractLuckPermsPlugin] 实现。
  *
- * **类加载约束**：本类必须由 lp-CL 加载。框架侧通过 [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime]
+ * **类加载约束**: 本类必须由 lp-CL 加载。框架侧通过 [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime]
  * 反射创建实例并调用三个 facade（`loadAndEnable` / `shutdown` / `checkPermission`）。
  * 三个 facade 的入参/返回值都是可跨 CL 共享的"值类型"（基本类型 / String / UUID / Map），
  * 不漏 LP 内部类型到 framework-CL。
  *
- * 阶段进度：
- * - **B-1（当前）**：abstract 方法全部填齐，但 [loadAndEnable] **不**触发 plugin.load/enable，
+ * 阶段进度: 
+ * - **B-1（当前）**: abstract 方法全部填齐，但 [loadAndEnable] **不**触发 plugin.load/enable，
  *   [checkPermission] 直接返回 "UNDEFINED"。仅验证 lp-CL 上的反射创建可通过。
- * - **B-2（后续）**：[loadAndEnable] 调 `super.load(); super.enable();` 真正启动 LP。
- * - **B-3（后续）**：[checkPermission] 桥接到 LP `UserManager.loadUser` + `getCachedData`。
+ * - **B-2（后续）**: [loadAndEnable] 调 `super.load(); super.enable();` 真正启动 LP。
+ * - **B-3（后续）**: [checkPermission] 桥接到 LP `UserManager.loadUser` + `getCachedData`。
  */
 internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) : AbstractLuckPermsPlugin() {
 
@@ -58,7 +58,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     override fun getBootstrap(): BotLuckPermsBootstrap = bootstrap
 
     /**
-     * 与 LP Sponge / LP-Mirai 一致：去 ADVENTURE，加 CONFIGURATE_* / HOCON_CONFIG（HOCON 配置文件需要）。
+     * 与 LP Sponge / LP-Mirai 一致: 去 ADVENTURE，加 CONFIGURATE_* / HOCON_CONFIG（HOCON 配置文件需要）。
      * 这些 dep 在 M6b-2-A 已下载到 `data/luckperms/libs/`，DependencyManagerImpl 走 SHA-256
      * 缓存秒级返回。
      */
@@ -88,7 +88,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
 
     override fun registerCommands() {
         commandManager = BotCommandManager(this)
-        // M6b-4：把 commandManager 注册到框架命令系统。本阶段仅创建。
+        // M6b-4: 把 commandManager 注册到框架命令系统。本阶段仅创建。
     }
 
     override fun setupManagers() {
@@ -111,7 +111,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
         BotEventBus(this, apiProvider)
 
     override fun registerApiOnPlatform(api: LuckPerms) {
-        // M6b-4：把 LP API 暴露给框架插件作者。本阶段仅日志登记。
+        // M6b-4: 把 LP API 暴露给框架插件作者。本阶段仅日志登记。
         logger.info("LuckPerms API registered on xkbot platform")
     }
 
@@ -142,18 +142,18 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     // -- 跨 CL facade（framework-CL 反射调用） --
 
     /**
-     * 启动 LP plugin：依次调用父类 `load()` 与 `enable()`。
+     * 启动 LP plugin: 依次调用父类 `load()` 与 `enable()`。
      *
-     * - `load()`：拉 globalDependencies、加载 translation manager、初始化 permissionRegistry / verboseHandler
-     * - `bootstrap.markStarted()`：标记起始时间，给 `enable` 末尾耗时统计用
-     * - `enable()`：sender factory / config / storage / messaging / managers / contextManager /
+     * - `load()`: 拉 globalDependencies、加载 translation manager、初始化 permissionRegistry / verboseHandler
+     * - `bootstrap.markStarted()`: 标记起始时间，给 `enable` 末尾耗时统计用
+     * - `enable()`: sender factory / config / storage / messaging / managers / contextManager /
      *   apiProvider / eventDispatcher / sync task。空 H2 数据库 user 表 0 行，立即返回。
      * - 与 LP standalone 的 `LPStandaloneBootstrap.onEnable` 一致，在 finally 里 countDown
-     *   `loadLatch` / `enableLatch`：`AbstractLuckPermsPlugin.enable` 自身**不**触碰这两个 latch，
+     *   `loadLatch` / `enableLatch`: `AbstractLuckPermsPlugin.enable` 自身**不**触碰这两个 latch，
      *   是各 platform bootstrap onEnable 包装层负责的。如果我们不做，外部 `enableLatch.await()`
      *   会永久阻塞。
      *
-     * **网络注意**：`watch-files: false` + `auto-install-translations: false` 后无对外网请求；
+     * **网络注意**: `watch-files: false` + `auto-install-translations: false` 后无对外网请求；
      * `BytebinClient` 仅持 OkHttpClient + url 字符串、不在 enable 阶段发请求。
      */
     fun loadAndEnable() {
@@ -171,14 +171,14 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
-     * 关闭 LP plugin：调父类 final `disable()`。
+     * 关闭 LP plugin: 调父类 final `disable()`。
      *
-     * `disable()` 内部按序：cancel 调度 → close web editor / verboseHandler / extensions →
+     * `disable()` 内部按序: cancel 调度 → close web editor / verboseHandler / extensions →
      * close messagingService → storage.shutdown → close fileWatcher → unregister api →
      * shutdown executor → close okhttp dispatcher → close LP DependencyManager 内部 IsolatedClassLoader →
      * close bootstrap.classPathAppender。
      *
-     * 容错：B-1 阶段 [loadAndEnable] 是 no-op，调用方 [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime.close]
+     * 容错: B-1 阶段 [loadAndEnable] 是 no-op，调用方 [top.zoyn.xkbot.permission.luckperms.LuckPermsRuntime.close]
      * 仍会调本方法。如果 plugin.enable 没跑过，部分字段是 null，`disable()` 会 NPE。
      * 这里 try/catch 防御。
      */
@@ -189,14 +189,14 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     /**
      * 框架 [top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider.check] 的反射 facade。
      *
-     * 行为：
+     * 行为: 
      * 1. `storage.loadUser(uniqueId, null)` 异步加载（阻塞 join）；user 不存在时 LP 创建占位记录。
      * 2. 用 [contexts] 构造 LP `ImmutableContextSet` → `QueryOptions.contextual(...)`。
      * 3. `user.getCachedData().getPermissionData(query).checkPermission(node)` 拿到 LP common
      *    `TristateResult`，再 `.result()` 得到 LP API `Tristate`。
      *
      * 入参 / 返回值都是可跨 CL 共享的"值类型"（`UUID` / `String` / `Map<String,String>`）。
-     * 返回 LP API `Tristate.name()`：`"TRUE"` / `"FALSE"` / `"UNDEFINED"`，由调用方按
+     * 返回 LP API `Tristate.name()`: `"TRUE"` / `"FALSE"` / `"UNDEFINED"`，由调用方按
      * framework `Tristate` 解析。
      */
     fun checkPermission(uniqueId: UUID, node: String, contexts: Map<String, String>): String {
@@ -213,8 +213,8 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
-     * 写入路径：给 user 设置一个权限节点（带可选上下文）。与 LP 自家
-     * `/lp user X permission set` 命令同款实现：
+     * 写入路径: 给 user 设置一个权限节点（带可选上下文）。与 LP 自家
+     * `/lp user X permission set` 命令同款实现: 
      *
      * 1. `storage.loadUser` 异步取 user（不存在则创建占位）。
      * 2. `Node.builder(node).value(true|false).withContext(ImmutableContextSet)` 构建节点。
@@ -226,7 +226,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
      * 入参 / 返回值都是可跨 CL 共享的"值类型"。
      *
      * @param value `"TRUE"` / `"FALSE"`，对应 `Node.value(true|false)`。
-     * @return [net.luckperms.api.model.data.DataMutateResult] 的 `name()`：
+     * @return [net.luckperms.api.model.data.DataMutateResult] 的 `name()`: 
      *   `"SUCCESS"` / `"ALREADY_HAS"` / `"LACKING_VALUE"` / `"FAIL"`。
      */
     fun setNode(uniqueId: UUID, node: String, value: String, contexts: Map<String, String>): String {
@@ -244,7 +244,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
-     * 删除路径：从 user 移除一个权限节点（按 node key + 上下文匹配）。
+     * 删除路径: 从 user 移除一个权限节点（按 node key + 上下文匹配）。
      *
      * - 与 [setNode] 对称，构造一个 value=true 的占位 node 用于按 key + ctx 匹配；
      *   LP `unsetNode` 内部按节点等价性（默认 `IGNORE_VALUE_OR_IF_TEMPORARY`）匹配，
@@ -267,7 +267,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
-     * 仅用于诊断 / 测试：列出 user 在 NORMAL DataType 下当前持有的全部节点 key。
+     * 仅用于诊断 / 测试: 列出 user 在 NORMAL DataType 下当前持有的全部节点 key。
      * 不带 ctx 过滤；调用方按 ctx 自行过滤（Node 自带 contexts，可在 framework 端解析）。
      */
     fun listNodes(uniqueId: UUID): List<String> {
@@ -278,14 +278,14 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     /**
      * 把 framework 命令源包装成 LP 内部 `Sender`，供 M6b-4 `/lp` 命令路径使用。
      *
-     * 跨 CL 安全的"值类型边界"：
-     * - 入参全部跨 CL 共享：`UUID` / `String` / `Boolean` / `kotlin.Function1`
+     * 跨 CL 安全的"值类型边界": 
+     * - 入参全部跨 CL 共享: `UUID` / `String` / `Boolean` / `kotlin.Function1`
      * - 返回值是 lp-CL 加载的 LP `Sender`；framework-CL 必须以 [Any] 持有，禁止 cast
      *
-     * sendMessage / hasPermission 通过两个 lambda 反向调用 framework：
-     * - [replySink]：LP 想给用户发消息时，渲染纯文本后调用本回调（framework 端转发到
+     * sendMessage / hasPermission 通过两个 lambda 反向调用 framework: 
+     * - [replySink]: LP 想给用户发消息时，渲染纯文本后调用本回调（framework 端转发到
      *   `CommandSource.reply(text)`）
-     * - [permissionCheckSink]：LP 内部需要查权限时（如 `/lp` 命令的子命令权限检查）调用本回调，
+     * - [permissionCheckSink]: LP 内部需要查权限时（如 `/lp` 命令的子命令权限检查）调用本回调，
      *   framework 端转发到 `PermissionService.hasPermission` 并返回 `"TRUE"/"FALSE"/"UNDEFINED"`
      *
      * @return lp-CL 加载的 LP `me.lucko.luckperms.common.sender.Sender` 实例（`Any` 类型给
@@ -318,7 +318,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
      * 阻塞等到执行完成；命令体内对 `sender.sendMessage(Component)` 的调用都会同步触发，
      * 因此 join 返回后 framework 端 replySink 累积的输出已完整。
      *
-     * **类加载约束**：本方法由 lp-CL 加载执行；lp-CL 内对 `senderAny` 的 cast 安全。
+     * **类加载约束**: 本方法由 lp-CL 加载执行；lp-CL 内对 `senderAny` 的 cast 安全。
      */
     fun routeCommand(senderAny: Any, label: String, args: List<String>) {
         val sender = senderAny as me.lucko.luckperms.common.sender.Sender

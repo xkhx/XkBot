@@ -17,14 +17,14 @@ import top.zoyn.xkbot.api.event.EventBus
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 共用 WebSocket 读循环：正向 / 反向连接都能复用。
+ * 共用 WebSocket 读循环: 正向 / 反向连接都能复用。
  *
- * 行为：
+ * 行为: 
  * - 收到带 `echo` 的帧 → 路由到 [pending] 里的 [CompletableDeferred]
  * - 其它事件帧 → 通过 `botSupplier()` 拿当前 [Bot]（握手前可能为 null，此时丢弃事件不分派）
  *   并在 [scope] 上独立协程里跑 [OneBotEventDispatcher.dispatch]
  *
- * 为什么事件分派要独立协程：监听器内部可能再调 `sendAction.await()`，那条 await 必须靠
+ * 为什么事件分派要独立协程: 监听器内部可能再调 `sendAction.await()`，那条 await 必须靠
  * 本读循环继续读后续 frame 才能完成；如果在循环里直接同协程 dispatch，就会 self-deadlock。
  *
  * 当 [botSupplier] 返回 null（连接尚未握手完成）时，事件帧被丢弃 + warn 日志，避免事件流

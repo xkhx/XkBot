@@ -15,9 +15,9 @@ import top.zoyn.xkbot.api.permission.UserSubject
  * 命令源。
  *
  * 是 Brigadier `CommandDispatcher<CommandSource>` 的泛型参数。
- * 两种实现：
- * - [MessageCommandSource]：来自 OneBot 的群消息 / 私聊
- * - [ConsoleCommandSource]：来自控制台 stdin
+ * 两种实现: 
+ * - [MessageCommandSource]: 来自 OneBot 的群消息 / 私聊
+ * - [ConsoleCommandSource]: 来自控制台 stdin
  *
  * DSL 的 `requires {}` 与 `executes {}` 都依赖这里的能力。
  *
@@ -34,12 +34,12 @@ public sealed interface CommandSource {
     /**
      * 命令源派生的默认权限上下文。
      *
-     * 由实现类按消息来源自动填充：
-     * - [MessageCommandSource]：`bot=<botId>` + `channel=group/private`，群消息再加 `qq-group=<gid>`。
-     * - [ConsoleCommandSource]：`channel=console`。
+     * 由实现类按消息来源自动填充: 
+     * - [MessageCommandSource]: `bot=<botId>` + `channel=group/private`，群消息再加 `qq-group=<gid>`。
+     * - [ConsoleCommandSource]: `channel=console`。
      *
      * 调用 [hasPermission] 时不带 ctx 的重载会用本字段；显式传 ctx 时与本字段做并集
-     * （用户 ctx 优先：相同 key 时用户值覆盖默认值）。
+     * （用户 ctx 优先: 相同 key 时用户值覆盖默认值）。
      *
      * LuckPerms 适配层据此匹配带上下文的权限节点；其它 provider 可忽略。
      */
@@ -66,10 +66,10 @@ public class MessageCommandSource(
     public val sender: Sender = Sender(event.senderId, event.senderNickname)
 
     /**
-     * 派生上下文：
-     * - `bot=<bot.id>`：标识当前消息走哪个 Bot 账号收的，便于多 Bot 共存场景
-     * - `channel=group / private`：按 [event] 类型自动判定
-     * - `qq-group=<gid>`：仅 [GroupMessageEvent] 时附加
+     * 派生上下文: 
+     * - `bot=<bot.id>`: 标识当前消息走哪个 Bot 账号收的，便于多 Bot 共存场景
+     * - `channel=group / private`: 按 [event] 类型自动判定
+     * - `qq-group=<gid>`: 仅 [GroupMessageEvent] 时附加
      */
     override val defaultContext: ContextSet = buildDefaultContext(bot, event)
 
@@ -97,7 +97,7 @@ public class MessageCommandSource(
             return ctx
         }
 
-        /** 合并：base 优先放入，再用 override 覆盖同 key（保证用户显式 ctx 取胜）。 */
+        /** 合并: base 优先放入，再用 override 覆盖同 key（保证用户显式 ctx 取胜）。 */
         private fun mergeContexts(base: ContextSet, override: ContextSet): ContextSet {
             val keysInOverride = override.entries.map { it.first }.toSet()
             val baseFiltered = base.entries.filter { it.first !in keysInOverride }
@@ -111,11 +111,11 @@ public class MessageCommandSource(
  *
  * - [hasPermission] 永远返回 true（控制台拥有最高权限，等同 OP）
  * - [reply] 走 [output] 回调，默认走 stdout
- * - [segmentRefs] 永远为空：控制台输入不会带消息段
+ * - [segmentRefs] 永远为空: 控制台输入不会带消息段
  *
  * 通过 [output] 把回复重定向到日志、文件等也可以，便于测试。
  *
- * 注意：sealed interface 实现必须放在同一模块。`core:console-impl` 的 `ConsoleCommandReader`
+ * 注意: sealed interface 实现必须放在同一模块。`core:console-impl` 的 `ConsoleCommandReader`
  * 直接复用本类，构造函数完全够用。
  */
 public class ConsoleCommandSource(
@@ -148,6 +148,6 @@ public data class Sender(
 )
 
 /**
- * 控制台命令源占位 subject：用 QQ 号 0 表示"系统"，与真实用户不冲突。
+ * 控制台命令源占位 subject: 用 QQ 号 0 表示"系统"，与真实用户不冲突。
  */
 public val ConsoleSubject: PermissionSubject = UserSubject(0L)

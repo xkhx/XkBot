@@ -6,10 +6,10 @@ import java.util.concurrent.ConcurrentLinkedDeque
 /**
  * 单个插件运行期内通过框架 DSL / 工厂注册的资源 handle 表。
  *
- * 设计要点：
- * - **登记顺序**：`track` 按调用顺序追加；`closeAll` 反向（LIFO）关闭。
- * - **失败隔离**：单个 close 抛异常不会阻断其它资源关闭，仅记录日志。
- * - **重复关闭安全**：`closeAll` 会清空内部列表，再次调用是 no-op。
+ * 设计要点: 
+ * - **登记顺序**: `track` 按调用顺序追加；`closeAll` 反向（LIFO）关闭。
+ * - **失败隔离**: 单个 close 抛异常不会阻断其它资源关闭，仅记录日志。
+ * - **重复关闭安全**: `closeAll` 会清空内部列表，再次调用是 no-op。
  *
  * 该类**不是公共 SPI**，仅供 [PluginContext] 实现侧使用；插件作者无需直接接触。
  */
@@ -37,7 +37,7 @@ public class PluginResourceScope(
             try {
                 item.close()
             } catch (t: Throwable) {
-                logger?.warn("插件 {} 资源关闭失败：{}", pluginId, t.message, t)
+                logger?.warn("插件 {} 资源关闭失败: {}", pluginId, t.message, t)
             }
         }
     }

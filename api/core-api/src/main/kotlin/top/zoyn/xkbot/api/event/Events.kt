@@ -254,9 +254,9 @@ public data class PluginErrorEvent(
 // ---------------------------------------------------------------------------
 // 冷却埋点事件
 //
-// 每次命令派发触及节点链上的冷却规则时，框架发布如下事件之一：
-// - [CooldownPassEvent]：predict 通过、即将 commit + execute
-// - [CooldownHitEvent]：predict 至少一桶拒绝；handle/remainMillis 是剩余时间最长的那条
+// 每次命令派发触及节点链上的冷却规则时，框架发布如下事件之一: 
+// - [CooldownPassEvent]: predict 通过、即将 commit + execute
+// - [CooldownHitEvent]: predict 至少一桶拒绝；handle/remainMillis 是剩余时间最长的那条
 //
 // 字段命名与 PLAN-revision-001.md §2.5 中"标签 name / scope / botId / command"对齐。
 // 接入 metrics 系统的插件可订阅这两个事件做统计。

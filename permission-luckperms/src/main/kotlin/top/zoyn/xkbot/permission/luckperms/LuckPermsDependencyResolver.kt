@@ -13,26 +13,26 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 全部传递依赖（Adventure / OkHttp / event-api / Caffeine / byte-buddy / Configurate /
  * SnakeYaml 等）下载到 [cacheDirectory]。
  *
- * 设计：
+ * 设计: 
  * - 调用方需保证 framework-CL 上能看到 `me.lucko.luckperms.common.dependencies.*`
  *   （由 :permission-luckperms 模块的 implementation/testImplementation 满足）。
- * - `classPathAppender = null`：下载结果只落盘，不污染任何 ClassLoader。lp-CL 的 URL
+ * - `classPathAppender = null`: 下载结果只落盘，不污染任何 ClassLoader。lp-CL 的 URL
  *   集合由 [LuckPermsRuntime.attach] 之后从 [resolve] 返回值构造。
- * - 范围：`Dependency.values()` 全集（与 LP standalone preloader 一致），最终用
+ * - 范围: `Dependency.values()` 全集（与 LP standalone preloader 一致），最终用
  *   `DependencyRegistry.shouldAutoLoad` 过滤掉 ASM / H2 / SQLite 等隔离 dep；这些只在
  *   LP 内部 IsolatedClassLoader 用，不该出现在我们的 lp-CL。
  *
- * 反射目标可见性（LP v5.5）：
- * - `DependencyManagerImpl(Path, Executor)`：public 构造器。
- * - `loaded` / `registry` 字段：private final → 用 `getDeclaredField + setAccessible`。
- * - `RelocationHandler.DEPENDENCIES`：public static final Set。
- * - `Dependency.values()`：enum 自动方法。
- * - `registry.shouldAutoLoad(Dependency)`：public method。
+ * 反射目标可见性（LP v5.5）: 
+ * - `DependencyManagerImpl(Path, Executor)`: public 构造器。
+ * - `loaded` / `registry` 字段: private final → 用 `getDeclaredField + setAccessible`。
+ * - `RelocationHandler.DEPENDENCIES`: public static final Set。
+ * - `Dependency.values()`: enum 自动方法。
+ * - `registry.shouldAutoLoad(Dependency)`: public method。
  *
- * 阶段 6b-2-A：仅做依赖下载与 URL 收集；不实例化 `BotLuckPermsPlugin`，不调
+ * 阶段 6b-2-A: 仅做依赖下载与 URL 收集；不实例化 `BotLuckPermsPlugin`，不调
  * `plugin.load / enable`。
  *
- * 日志归口：本类所有日志走 `LuckPerms.Dependency` 专用 logger（不再接受外部注入），
+ * 日志归口: 本类所有日志走 `LuckPerms.Dependency` 专用 logger（不再接受外部注入），
  * 由 logback 配置统一分流到 `logs/luckperms.log`，与框架主日志解耦。
  */
 internal class LuckPermsDependencyResolver(
@@ -107,13 +107,13 @@ internal class LuckPermsDependencyResolver(
                 "me.lucko.luckperms.common.dependencies.relocation.RelocationHandler"
             )
             val relocationDeps = relocationHandlerCls.getField("DEPENDENCIES").get(null) as Set<*>
-            logger.info("LuckPerms 依赖第一阶段：解析 {} 个 relocation 依赖", relocationDeps.size)
+            logger.info("LuckPerms 依赖第一阶段: 解析 {} 个 relocation 依赖", relocationDeps.size)
             loadDependencies.invoke(dm, relocationDeps)
 
             // 2) 全量加载（standalone preloader 同款做法）
             val depCls = Class.forName("me.lucko.luckperms.common.dependencies.Dependency")
             val allDeps = (depCls.getMethod("values").invoke(null) as Array<*>).toSet()
-            logger.info("LuckPerms 依赖第二阶段：解析 {} 个完整依赖（含 storage / messaging 驱动）", allDeps.size)
+            logger.info("LuckPerms 依赖第二阶段: 解析 {} 个完整依赖（含 storage / messaging 驱动）", allDeps.size)
             loadDependencies.invoke(dm, allDeps)
 
             // 3) 反射读 loaded private 字段；这里 path 是 *-remapped.jar
@@ -126,7 +126,7 @@ internal class LuckPermsDependencyResolver(
             val registry = registryField.get(dm)
             val shouldAutoLoad = registry.javaClass.getMethod("shouldAutoLoad", depCls)
 
-            // 5) 把 path 从 *-remapped.jar 翻回原版 jar：调 Dependency.getFileName(null)
+            // 5) 把 path 从 *-remapped.jar 翻回原版 jar: 调 Dependency.getFileName(null)
             //    LP standalone 通过 shadowJar 在 build 时统一 relocate 字节码，但我们用
             //    publishToMavenLocal 拿到的 LP common.jar 是原始字节码（引用未 relocated 的
             //    okhttp3.OkHttpClient 等），因此 lp-CL 必须用原版 jar，relocated jar 无法满足。
@@ -140,14 +140,14 @@ internal class LuckPermsDependencyResolver(
                     val originalPath = cacheDirectory.resolve(originalFileName)
                     if (!Files.exists(originalPath)) {
                         error(
-                            "原版依赖 jar 缺失：$originalPath。LP DependencyManager 应该在 remap 之前先下载原版；请清空 ${cacheDirectory.toAbsolutePath()} 后重试。"
+                            "原版依赖 jar 缺失: $originalPath。LP DependencyManager 应该在 remap 之前先下载原版；请清空 ${cacheDirectory.toAbsolutePath()} 后重试。"
                         )
                     }
                     ResolvedDependency(name = depName, path = originalPath)
                 }.also { resolved ->
                     val totalSec = (System.nanoTime() - startNanos) / 1_000_000_000
                     logger.info(
-                        "LuckPerms 依赖下载完成：{} 个 auto-load dep（耗时 {}s，cacheDir={}）",
+                        "LuckPerms 依赖下载完成: {} 个 auto-load dep（耗时 {}s，cacheDir={}）",
                         resolved.size, totalSec, cacheDirectory.toAbsolutePath(),
                     )
                 }

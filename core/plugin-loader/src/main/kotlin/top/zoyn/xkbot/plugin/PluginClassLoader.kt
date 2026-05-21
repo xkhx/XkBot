@@ -4,9 +4,9 @@ import java.net.URL
 import java.net.URLClassLoader
 
 /**
- * 插件 ClassLoader：parent-last，确保插件先看自己的类，再看共享 API/框架。
+ * 插件 ClassLoader: parent-last，确保插件先看自己的类，再看共享 API/框架。
  *
- * 类查找顺序：
+ * 类查找顺序: 
  * 1. 自身已加载缓存。
  * 2. 共享 API 类（来自传入的 [apiClassLoader]）。
  * 3. 自身 URLClassPath。
@@ -25,7 +25,7 @@ public class PluginClassLoader(
         synchronized(getClassLoadingLock(name)) {
             findLoadedClass(name)?.let { if (resolve) resolveClass(it); return it }
 
-            // 共享 API：让插件可以访问 top.zoyn.xkbot.api.*
+            // 共享 API: 让插件可以访问 top.zoyn.xkbot.api.*
             if (name.startsWith("top.zoyn.xkbot.api.") ||
                 name.startsWith("kotlin.") ||
                 name.startsWith("kotlinx.coroutines.") ||

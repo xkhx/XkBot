@@ -35,7 +35,7 @@ public object HelpFormatter {
     /**
      * 渲染有权限的命令一览。
      *
-     * 格式：`/name (别名1, 别名2) - 描述`（无别名时不显示括号，无描述时不显示 `-`）。
+     * 格式: `/name (别名1, 别名2) - 描述`（无别名时不显示括号，无描述时不显示 `-`）。
      * 别名命令不单独列出。[source] 用于权限过滤。
      */
     public suspend fun renderOverview(dispatcher: CommandDispatcher<CommandSource>, source: CommandSource): String {

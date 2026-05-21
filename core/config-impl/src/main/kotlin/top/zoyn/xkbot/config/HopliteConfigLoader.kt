@@ -17,9 +17,9 @@ private val logger = LoggerFactory.getLogger("top.zoyn.xkbot.config.HopliteConfi
 /**
  * 基于 Hoplite 的 [ConfigLoader] 实现。
  *
- * 当前支持：
- * - [ConfigSource.File]：本地 HOCON 文件。
- * - [ConfigSource.Classpath]：classpath 资源（用于内置默认配置）。
+ * 当前支持: 
+ * - [ConfigSource.File]: 本地 HOCON 文件。
+ * - [ConfigSource.Classpath]: classpath 资源（用于内置默认配置）。
  *
  * 热重载与默认值反向生成留待 M3a 二期。
  */
@@ -40,11 +40,11 @@ public class HopliteConfigLoader : ConfigLoader {
 /**
  * 加载主配置 [XkBotConfig]。
  *
- * 行为：
- * - 若 [external] 不存在：把 classpath 内嵌的 `/application.conf` 复制到 [external]，便于用户后续改配置。
+ * 行为: 
+ * - 若 [external] 不存在: 把 classpath 内嵌的 `/application.conf` 复制到 [external]，便于用户后续改配置。
  * - 然后从 [external] 加载（同时让 classpath 默认值兜底缺省字段）。
  *
- * 注意：复制需要 [external] 不为 null；当 [external] 为 null 时直接走 classpath。
+ * 注意: 复制需要 [external] 不为 null；当 [external] 为 null 时直接走 classpath。
  */
 @OptIn(ExperimentalHoplite::class)
 public fun loadXkBotConfig(external: Path?): XkBotConfig {
@@ -80,7 +80,7 @@ internal fun materializeDefaultConfig(target: Path) {
         if (parent != null) Files.createDirectories(parent)
         Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING)
     }
-    logger.info("已生成默认配置：{}（首次启动）", target.toAbsolutePath())
+    logger.info("已生成默认配置: {}（首次启动）", target.toAbsolutePath())
 }
 
 /** 用一个稳定的类引用获取 ClassLoader / Resource，避免在 top-level 函数里写 `object {}.javaClass`。 */

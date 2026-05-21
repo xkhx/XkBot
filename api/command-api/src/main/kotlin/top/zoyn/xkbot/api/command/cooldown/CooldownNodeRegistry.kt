@@ -8,7 +8,7 @@ import java.util.IdentityHashMap
 /**
  * 命令节点 → 冷却规则（节点级内联） + 具名共享冷却 + 节点级 onCooling 回调 的全局索引。
  *
- * 这里使用 [IdentityHashMap]：节点对象的 hashCode / equals 不可控（brigadier 内部），
+ * 这里使用 [IdentityHashMap]: 节点对象的 hashCode / equals 不可控（brigadier 内部），
  * 必须严格按引用比较。
  *
  * 由 [top.zoyn.xkbot.api.command.dsl.LiteralBuilder] / [top.zoyn.xkbot.api.command.dsl.ArgBuilder]

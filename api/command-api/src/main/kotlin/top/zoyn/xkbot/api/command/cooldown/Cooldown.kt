@@ -6,17 +6,17 @@ import kotlin.time.Duration
 /**
  * 冷却策略。
  *
- * - [FIXED_WINDOW]：固定窗口，窗口结束时整体重置；唯一支持持久化的策略。
- * - [TOKEN_BUCKET]：经典令牌桶，按 `capacity / window` 速率连续补充。
- * - [SLIDING_WINDOW]：滑动窗口，仅记录最近一段时间内的 acquire 时间戳。
+ * - [FIXED_WINDOW]: 固定窗口，窗口结束时整体重置；唯一支持持久化的策略。
+ * - [TOKEN_BUCKET]: 经典令牌桶，按 `capacity / window` 速率连续补充。
+ * - [SLIDING_WINDOW]: 滑动窗口，仅记录最近一段时间内的 acquire 时间戳。
  */
 public enum class CooldownStrategy { FIXED_WINDOW, TOKEN_BUCKET, SLIDING_WINDOW }
 
 /**
  * 冷却 acquire 结果。
  *
- * - [Acquired]：成功获取一个名额，应继续执行。
- * - [Cooling]：被冷却拦下；`handled = true` 表示实现已经调用过用户提供的
+ * - [Acquired]: 成功获取一个名额，应继续执行。
+ * - [Cooling]: 被冷却拦下；`handled = true` 表示实现已经调用过用户提供的
  *   `onCooling`，DSL 不再重复输出默认 reply。
  */
 public sealed interface CooldownAcquireResult {
@@ -31,11 +31,11 @@ public sealed interface CooldownAcquireResult {
  * 冷却 SPI。由 [cooldown] DSL 构造，供具名共享冷却使用；节点级 `cooldown {}` 内联规则
  * 走 [CooldownRuleSpec] 而非这里。
  *
- * 该接口对外是「单桶」抽象。框架的 predict-then-commit 通过 [peek] / [commit] 两步实现：
+ * 该接口对外是「单桶」抽象。框架的 predict-then-commit 通过 [peek] / [commit] 两步实现: 
  * - 先在所有桶上调 [peek] 看是否有额度（不消费）；
  * - 全部通过后再统一调 [commit] 真正扣减额度。
  *
- * 旧 [tryAcquire] 在向后兼容场景下保留：等价于 peek + commit + onCooling 兜底，仍是
+ * 旧 [tryAcquire] 在向后兼容场景下保留: 等价于 peek + commit + onCooling 兜底，仍是
  * 单桶语义。新代码请优先用 [peek] / [commit]。
  */
 public interface Cooldown {
@@ -55,7 +55,7 @@ public interface Cooldown {
     public suspend fun commit(source: CommandSource)
 
     /**
-     * 一步式：peek 不通过则触发 onCooling 并返回 [CooldownAcquireResult.Cooling]；
+     * 一步式: peek 不通过则触发 onCooling 并返回 [CooldownAcquireResult.Cooling]；
      * 通过则 commit + 返回 [CooldownAcquireResult.Acquired]。
      *
      * 默认实现走 peek + commit。实现可视情况 override 优化。
@@ -69,7 +69,7 @@ public interface Cooldown {
         return CooldownAcquireResult.Cooling(remain, handled = false)
     }
 
-    /** 仅测试 / 调试用：清空所有桶。 */
+    /** 仅测试 / 调试用: 清空所有桶。 */
     public fun resetAll()
 }
 

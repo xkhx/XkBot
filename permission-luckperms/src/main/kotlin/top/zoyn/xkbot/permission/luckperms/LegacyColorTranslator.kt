@@ -7,9 +7,9 @@ package top.zoyn.xkbot.permission.luckperms
  * 因为 Jansi 在 framework-CL 侧已经 `AnsiConsole.systemInstall()` 过了，终端已经
  * 能正确解释 ANSI 转义码。
  *
- * 用法：
- * - [translateToAnsi]：把 `§a`, `§c` 等替换成 ANSI 颜色，末尾追加 RESET。
- * - [stripLegacyColor]：把 `§x` 全部去掉，输出纯文本。
+ * 用法: 
+ * - [translateToAnsi]: 把 `§a`, `§c` 等替换成 ANSI 颜色，末尾追加 RESET。
+ * - [stripLegacyColor]: 把 `§x` 全部去掉，输出纯文本。
  */
 internal object LegacyColorTranslator {
 

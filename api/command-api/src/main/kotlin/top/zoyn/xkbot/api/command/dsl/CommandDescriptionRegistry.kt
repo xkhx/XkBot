@@ -17,7 +17,7 @@ public object CommandDescriptionRegistry {
         descriptions[name] = description
     }
 
-    /** 注册别名关系：[alias] 是 [primaryName] 的别名。 */
+    /** 注册别名关系: [alias] 是 [primaryName] 的别名。 */
     public fun registerAlias(alias: String, primaryName: String) {
         aliases[alias] = primaryName
     }

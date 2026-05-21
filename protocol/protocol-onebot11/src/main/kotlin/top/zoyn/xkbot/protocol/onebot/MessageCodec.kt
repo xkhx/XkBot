@@ -15,10 +15,10 @@ import top.zoyn.xkbot.api.message.MessageSegment
 /**
  * OneBot v11 消息段 ↔ JSON / CQ 码 互转。
  *
- * - [encodeArray]：把 [Message] 转 OneBot array 形式 JSON。
- * - [decodeArray]：从 OneBot array JSON 还原 [Message]。
- * - [encodeCq]：转 CQ 码字符串。
- * - [decodeCq]：从 CQ 码字符串解析。
+ * - [encodeArray]: 把 [Message] 转 OneBot array 形式 JSON。
+ * - [decodeArray]: 从 OneBot array JSON 还原 [Message]。
+ * - [encodeCq]: 转 CQ 码字符串。
+ * - [decodeCq]: 从 CQ 码字符串解析。
  */
 public object MessageCodec {
 

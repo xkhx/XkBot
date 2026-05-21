@@ -15,13 +15,13 @@ import java.util.UUID
 /**
  * LuckPerms PermissionProvider。
  *
- * 阶段进度：
- * - **M6a**：仅实例化 bootstrap 骨架，验证 LP common 接口契约。
- * - **M6b-1**：lp-CL parent-last + 白名单，加载 LP `LuckPermsBootstrap` 接口。
- * - **M6b-2-A**：30+ 传递依赖落到 `data/luckperms/libs/`，全部挂入 lp-CL。
- * - **M6b-2-B-1**：自家适配器骨架 root 挂入 lp-CL；反射创建 bootstrap / plugin。
- * - **M6b-2-B-2**：触发 LP `plugin.load() / enable()`（H2 / 配置 / API 注册全跑过）。
- * - **M6b-2-B-3（当前）**：[check] 桥接到 LP `UserManager.loadUser` + `getCachedData`；
+ * 阶段进度: 
+ * - **M6a**: 仅实例化 bootstrap 骨架，验证 LP common 接口契约。
+ * - **M6b-1**: lp-CL parent-last + 白名单，加载 LP `LuckPermsBootstrap` 接口。
+ * - **M6b-2-A**: 30+ 传递依赖落到 `data/luckperms/libs/`，全部挂入 lp-CL。
+ * - **M6b-2-B-1**: 自家适配器骨架 root 挂入 lp-CL；反射创建 bootstrap / plugin。
+ * - **M6b-2-B-2**: 触发 LP `plugin.load() / enable()`（H2 / 配置 / API 注册全跑过）。
+ * - **M6b-2-B-3（当前）**: [check] 桥接到 LP `UserManager.loadUser` + `getCachedData`；
  *   `setNode` 仍 Unsupported（M6b-3）。
  */
 public class LuckPermsPermissionProvider : PermissionProvider {
@@ -42,14 +42,14 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     @Volatile
     private var unsetNodeMethod: java.lang.reflect.Method? = null
 
-    /** D-2：LP → framework EventBus 桥接句柄；attach 成功且 env.eventBus 非空时设置。 */
+    /** D-2: LP → framework EventBus 桥接句柄；attach 成功且 env.eventBus 非空时设置。 */
     @Volatile
     private var eventBridgeHandle: AutoCloseable? = null
 
     override val id: String = "luckperms"
     override val logTag: String = "LuckPerms"
     override val displayName: String =
-        "LuckPerms（M6b 完成：plugin.enable / check / setNode / 上下文派生 / Sender wrapper / /lp 命令路由 / EventBus 桥接 全部就绪）"
+        "LuckPerms（M6b 完成: plugin.enable / check / setNode / 上下文派生 / Sender wrapper / /lp 命令路由 / EventBus 桥接 全部就绪）"
 
     override suspend fun start(env: ProviderEnv) {
         try {
@@ -83,7 +83,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 attached.pluginAny.javaClass.classLoader,
             )
 
-            // D-2：env.eventBus 非空时启动 LP → framework 事件桥接
+            // D-2: env.eventBus 非空时启动 LP → framework 事件桥接
             val frameworkBus = env.eventBus
             if (frameworkBus != null) {
                 eventBridgeHandle = startEventBridge(attached, frameworkBus, env)
@@ -99,7 +99,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             runCatching { eventBridgeHandle?.close() }
             eventBridgeHandle = null
             env.logger.error(
-                "LuckPerms runtime attach 失败：{}；退化到 noop 行为，请检查 :permission-luckperms 模块依赖与网络连通（首次启动需要从 maven 下载 LP 传递依赖）",
+                "LuckPerms runtime attach 失败: {}；退化到 noop 行为，请检查 :permission-luckperms 模块依赖与网络连通（首次启动需要从 maven 下载 LP 传递依赖）",
                 t.message,
                 t,
             )
@@ -108,15 +108,15 @@ public class LuckPermsPermissionProvider : PermissionProvider {
 
     override suspend fun stop() {
         runCatching { eventBridgeHandle?.close() }
-            .onFailure { logger.warn("LP 事件桥接 close 失败：{}", it.message, it) }
+            .onFailure { logger.warn("LP 事件桥接 close 失败: {}", it.message, it) }
         eventBridgeHandle = null
         runCatching { runtime?.close() }
-            .onFailure { logger.warn("LuckPerms runtime close 失败：{}", it.message, it) }
+            .onFailure { logger.warn("LuckPerms runtime close 失败: {}", it.message, it) }
         runtime = null
         checkPermissionMethod = null
         setNodeMethod = null
         unsetNodeMethod = null
-        logger.debug("LuckPerms provider stop（M6b 完成：disable + 关闭隔离 CL + 解除事件订阅）")
+        logger.debug("LuckPerms provider stop（M6b 完成: disable + 关闭隔离 CL + 解除事件订阅）")
     }
 
     /**
@@ -126,7 +126,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
      * 调用，因为 LP 事件分发是 sync。framework EventBus.publish 自身是 suspend，但 publish 的
      * 实际转发（SharedFlow.emit）极快，short blocking 可接受。
      *
-     * 跨 CL 边界：publishSink 是 framework-CL 加载的 lambda；其内部读 [eventBus] / 构造
+     * 跨 CL 边界: publishSink 是 framework-CL 加载的 lambda；其内部读 [eventBus] / 构造
      * [LuckPermsNodeMutateEvent] 都是 framework-CL 类型。Lambda + String + List<String> 都跨 CL 共享。
      */
     private fun startEventBridge(
@@ -184,7 +184,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     }
 
     /**
-     * 把 framework `Tristate` 写入 LP 存储：
+     * 把 framework `Tristate` 写入 LP 存储: 
      * - [Tristate.TRUE]  → 反射 `setNode(uuid, node, "TRUE",  ctxs)`
      * - [Tristate.FALSE] → 反射 `setNode(uuid, node, "FALSE", ctxs)`
      * - [Tristate.UNDEFINED] → 反射 `unsetNode(uuid, node, ctxs)` —— LP 没有"undefined 值"概念，
@@ -212,8 +212,8 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             throw IllegalStateException("LP setNode 失败 node=$node value=$value subject=$subject", cause)
         }
 
-        // LP `DataMutateResult` 的成功状态：SUCCESS。其它（ALREADY_HAS / FAIL_LACKS_VALUE）为非致命，
-        // 与 LP 命令行同步：仅 log info（不抛），让用户能从日志感知"已是该状态、无变化"。
+        // LP `DataMutateResult` 的成功状态: SUCCESS。其它（ALREADY_HAS / FAIL_LACKS_VALUE）为非致命，
+        // 与 LP 命令行同步: 仅 log info（不抛），让用户能从日志感知"已是该状态、无变化"。
         when (resultName) {
             "SUCCESS" -> logger.debug("LP setNode 成功 subject={} node={} value={} ctx={}", subject, node, value, ctxs)
             else -> logger.debug(
@@ -224,18 +224,18 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     }
 
     /**
-     * M6b-3 完成后能确认支持的能力：
-     * - [PermissionCapability.GROUPS] / [PermissionCapability.INHERITANCE]：
+     * M6b-3 完成后能确认支持的能力: 
+     * - [PermissionCapability.GROUPS] / [PermissionCapability.INHERITANCE]: 
      *   LP `StandardGroupManager` 已 enable；setNode 路径支持继承组节点（`group.<name>`）。
-     * - [PermissionCapability.META]：LP `MetaCache` 跟随 enable 流程就绪；
+     * - [PermissionCapability.META]: LP `MetaCache` 跟随 enable 流程就绪；
      *   `provider.meta` 仍走默认 null 实现，待业务有需求再桥（独立工作量）。
-     * - [PermissionCapability.CONTEXTS]：framework `MessageCommandSource.defaultContext`
+     * - [PermissionCapability.CONTEXTS]: framework `MessageCommandSource.defaultContext`
      *   自动派生 bot/channel/qq-group，调用方显式 ctx 也可合并；LP query 阶段按 ctx 匹配节点。
-     * - [PermissionCapability.TEMPORARY_NODES]：LP 支持但本适配器尚未暴露 duration 入参；
+     * - [PermissionCapability.TEMPORARY_NODES]: LP 支持但本适配器尚未暴露 duration 入参；
      *   后续可加 `setNode(..., duration: Duration?)` 重载。
-     * - [PermissionCapability.TRACKS]：LP `StandardTrackManager` 已 enable，但框架尚未提供
+     * - [PermissionCapability.TRACKS]: LP `StandardTrackManager` 已 enable，但框架尚未提供
      *   track API 包装；M6b-4 后可考虑。
-     * - [PermissionCapability.WEB_EDITOR]：LP `WebEditorStore` 已就绪但本适配器未挂入命令；M6b-4。
+     * - [PermissionCapability.WEB_EDITOR]: LP `WebEditorStore` 已就绪但本适配器未挂入命令；M6b-4。
      */
     /**
      * 当 LP runtime 已成功 attach 时，构造 [LpCommandHandler] 用于注册 `/lp` 命令到 framework

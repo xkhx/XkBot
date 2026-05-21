@@ -6,12 +6,12 @@ import top.zoyn.xkbot.permission.luckperms.lp.BotLuckPermsPlugin
 import java.util.UUID
 
 /**
- * 阶段 6b-2-B 占位：用 [BotConsoleSender] 同时充当 subject 与 player 类型。
+ * 阶段 6b-2-B 占位: 用 [BotConsoleSender] 同时充当 subject 与 player 类型。
  *
- * M6b-3：注册 `bot:<id>` / `group:<gid>` / `channel:<type>` ContextCalculator 时，
+ * M6b-3: 注册 `bot:<id>` / `group:<gid>` / `channel:<type>` ContextCalculator 时，
  * subject 类型升级为 framework `CommandSource`。
  *
- * **类加载约束**：lp-CL。
+ * **类加载约束**: lp-CL。
  */
 internal class BotContextManager(plugin: BotLuckPermsPlugin) :
     SimpleContextManager<BotConsoleSender, BotConsoleSender>(

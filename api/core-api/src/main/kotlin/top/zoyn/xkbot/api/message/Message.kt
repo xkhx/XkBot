@@ -5,11 +5,11 @@ import kotlinx.serialization.Serializable
 /**
  * 不可变消息对象。
  *
- * 由若干个 [MessageSegment] 组成：
- * - [contentToString]：人类可读文本（`@123` / `[图片]` / `[回复]`），适合关键字匹配与控制台展示。
- * - [toCQString]：OneBot CQ 码格式（`[CQ:at,qq=123]`），适合协议层互转。
- * - [toLogString]：日志友好格式（`[At:123]` / `[Image:url]`），适合写入日志文件。
- * - [textOnly]：仅文本段拼接，丢弃所有非文本段。
+ * 由若干个 [MessageSegment] 组成: 
+ * - [contentToString]: 人类可读文本（`@123` / `[图片]` / `[回复]`），适合关键字匹配与控制台展示。
+ * - [toCQString]: OneBot CQ 码格式（`[CQ:at,qq=123]`），适合协议层互转。
+ * - [toLogString]: 日志友好格式（`[At:123]` / `[Image:url]`），适合写入日志文件。
+ * - [textOnly]: 仅文本段拼接，丢弃所有非文本段。
  */
 @Serializable
 public data class Message(
@@ -19,7 +19,7 @@ public data class Message(
     /**
      * 人类可读的消息文本表示，适合关键字匹配、命令回显、控制台展示。
      *
-     * 段映射规则：
+     * 段映射规则: 
      * - `Text` → 原文
      * - `At` → `@<qq>`；`qq <= 0` 视为 @全体 → `@全体成员`
      * - `Image` → `[图片]`
@@ -52,7 +52,7 @@ public data class Message(
     /**
      * 序列化为 OneBot CQ 码格式字符串，适合协议层互转、调试输出。
      *
-     * 示例：`hello[CQ:at,qq=123][CQ:image,file=a.png]`
+     * 示例: `hello[CQ:at,qq=123][CQ:image,file=a.png]`
      */
     public fun toCQString(): String =
         buildString {
@@ -82,11 +82,11 @@ public data class Message(
     /**
      * 转成适合写入聊天日志 / 命令回显 / 调试输出的紧凑可读字符串。
      *
-     * 与 [contentToString] 的差别：
+     * 与 [contentToString] 的差别: 
      * - [contentToString] 输出人类可读文本（`@123` / `[图片]`），适合关键字匹配与展示。
      * - [toLogString] 输出人类可读、紧凑、不丢失关键语义的标记，适合日志。
      *
-     * 段映射规则：
+     * 段映射规则: 
      * - `Text` → 原文
      * - `At` → `[At:<qq>]`；`qq <= 0` 视为 @全体（OneBot 协议层把 `qq=all` 解码为 0）→ `[At:All]`
      * - `Image url=...` → `[Image:<url>]`
@@ -131,10 +131,10 @@ public data class Message(
         }
 
     /**
-     * `Image` 段的可读化：按 url / base64 / file 顺序识别。
+     * `Image` 段的可读化: 按 url / base64 / file 顺序识别。
      *
      * - [MessageSegment.Image.url] 优先（OneBot 协议层填好的下载 URL）
-     * - 否则按 [MessageSegment.Image.file]：`http(s)://` / `base64://` / 其它当本地路径
+     * - 否则按 [MessageSegment.Image.file]: `http(s)://` / `base64://` / 其它当本地路径
      * - Base64 输出 size 为去掉 `base64://` 前缀后的原始字符串长度
      */
     private fun StringBuilder.appendImage(image: MessageSegment.Image) {
@@ -178,6 +178,6 @@ public class MessageBuilder @PublishedApi internal constructor() {
     public fun build(): Message = Message(segments.toList())
 }
 
-/** Kotlin DSL 入口：`message { at(123); text("...") }`。 */
+/** Kotlin DSL 入口: `message { at(123); text("...") }`。 */
 public inline fun message(block: MessageBuilder.() -> Unit): Message =
     MessageBuilder().apply(block).build()

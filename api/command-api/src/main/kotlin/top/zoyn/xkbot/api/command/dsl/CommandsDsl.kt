@@ -25,9 +25,9 @@ import kotlin.reflect.KProperty
 import kotlin.time.Duration
 
 /**
- * DSL 入口：构建一组共享根字面量的命令树。
+ * DSL 入口: 构建一组共享根字面量的命令树。
  *
- * 使用：
+ * 使用: 
  * ```
  * val node = commands("ping") {
  *     requires { hasPermission("foo.ping") }
@@ -116,7 +116,7 @@ public class LiteralBuilder(
      * 节点级冷却声明。
      *
      * 声明的每条作用域原语 ([NodeCooldownBuilder.user] / [group] / [global] / [bot] / [key])
-     * 对应一个独立桶；多条同时声明 = 多桶串行判定。父子节点的桶会**叠加**：执行命令时框架
+     * 对应一个独立桶；多条同时声明 = 多桶串行判定。父子节点的桶会**叠加**: 执行命令时框架
      * 会从根到叶收集所有规则，统一 predict-then-commit。
      */
     public fun cooldown(block: NodeCooldownBuilder.() -> Unit) {
@@ -175,11 +175,11 @@ public class ArgBuilder<T : Any>(
     /**
      * 自动补全建议。
      *
-     * 提供给客户端的 suggestions 输入：包装 Brigadier `RequiredArgumentBuilder.suggests`。
+     * 提供给客户端的 suggestions 输入: 包装 Brigadier `RequiredArgumentBuilder.suggests`。
      * Lambda 参数 (ctx, builder) 与 Brigadier 原生签名一致，返回值通过 `builder.build()` /
      * `builder.buildFuture()` 构造 [Suggestions]。
      *
-     * 示例：
+     * 示例: 
      * ```
      * argument("user", word()) {
      *     suggests { ctx, b ->
@@ -201,14 +201,14 @@ public class ArgBuilder<T : Any>(
         }
     }
 
-    /** 同 [LiteralBuilder.cooldown]：节点级冷却。 */
+    /** 同 [LiteralBuilder.cooldown]: 节点级冷却。 */
     public fun cooldown(block: NodeCooldownBuilder.() -> Unit) {
         val nb = NodeCooldownBuilder().apply(block)
         attachment.rules += nb.rules
         nb.coolingHandler?.let { attachment.coolingHandler = it }
     }
 
-    /** 同 [LiteralBuilder.cooldown]：挂具名共享冷却。 */
+    /** 同 [LiteralBuilder.cooldown]: 挂具名共享冷却。 */
     public fun cooldown(named: Cooldown) {
         attachment.shared += named
     }
@@ -311,10 +311,10 @@ public class NodeCooldownBuilder internal constructor() {
 /** [Command.SINGLE_SUCCESS] 别名，便于在 DSL 中收尾。 */
 public const val SINGLE_SUCCESS: Int = 1
 
-/** 字符串参数：吃一个空格分隔的 token。 */
+/** 字符串参数: 吃一个空格分隔的 token。 */
 public fun word(): ArgumentType<String> = StringArgumentType.word()
 
-/** 字符串参数：吃带引号或剩余字符串。 */
+/** 字符串参数: 吃带引号或剩余字符串。 */
 public fun greedyString(): ArgumentType<String> = StringArgumentType.greedyString()
 
 /** Int 参数。 */
@@ -326,7 +326,7 @@ public fun long(min: Long = Long.MIN_VALUE, max: Long = Long.MAX_VALUE): Argumen
     LongArgumentType.longArg(min, max)
 
 /**
- * 在 [CommandContext] 上做属性委托读取参数：
+ * 在 [CommandContext] 上做属性委托读取参数: 
  * ```
  * executes { ctx ->
  *     val target: Long by ctx
@@ -334,7 +334,7 @@ public fun long(min: Long = Long.MIN_VALUE, max: Long = Long.MAX_VALUE): Argumen
  * }
  * ```
  *
- * 仅做最小实现：通过反射 ctx.getArgument(propertyName, T::class.java)。
+ * 仅做最小实现: 通过反射 ctx.getArgument(propertyName, T::class.java)。
  */
 public inline operator fun <reified T : Any> CommandContext<CommandSource>.getValue(
     thisRef: Any?,

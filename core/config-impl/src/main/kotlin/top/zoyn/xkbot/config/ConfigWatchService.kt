@@ -24,15 +24,15 @@ import kotlin.reflect.KClass
 /**
  * 配置文件热重载监听服务。
  *
- * 设计：
+ * 设计: 
  * - 内部持有一个 NIO [WatchService]，按目录粒度注册（同一目录只注册一次）。
  * - 单个守护线程从 WatchService take 事件，按文件名路由到 [register] 进来的条目。
  * - 命中条目后用 `scope.launch` 启动 debounce 协程（默认 200ms），避免编辑器多次写盘导致重复加载。
  * - debounce 完成后调 [ConfigLoader.load] 拿到新对象 → 调 sink 回写到字段 → 发 [ConfigReloadEvent]。
  *
- * 局限：
+ * 局限: 
  * - macOS / 部分文件系统下 NIO `WatchService` 退化为 polling（10s 量级），属于 JDK 已知限制。
- * - 不会去理 `ENTRY_DELETE`：删除文件时不主动 reset 字段，留给用户决定。
+ * - 不会去理 `ENTRY_DELETE`: 删除文件时不主动 reset 字段，留给用户决定。
  */
 public class ConfigWatchService(
     private val scope: CoroutineScope,
@@ -72,7 +72,7 @@ public class ConfigWatchService(
         }
     }
 
-    /** 启动后台守护线程，幂等：重复调用安全。 */
+    /** 启动后台守护线程，幂等: 重复调用安全。 */
     public fun start() {
         if (!running.compareAndSet(false, true)) return
         worker = Thread(::runLoop, "xkbot-config-watch").also {

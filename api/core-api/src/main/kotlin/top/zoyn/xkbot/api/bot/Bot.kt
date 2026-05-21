@@ -21,8 +21,8 @@ public interface Bot {
  *
  * 协议实现负责把这些调用翻译为对应平台动作。
  *
- * 兼容性策略：所有方法都给 default 实现 throw [UnsupportedOperationException]，
- * 这样：
+ * 兼容性策略: 所有方法都给 default 实现 throw [UnsupportedOperationException]，
+ * 这样: 
  * - 现有协议实现（如 [top.zoyn.xkbot.protocol.onebot.OneBotForwardWsClient] 内部的 OneBotBotClient）
  *   按需覆盖
  * - 不支持某能力的实现（NoopBotClient / 测试 stub）落在 default 上即可
@@ -97,7 +97,7 @@ public interface BotClient {
     /**
      * 处理加群请求 / 邀请。
      *
-     * @param subType OneBot 原始字符串：`add` 或 `invite`
+     * @param subType OneBot 原始字符串: `add` 或 `invite`
      */
     public suspend fun handleGroupRequest(
         flag: String,

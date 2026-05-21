@@ -38,7 +38,7 @@ internal class FixedWindowBucket(
 
     override fun peek(now: Long): Boolean {
         val start = windowStart.get()
-        // 跨窗口：已过期的视为下一窗的满额，可获取
+        // 跨窗口: 已过期的视为下一窗的满额，可获取
         if (now - start >= windowMs) return true
         return remaining.get() > 0
     }

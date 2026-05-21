@@ -11,7 +11,7 @@ import top.zoyn.xkbot.api.bot.MessageReceipt
 import top.zoyn.xkbot.api.message.Message
 
 /**
- * 正向 / 反向 WS 共用的 [BotClient]：把 [BotClient] 调用翻译为 [OneBotAction]，
+ * 正向 / 反向 WS 共用的 [BotClient]: 把 [BotClient] 调用翻译为 [OneBotAction]，
  * 通过 [sender] 钩子送到具体连接（正向是 `OneBotForwardWsClient.sendAction`，
  * 反向是对应入站会话的 sendAction）。
  *
@@ -155,7 +155,7 @@ internal class OneBotBotClient(
     }
 }
 
-/** OneBot Bot 的最小实现：id + client；platform 固定 `onebot11`。 */
+/** OneBot Bot 的最小实现: id + client；platform 固定 `onebot11`。 */
 internal class OneBotBot(
     override val id: Long,
     override val client: BotClient,

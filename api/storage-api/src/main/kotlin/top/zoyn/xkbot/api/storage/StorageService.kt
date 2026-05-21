@@ -6,10 +6,10 @@ import javax.sql.DataSource
 /**
  * 框架统一存储服务。
  *
- * - [dataSource]：框架默认数据源（HikariCP + 默认 H2 file）。
- * - [pluginDataSource]：每个插件独立的数据源（首版可与默认共享，仅按 schema 隔离）。
- * - [database]：Exposed [Database] 实例，插件可直接用 `transaction(database()) { ... }` 做 ORM 操作。
- * - [kv]：基于默认数据源的简单 KV 存储。
+ * - [dataSource]: 框架默认数据源（HikariCP + 默认 H2 file）。
+ * - [pluginDataSource]: 每个插件独立的数据源（首版可与默认共享，仅按 schema 隔离）。
+ * - [database]: Exposed [Database] 实例，插件可直接用 `transaction(database()) { ... }` 做 ORM 操作。
+ * - [kv]: 基于默认数据源的简单 KV 存储。
  */
 public interface StorageService {
 
@@ -20,7 +20,7 @@ public interface StorageService {
     /**
      * Exposed [Database] 实例（连接到框架默认数据源）。
      *
-     * 插件用法：
+     * 插件用法: 
      * ```kotlin
      * import org.jetbrains.exposed.v1.core.*
      * import org.jetbrains.exposed.v1.jdbc.transactions.transaction

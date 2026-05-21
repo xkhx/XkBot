@@ -7,7 +7,7 @@ import top.zoyn.xkbot.api.permission.UserSubject
 /**
  * 冷却 key 类型，用于把 [Cooldown] 的桶按维度散开。
  *
- * 设计原则：
+ * 设计原则: 
  * - 仅在 [CooldownKey] 自身上扩展 [and]，不污染 `Any`。
  * - 通过 [CooldownKey.Companion] 的工厂方法构造常见 key，调用点形如 `CooldownKey.user(123)`。
  */

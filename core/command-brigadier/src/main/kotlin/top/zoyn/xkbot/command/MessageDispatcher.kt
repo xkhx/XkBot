@@ -15,11 +15,11 @@ import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.permission.UserSubject
 
 /**
- * 消息派发器：把 [MessageEvent] 转成 Brigadier 可解析的字符串并 execute。
+ * 消息派发器: 把 [MessageEvent] 转成 Brigadier 可解析的字符串并 execute。
  *
- * 触发条件：消息文本以 [prefixes] 中任何一个开头。
+ * 触发条件: 消息文本以 [prefixes] 中任何一个开头。
  *
- * 处理消息段冲突的方式（对应 PLAN 6.2 节末尾）：见 [MessagePayloadEncoding] 的字符串编码方案。
+ * 处理消息段冲突的方式（对应 PLAN 6.2 节末尾）: 见 [MessagePayloadEncoding] 的字符串编码方案。
  */
 public class MessageDispatcher(
     private val eventBus: EventBus,
@@ -48,7 +48,7 @@ public class MessageDispatcher(
     public fun stop() {
         val reg = registration ?: return
         runCatching { reg.unregister() }
-            .onFailure { logger.warn("MessageDispatcher 取消订阅失败：{}", it.message) }
+            .onFailure { logger.warn("MessageDispatcher 取消订阅失败: {}", it.message) }
         registration = null
     }
 
@@ -80,7 +80,7 @@ public class MessageDispatcher(
                     event.reply(cause.message ?: "命令解析失败")
                 } else {
                     logger.error("命令执行抛出异常: payload={}", payload, cause)
-                    event.reply("命令执行出错：${cause.message ?: cause.javaClass.simpleName}")
+                    event.reply("命令执行出错: ${cause.message ?: cause.javaClass.simpleName}")
                 }
             }
         }

@@ -24,7 +24,7 @@ import kotlin.reflect.KClass
 /**
  * XkBot 插件入口。jar 根路径 `xkbot-plugin.json` 的 `main` 必须继承该类。
  *
- * 生命周期：
+ * 生命周期: 
  * 1. 框架反射构造插件实例（无参构造函数）。
  * 2. 框架调用 [injectContext] 注入运行上下文，之后 [context]、[logger] 等成员可用。
  * 3. 框架按拓扑顺序调用 [onLoad]，让插件准备好被其他插件使用（注册服务、迁移自家 schema）。
@@ -33,7 +33,7 @@ import kotlin.reflect.KClass
  * 5. 关停时，框架按反向拓扑顺序先 cancel 插件作用域，再调用 [onDisable]，最后统一关闭通过
  *    框架 DSL 注册的所有 handle（命令、事件、服务、配置 reload 等）。
  *
- * 资源回收：通过 [commands]、[on]、[cooldown]、[registerService] 等基类 helper 注册的资源会
+ * 资源回收: 通过 [commands]、[on]、[cooldown]、[registerService] 等基类 helper 注册的资源会
  * 自动登记到 [resourceScope]，disable 时框架统一关闭；插件作者无需再维护 closeables 列表。
  * 自行 `new` 出来的非框架资源仍由插件在 [onDisable] 中自己 close。
  */
@@ -53,7 +53,7 @@ public abstract class XkBotPlugin {
     /**
      * 框架启动期注入运行上下文。仅由 [JarPluginManager 等加载器调用]，重复注入会抛错。
      *
-     * 之所以暴露为 public：plugin-loader 在另一个 Gradle 模块，无法访问 `internal set`。
+     * 之所以暴露为 public: plugin-loader 在另一个 Gradle 模块，无法访问 `internal set`。
      */
     public fun injectContext(context: PluginContext) {
         check(_context == null) { "PluginContext 已注入，禁止重复注入。" }
@@ -75,7 +75,7 @@ public abstract class XkBotPlugin {
      * 注册一条顶层命令。返回根节点，但插件作者**不需要**手动持有它——框架会自动登记到资源表，
      * 在 disable 时统一注销。
      *
-     * [aliases] 可选别名列表，每个别名注册一个同结构的独立节点：
+     * [aliases] 可选别名列表，每个别名注册一个同结构的独立节点: 
      * ```kotlin
      * commands("ping", aliases = listOf("p")) { ... }
      * // /ping 和 /p 都能触发
@@ -104,7 +104,7 @@ public abstract class XkBotPlugin {
      * 订阅事件，自动登记到资源表。disable 时框架自动 unregister。
      *
      * handler 的 receiver 是插件自身（`this`），因此可以直接调用基类的
-     * [hasPermission] 等便捷方法：
+     * [hasPermission] 等便捷方法: 
      * ```kotlin
      * on<GroupMessageEvent> { event ->
      *     if (hasPermission(event, "myplugin.vip")) {
@@ -198,13 +198,13 @@ public abstract class XkBotPlugin {
 
     // ---------- 生命周期 ----------
 
-    /** 阶段 1：自家数据准备 / 服务注册。默认空实现。 */
+    /** 阶段 1: 自家数据准备 / 服务注册。默认空实现。 */
     public open suspend fun onLoad(): Unit = Unit
 
-    /** 阶段 2：注册命令、订阅事件、使用其他插件服务。默认空实现。 */
+    /** 阶段 2: 注册命令、订阅事件、使用其他插件服务。默认空实现。 */
     public open suspend fun onEnable(): Unit = Unit
 
-    /** 阶段 3：清理插件自管的非框架资源。默认空实现。 */
+    /** 阶段 3: 清理插件自管的非框架资源。默认空实现。 */
     public open suspend fun onDisable(): Unit = Unit
 }
 

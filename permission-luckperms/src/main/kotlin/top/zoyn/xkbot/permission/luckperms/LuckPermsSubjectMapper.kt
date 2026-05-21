@@ -12,7 +12,7 @@ import java.util.UUID
  *
  * 该类无 LP 依赖，纯映射逻辑，方便单元测试。
  *
- * 上下文派生策略（C-2 起）：
+ * 上下文派生策略（C-2 起）: 
  * - 调用方（如 [top.zoyn.xkbot.api.command.MessageCommandSource]）通过 `defaultContext` 已经把
  *   `bot=<id> / channel=group/private / qq-group=<gid>` 写进 base ctx；本 mapper 原样透传。
  * - 如果 base 里没有 `qq-group` 但 subject 是 [GroupMemberSubject]，自动补一条

@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * 框架最终入口（被 [bootstrap.Main] 反射调用）。
  *
- * 暴露两个 JVM 静态方法：
+ * 暴露两个 JVM 静态方法: 
  * - [start] 接收 String[] 命令行参数，返回退出码（0 正常）。
  * - [stop] 关停。
  */
@@ -111,7 +111,7 @@ public object BootstrapMain {
     /**
      * 反射安装 Jansi `AnsiConsole.systemInstall()`。
      *
-     * 反射是为了让 [libs.jansi] 留作 `runtimeOnly`：编译期不依赖、测试与库使用方无负担；
+     * 反射是为了让 [libs.jansi] 留作 `runtimeOnly`: 编译期不依赖、测试与库使用方无负担；
      * 运行期 classpath 上有 Jansi 就生效，没有就静默跳过（Win10 1607+ / Linux / macOS 的
      * 终端原生支持 ANSI，logback 的 `%highlight` / `%cyan` 仍然可读，只是旧 cmd 上颜色不
      * 走 Win32 console API 桥）。多次调用会累积安装计数，需要由 [uninstallAnsiConsoleIfPresent]
@@ -122,9 +122,9 @@ public object BootstrapMain {
             val cls = Class.forName("org.fusesource.jansi.AnsiConsole")
             cls.getMethod("systemInstall").invoke(null)
         } catch (_: ClassNotFoundException) {
-            // Jansi 不在 classpath 上：在已支持 ANSI 的终端上不影响着色，跳过
+            // Jansi 不在 classpath 上: 在已支持 ANSI 的终端上不影响着色，跳过
         } catch (t: Throwable) {
-            logger.warn("Jansi systemInstall 失败：{}（不影响其它启动流程）", t.message)
+            logger.warn("Jansi systemInstall 失败: {}（不影响其它启动流程）", t.message)
         }
     }
 
@@ -135,7 +135,7 @@ public object BootstrapMain {
         } catch (_: ClassNotFoundException) {
             // 同上
         } catch (t: Throwable) {
-            logger.warn("Jansi systemUninstall 失败：{}", t.message)
+            logger.warn("Jansi systemUninstall 失败: {}", t.message)
         }
     }
 
@@ -169,21 +169,21 @@ public object BootstrapMain {
             // 2. 数据库迁移
             withContext(Dispatchers.IO) { storage.migrate() }
 
-            // 2.5 冷却系统：把 KV 持久化能力装到 CooldownFactory，并注入 HOCON 覆盖表
+            // 2.5 冷却系统: 把 KV 持久化能力装到 CooldownFactory，并注入 HOCON 覆盖表
             CooldownInstaller.attach(storage, context.scope)
             val cooldownOverrides = CooldownOverrideMapper.toRuntimeAll(config.cooldowns)
             CooldownEngine.applyOverrides(cooldownOverrides)
             if (cooldownOverrides.isNotEmpty()) {
-                logger.info("已加载 {} 条 xkbot.cooldowns 覆盖：{}", cooldownOverrides.size, cooldownOverrides.keys)
+                logger.info("已加载 {} 条 xkbot.cooldowns 覆盖: {}", cooldownOverrides.size, cooldownOverrides.keys)
             }
 
-            // 3. 权限：注册 LP 占位 + ServiceLoader 发现 + 激活
+            // 3. 权限: 注册 LP 占位 + ServiceLoader 发现 + 激活
             permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())
             permissionManager.discoverFromServiceLoader(this.javaClass.classLoader)
             val providerId = config.permission.provider
             if (providerId == "noop") {
                 logger.warn(
-                    "权限提供者为 noop：所有需要权限的命令仅依据声明的默认值生效，" +
+                    "权限提供者为 noop: 所有需要权限的命令仅依据声明的默认值生效，" +
                         "且无法 setPermission；生产环境请把 permission.provider 切换到 luckperms " +
                         "或注册自定义 provider"
                 )
@@ -209,7 +209,7 @@ public object BootstrapMain {
                 permissionManager.activate(providerId, env)
             } catch (t: Throwable) {
                 logger.error(
-                    "激活权限提供者 {} 失败：{}；回退到 noop",
+                    "激活权限提供者 {} 失败: {}；回退到 noop",
                     providerId,
                     t.message,
                 )
@@ -217,7 +217,7 @@ public object BootstrapMain {
                 // 给新手一条具体的修复指引，免得对着冷冰冰的报错抓瞎。
                 if (providerId == "luckperms" && t is IllegalStateException) {
                     logger.error(
-                        "LuckPerms 启用步骤：(1) 在主仓执行 git submodule update --init " +
+                        "LuckPerms 启用步骤: (1) 在主仓执行 git submodule update --init " +
                             "(2) 跑 scripts/setup-luckperms.cmd（Windows）或 bash scripts/setup-luckperms.sh（Unix）" +
                             "把 LP 三个 jar 发到 ~/.m2 (3) 重跑 gradlew assembleRuntime " +
                             "(4) 重启 run-xkbot；详见 docs/luckperms-setup.md。"
@@ -247,7 +247,7 @@ public object BootstrapMain {
                 }
             }
 
-            // 4. 命令系统：监听消息事件
+            // 4. 命令系统: 监听消息事件
             messageDispatcher = MessageDispatcher(
                 eventBus = context.eventBus,
                 commands = commandRegistry,
@@ -256,7 +256,7 @@ public object BootstrapMain {
                 insufficientMessage = config.permission.insufficientMessage,
             ).also { it.start() }
 
-            // 5. 协议层：按配置启动正向 WS / 反向 WS
+            // 5. 协议层: 按配置启动正向 WS / 反向 WS
             val onebot = config.protocol.onebot
             if (onebot.forwardWs.enabled || onebot.reverseWs.enabled) {
                 val adapter = OneBotAdapter(
@@ -311,7 +311,7 @@ public object BootstrapMain {
                 it.enableAll()
             }
 
-            // 7. 控制台命令：注册 plugins 内置命令，启动 stdin reader
+            // 7. 控制台命令: 注册 plugins 内置命令，启动 stdin reader
             pluginsCommandHandle = commandRegistry.register(
                 ConsoleBuiltinCommands.plugins { pluginManager?.loadedDescriptions().orEmpty() }
             )

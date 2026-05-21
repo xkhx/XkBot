@@ -18,18 +18,18 @@ import java.util.UUID
 /**
  * 把 LP 自家命令系统挂到 framework Brigadier dispatcher。
  *
- * 用户在 QQ 群聊 / 控制台发 `/lp user X permission set foo true`，命令路径：
+ * 用户在 QQ 群聊 / 控制台发 `/lp user X permission set foo true`，命令路径: 
  * 1. framework `MessageDispatcher` / `ConsoleCommandReader` 解析 `/lp` 字面量
  * 2. brigadier `executes` 拿到 greedy string `"user X permission set foo true"`
  * 3. 本类 [route] 反射构造 LP `Sender` + 反射调 LP `CommandManager.executeCommand`
  * 4. LP 命令体内同步调 `Sender.sendMessage(Component)` → replySink 累积
  * 5. join 后一次性 `source.reply(buffer)` 发回原源
  *
- * **跨 ClassLoader 边界**：所有 LP 类型由 lp-CL 加载，framework-CL 通过反射调用
+ * **跨 ClassLoader 边界**: 所有 LP 类型由 lp-CL 加载，framework-CL 通过反射调用
  * [LuckPermsRuntime.pluginAny] 上的 `wrapAsSender` / `routeCommand` facade，参数全部是
  * 跨 CL 共享值类型（UUID / String / Boolean / Function1 / List<String>）。
  *
- * **生命周期**：[LuckPermsPermissionProvider.start] 成功 attach LP 后，
+ * **生命周期**: [LuckPermsPermissionProvider.start] 成功 attach LP 后，
  * 由 [BootstrapMain][top.zoyn.xkbot.app.BootstrapMain] 调用 [registerOn]；返回的
  * [AutoCloseable] 在 framework shutdown 时关闭即可。
  */
@@ -42,7 +42,7 @@ public class LpCommandHandler internal constructor(
     private val logger = LoggerFactory.getLogger(LpCommandHandler::class.java)
 
     /**
-     * 反射缓存：避免每次命令调用都 getMethod。
+     * 反射缓存: 避免每次命令调用都 getMethod。
      * [LuckPermsPermissionProvider.start] 已经在自家路径缓存过 wrapAsSender / setNode 等，
      * 这里独立缓存 `routeCommand`。
      */
@@ -81,9 +81,9 @@ public class LpCommandHandler internal constructor(
     }
 
     /**
-     * 走完一次 `/lp <rest>` 命令的转发：tokenize → wrap sender → executeCommand → 一次性回复。
+     * 走完一次 `/lp <rest>` 命令的转发: tokenize → wrap sender → executeCommand → 一次性回复。
      *
-     * 输出累积策略：LP 命令体内可能多次 `sendMessage`（banner / 表头 / 每行数据 / 提示），
+     * 输出累积策略: LP 命令体内可能多次 `sendMessage`（banner / 表头 / 每行数据 / 提示），
      * 本方法用 [StringBuilder] 累积，待 LP `executeCommand` 阻塞 join 完成后一次性 `source.reply`，
      * 避免在群聊场景刷屏。空输出（如静默成功）则不发送。
      */
@@ -126,7 +126,7 @@ public class LpCommandHandler internal constructor(
         } catch (t: Throwable) {
             val cause = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
             logger.warn("LP /lp 命令执行异常 args={} err={}", args, cause.message, cause)
-            source.reply("命令执行出错：${cause.message ?: cause.javaClass.simpleName}")
+            source.reply("命令执行出错: ${cause.message ?: cause.javaClass.simpleName}")
             return
         }
 
@@ -148,7 +148,7 @@ public class LpCommandHandler internal constructor(
     }
 
     /**
-     * 简单 tokenizer：按空白分割，丢弃空 token；不处理引号。
+     * 简单 tokenizer: 按空白分割，丢弃空 token；不处理引号。
      *
      * LP 自家 `ArgumentTokenizer.EXECUTE` 支持引号包裹含空格的参数，但那个类在 lp-CL，
      * framework-CL 直接调用要再加一层反射。当前 `/lp` 命令日常使用基本不会写带引号的参数

@@ -16,7 +16,7 @@ import java.util.concurrent.CompletableFuture
 // ---------------------------------------------------------------------------
 // 自定义 ArgumentType。
 //
-// 设计要点：
+// 设计要点: 
 // - 这些类型解析 token 时遇到 `\u0000<idx>\u0000` 占位符会回查 [CommandContext.getSource]
 //   上的 [CommandSource.segmentRefs]，把消息段映射到对应类型（如 At -> QQUser）。
 // - 没有占位符时按字面量解析（如 `@123456` 或纯数字）。
@@ -24,22 +24,22 @@ import java.util.concurrent.CompletableFuture
 // ---------------------------------------------------------------------------
 
 /**
- * 用户参数：解析 `@<qq>` / 纯数字 / 占位符指向的 At 段为 [QQUser]。
+ * 用户参数: 解析 `@<qq>` / 纯数字 / 占位符指向的 At 段为 [QQUser]。
  */
 public fun user(): ArgumentType<QQUser> = UserArgumentType
 
 /**
- * 群参数：解析纯数字群号为 [Long]。
+ * 群参数: 解析纯数字群号为 [Long]。
  */
 public fun group(): ArgumentType<Long> = GroupArgumentType
 
 /**
- * 时长参数：解析形如 `5s` / `10m` / `2h` / `1d` 的简写为 [Duration]。
+ * 时长参数: 解析形如 `5s` / `10m` / `2h` / `1d` 的简写为 [Duration]。
  */
 public fun duration(): ArgumentType<Duration> = DurationArgumentType
 
 /**
- * 消息余量参数：吞掉剩余文本（含占位符，回查后还原 [MessageSegment]），返回 [Message]。
+ * 消息余量参数: 吞掉剩余文本（含占位符，回查后还原 [MessageSegment]），返回 [Message]。
  *
  * 必须放在命令树的最末端节点；后续不能再追加 argument/literal。
  */
@@ -57,10 +57,10 @@ private object UserArgumentType : ArgumentType<QQUser> {
             val idx = readPlaceholderIndex(reader) ?: throw INVALID.createWithContext(reader)
             // 真实回查在 getArgument 阶段拿不到 source；这里只先把 index 编进 QQUser.qq，
             // 然后在解析完成后通过 wrapper 回查。Brigadier 的 ArgumentType 没法访问 source，
-            // 所以这里的策略是：把"占位符 index"编码为负数（- (idx + 1)），后置回查。
+            // 所以这里的策略是: 把"占位符 index"编码为负数（- (idx + 1)），后置回查。
             return QQUser(qq = -(idx.toLong() + 1L))
         }
-        // 字面量路径：可选 @ 前缀
+        // 字面量路径: 可选 @ 前缀
         val hadAt = reader.canRead() && reader.peek() == '@'
         if (hadAt) reader.skip()
         val start = reader.cursor
@@ -133,11 +133,11 @@ private object MessageRestArgumentType : ArgumentType<Message> {
 }
 
 // ---------------------------------------------------------------------------
-// Resolver：在 executes {} 中调用，把"占位符还没解析"的中间结果回查为最终值。
+// Resolver: 在 executes {} 中调用，把"占位符还没解析"的中间结果回查为最终值。
 // ---------------------------------------------------------------------------
 
 /**
- * 在 executes {} 体内拿到真正的 [QQUser]：如果原始解析得到的 qq 是负数（编码了占位符 index），
+ * 在 executes {} 体内拿到真正的 [QQUser]: 如果原始解析得到的 qq 是负数（编码了占位符 index），
  * 就回查 [CommandSource.segmentRefs] 找到对应的 [MessageSegment.At] 段。
  */
 public fun CommandContext<CommandSource>.userArg(name: String): QQUser {

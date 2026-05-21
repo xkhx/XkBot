@@ -13,24 +13,24 @@ import java.util.function.Consumer
 /**
  * 把 LP 内部 `EventBus` 关键事件桥接到 framework `EventBus`。
  *
- * 当前桥接：
+ * 当前桥接: 
  * - [NodeAddEvent]  → framework `LuckPermsNodeMutateEvent(changeKind=ADD)`
  * - [NodeRemoveEvent] → framework `LuckPermsNodeMutateEvent(changeKind=REMOVE)`
  * - [NodeClearEvent] → framework `LuckPermsNodeMutateEvent(changeKind=CLEAR)`
  *
- * **跨 ClassLoader 边界**：[publishSink] 是 framework-CL 注入的 lambda；本 bridge 把 LP
+ * **跨 ClassLoader 边界**: [publishSink] 是 framework-CL 注入的 lambda；本 bridge 把 LP
  * 事件提取为值类型（String / List<String>）后调用 sink，由 framework 端负责构造 framework
  * 事件类并 publish 到框架 EventBus。
  *
- * **类加载约束**：本类由 lp-CL 加载（LP 事件类型在 lp-CL）。
+ * **类加载约束**: 本类由 lp-CL 加载（LP 事件类型在 lp-CL）。
  *
  * @param plugin lp-CL 加载的 [BotLuckPermsPlugin] 实例；通过 `apiProvider.eventBus` 拿到
  *   订阅入口
  * @param publishSink (changeKind, targetType, targetIdentifier, nodesAfter) → Unit
- *   - changeKind：`"ADD"` / `"REMOVE"` / `"CLEAR"`
- *   - targetType：`"USER"` / `"GROUP"`
- *   - targetIdentifier：USER 时是 LP 内部 UUID 字符串，GROUP 时是组名
- *   - nodesAfter：变更后 target 持有的节点 key 列表
+ *   - changeKind: `"ADD"` / `"REMOVE"` / `"CLEAR"`
+ *   - targetType: `"USER"` / `"GROUP"`
+ *   - targetIdentifier: USER 时是 LP 内部 UUID 字符串，GROUP 时是组名
+ *   - nodesAfter: 变更后 target 持有的节点 key 列表
  */
 internal class LuckPermsEventBridge(
     private val plugin: BotLuckPermsPlugin,

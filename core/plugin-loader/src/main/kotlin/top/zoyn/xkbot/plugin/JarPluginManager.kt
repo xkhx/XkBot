@@ -26,13 +26,13 @@ import kotlin.io.path.extension
 /**
  * 插件加载器。
  *
- * 阶段语义（对齐 docs/PLAN-revision-001.md §5）：
- * - [loadAll]：扫描 `plugins/`，每 jar 一个 [PluginClassLoader]；按 `depends` / `softDepends`
- *   拓扑排序后**逐个完成**：实例化插件 → 注入 [PluginContext] → 配置注入 → 调 `onLoad()`。
+ * 阶段语义（对齐 docs/PLAN-revision-001.md §5）: 
+ * - [loadAll]: 扫描 `plugins/`，每 jar 一个 [PluginClassLoader]；按 `depends` / `softDepends`
+ *   拓扑排序后**逐个完成**: 实例化插件 → 注入 [PluginContext] → 配置注入 → 调 `onLoad()`。
  *   `onLoad` 阶段允许注册服务、自家 schema migration，**不**建议注册命令 / 事件。
- * - [enableAll]：所有插件已 load 完毕后，按拓扑顺序逐个调 `onEnable()`，
+ * - [enableAll]: 所有插件已 load 完毕后，按拓扑顺序逐个调 `onEnable()`，
  *   该阶段才推荐 `commands(...)` / `on<E> {}` / 启动协程。
- * - [disableAll]：反向拓扑顺序逐个调 `onDisable()`，然后框架统一 `resourceScope.closeAll()`，
+ * - [disableAll]: 反向拓扑顺序逐个调 `onDisable()`，然后框架统一 `resourceScope.closeAll()`，
  *   关闭通过基类 helper / context 注册的命令、事件订阅、服务、配置 reload hook 等。
  */
 public class JarPluginManager(
@@ -88,7 +88,7 @@ public class JarPluginManager(
             logger.info("禁用插件 {}", entry.description.id)
             runCatching { entry.instance.onDisable() }
                 .onFailure { logger.warn("禁用插件 {} 失败", entry.description.id, it) }
-            // 框架统一回收：命令、事件订阅、服务、配置 reload hook 等
+            // 框架统一回收: 命令、事件订阅、服务、配置 reload hook 等
             runCatching { entry.resourceScope.closeAll() }
                 .onFailure { logger.warn("插件 {} 资源回收失败", entry.description.id, it) }
             entry.configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
@@ -149,7 +149,7 @@ public class JarPluginManager(
         fun visit(record: Record) {
             if (record.description.id in visited) return
             check(record.description.id !in visiting) {
-                "插件依赖出现环：${record.description.id} 路径 ${visiting + record.description.id}"
+                "插件依赖出现环: ${record.description.id} 路径 ${visiting + record.description.id}"
             }
             visiting += record.description.id
             for (dep in record.description.depends) {

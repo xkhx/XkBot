@@ -18,18 +18,18 @@ import java.util.concurrent.CountDownLatch
 /**
  * XkBot 适配 LuckPerms 的 [LuckPermsBootstrap]。
  *
- * 阶段 6b-2-B：实现完整 [LuckPermsBootstrap] 契约，使 lp-CL 中的 LP 内部代码（[me.lucko.luckperms.common.plugin.AbstractLuckPermsPlugin]）
+ * 阶段 6b-2-B: 实现完整 [LuckPermsBootstrap] 契约，使 lp-CL 中的 LP 内部代码（[me.lucko.luckperms.common.plugin.AbstractLuckPermsPlugin]）
  * 在 `plugin.load() / enable()` 流程中能正确读取 dataDir、调度任务、追加 jar 到 classpath。
  *
- * **类加载约束**：本类必须由 lp-CL 加载。`LuckPermsBootstrap` 接口在 lp-CL；
+ * **类加载约束**: 本类必须由 lp-CL 加载。`LuckPermsBootstrap` 接口在 lp-CL；
  * 通过 framework-CL 加载会出现"同名异类"，导致 LP 内部 cast 失败。
  *
- * 平台标识：
+ * 平台标识: 
  * - [Platform.Type] 取 [Platform.Type.STANDALONE]，最贴近"非 MC 运行环境"。
  * - [getServerBrand] 固定 `xkbot`，便于 LP 日志 / web editor 区分来源。
  *
- * 玩家映射：
- * - 全部返回空：QQ 用户与 LP 内部 UUID 的映射在 framework-CL 的 [top.zoyn.xkbot.permission.luckperms.LuckPermsSubjectMapper] 中处理，
+ * 玩家映射: 
+ * - 全部返回空: QQ 用户与 LP 内部 UUID 的映射在 framework-CL 的 [top.zoyn.xkbot.permission.luckperms.LuckPermsSubjectMapper] 中处理，
  *   不通过 bootstrap 上报到 LP；LP 自己不需要"在线玩家列表"概念。
  *
  * @param dataDirectory LP 数据目录（含 storage 文件、libs/、translations/ 等）。可以传相对

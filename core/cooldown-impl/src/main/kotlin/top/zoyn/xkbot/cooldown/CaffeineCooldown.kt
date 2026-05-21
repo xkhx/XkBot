@@ -15,7 +15,7 @@ import top.zoyn.xkbot.cooldown.strategies.SnapshotableBucket
 import top.zoyn.xkbot.cooldown.strategies.TokenBucketImpl
 
 /**
- * 完整的 [Cooldown] 实现：Caffeine 自动过期 + 三种策略 + 可选 KV 持久化。
+ * 完整的 [Cooldown] 实现: Caffeine 自动过期 + 三种策略 + 可选 KV 持久化。
  *
  * 由 [CooldownInstaller] 在框架启动期通过 [top.zoyn.xkbot.api.command.cooldown.CooldownFactory.install]
  * 装入；插件不直接构造。
@@ -108,7 +108,7 @@ internal class CaffeineCooldown(
     }
 
     private companion object {
-        /** 持久化写入阈值：剩余时间小于等于该值时跳过写盘。 */
+        /** 持久化写入阈值: 剩余时间小于等于该值时跳过写盘。 */
         private const val PERSIST_THRESHOLD_MS: Long = 5_000L
     }
 }

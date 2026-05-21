@@ -6,7 +6,7 @@ import ch.qos.logback.core.pattern.color.ANSIConstants
 import ch.qos.logback.core.pattern.color.ForegroundCompositeConverterBase
 
 /**
- * 自定义 logback level 着色 converter，按 docs/LOGGING-FORMAT-IMPLEMENTATION-TASK.md §2 配色：
+ * 自定义 logback level 着色 converter，按 docs/LOGGING-FORMAT-IMPLEMENTATION-TASK.md §2 配色: 
  *
  * - INFO   绿
  * - WARN   黄
@@ -18,7 +18,7 @@ import ch.qos.logback.core.pattern.color.ForegroundCompositeConverterBase
  * 自定义 converter 让规则与可读性更可控。
  *
  * 在 `logback.xml` 中通过 `<conversionRule>` 注册为 `levelcolor`，pattern 内可直接用
- * `%levelcolor(...)` 包裹要着色的内容。仅作用于真实终端：[ForegroundCompositeConverterBase]
+ * `%levelcolor(...)` 包裹要着色的内容。仅作用于真实终端: [ForegroundCompositeConverterBase]
  * 输出 ANSI 序列，文件 appender 不引用本 converter 即可保持纯文本。
  */
 public class LevelColorConverter : ForegroundCompositeConverterBase<ILoggingEvent>() {

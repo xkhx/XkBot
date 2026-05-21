@@ -37,7 +37,7 @@ public class ConsoleCommandReader(
     public val isRunning: Boolean get() = running.get()
 
     /**
-     * 启动后台读线程。重复调用安全：第一次返回后再调直接忽略。
+     * 启动后台读线程。重复调用安全: 第一次返回后再调直接忽略。
      */
     public fun start() {
         if (!running.compareAndSet(false, true)) return
@@ -85,7 +85,7 @@ public class ConsoleCommandReader(
 
     private fun handleLine(line: String) {
         try {
-            // runBlocking 是必要的：dispatcher.execute 内部 runBlocking 包裹的 suspend executes
+            // runBlocking 是必要的: dispatcher.execute 内部 runBlocking 包裹的 suspend executes
             // 必须在阻塞上下文里跑；这里反正在独立线程，不会卡 main loop
             runBlocking {
                 when (val result = registry.execute(line, source)) {

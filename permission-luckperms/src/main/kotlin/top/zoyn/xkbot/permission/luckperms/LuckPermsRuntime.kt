@@ -8,21 +8,21 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * LuckPerms 运行时编排：把适配器骨架（lp-CL 的 `BotLuckPermsBootstrap` / `BotLuckPermsPlugin`）
+ * LuckPerms 运行时编排: 把适配器骨架（lp-CL 的 `BotLuckPermsBootstrap` / `BotLuckPermsPlugin`）
  * 与 [LuckPermsIsolatedClassLoader] / [LuckPermsDependencyResolver] 三者组合起来。
  *
- * 阶段进度：
- * - **M6b-1（已落地）**：lp-CL parent-last + 白名单只挂 LP `common.jar`，自验
+ * 阶段进度: 
+ * - **M6b-1（已落地）**: lp-CL parent-last + 白名单只挂 LP `common.jar`，自验
  *   `loadClass(LuckPermsBootstrap)` 成功。
- * - **M6b-2-A（已落地）**：通过 [LuckPermsDependencyResolver] 把 30+ 传递依赖落到
+ * - **M6b-2-A（已落地）**: 通过 [LuckPermsDependencyResolver] 把 30+ 传递依赖落到
  *   `data/luckperms/libs/`，全部追加到 lp-CL 的 URL 集合。
- * - **M6b-2-B-1（当前）**：把适配器骨架（`top.zoyn.xkbot.permission.luckperms.lp.*`）的
+ * - **M6b-2-B-1（当前）**: 把适配器骨架（`top.zoyn.xkbot.permission.luckperms.lp.*`）的
  *   classes/resources 根 URL 挂到 lp-CL；反射创建 `BotLuckPermsBootstrap` 与 `BotLuckPermsPlugin`
  *   实例。**不**调 plugin.load / enable（B-2 才做）。`check / setNode` 仍 UNDEFINED / Unsupported。
- * - **M6b-2-B-2（待办）**：[loadAndEnable] 调 `super.load(); super.enable()` 真正启动 LP。
- * - **M6b-2-B-3（待办）**：[checkPermission] 桥接到 LP `UserManager`。
+ * - **M6b-2-B-2（待办）**: [loadAndEnable] 调 `super.load(); super.enable()` 真正启动 LP。
+ * - **M6b-2-B-3（待办）**: [checkPermission] 桥接到 LP `UserManager`。
  *
- * **跨 ClassLoader 边界**：
+ * **跨 ClassLoader 边界**: 
  * framework-CL 持有 [bootstrapAny] / [pluginAny] 都是 [Any]，禁止 cast 为
  * `BotLuckPermsBootstrap` / `BotLuckPermsPlugin`（framework-CL 同名副本与 lp-CL 副本是不同 Class）。
  * 所有调用通过反射 + 共享值类型（基本类型 / String / UUID / Map / Path / Logger）穿越。
@@ -84,7 +84,7 @@ internal class LuckPermsRuntime private constructor(
         private const val LP_API_ANCHOR_RESOURCE: String =
             "net/luckperms/api/LuckPerms.class"
 
-        /** 自家适配器锚点：放在 lp 子包里的 BotLuckPermsBootstrap 类。 */
+        /** 自家适配器锚点: 放在 lp 子包里的 BotLuckPermsBootstrap 类。 */
         private const val OWN_ADAPTER_ANCHOR_RESOURCE: String =
             "top/zoyn/xkbot/permission/luckperms/lp/BotLuckPermsBootstrap.class"
 
@@ -100,9 +100,9 @@ internal class LuckPermsRuntime private constructor(
         /**
          * 构造一个 [LuckPermsRuntime]。
          *
-         * @throws IllegalStateException 找不到 LP common jar / 自家适配器 root（典型场景：
+         * @throws IllegalStateException 找不到 LP common jar / 自家适配器 root（典型场景: 
          *   framework-CL 上没有 `:permission-luckperms` 提供的 LP 依赖）。
-         * @throws java.io.IOException dataDirectory 创建失败（典型场景：磁盘只读）。
+         * @throws java.io.IOException dataDirectory 创建失败（典型场景: 磁盘只读）。
          * @throws Throwable 依赖下载失败（网络不可达 / SHA-256 不匹配）；交由调用方
          *   [LuckPermsPermissionProvider.start] 捕获后退化到 noop 行为。
          */
@@ -157,7 +157,7 @@ internal class LuckPermsRuntime private constructor(
             }
 
             // 4. 反射创建 BotLuckPermsBootstrap（lp-CL 副本）
-            //    入参全部走"值类型穿越"：Path / Logger / String / Function1<URL, Unit>
+            //    入参全部走"值类型穿越": Path / Logger / String / Function1<URL, Unit>
             val urlSink: (URL) -> Unit = { url -> isolated.addUrl(url) }
 
             val bootstrapCls = isolated.loadClass(OWN_BOOTSTRAP_FQN)
@@ -189,7 +189,7 @@ internal class LuckPermsRuntime private constructor(
             val runtime = LuckPermsRuntime(bootstrapAny, pluginAny, isolated, urls.toList())
 
             // 6. 启动 LP plugin（B-2 起真正触发 load + enable）。失败时回滚 lp-CL 与 bootstrap 资源。
-            //    必须切到 lp-CL contextClassLoader：LP DependencyManager / TranslationManager
+            //    必须切到 lp-CL contextClassLoader: LP DependencyManager / TranslationManager
             //    内部用 ServiceLoader 等机制走 Thread.currentThread().getContextClassLoader()，
             //    framework-CL 视角找不到 LP 内部依赖。
             try {
@@ -197,7 +197,7 @@ internal class LuckPermsRuntime private constructor(
                 runtime.runOnIsolatedClassLoader { loadAndEnable.invoke(pluginAny) }
             } catch (t: Throwable) {
                 runCatching { runtime.close() }
-                throw IllegalStateException("LuckPerms plugin.enable 失败：${t.cause?.message ?: t.message}", t.cause ?: t)
+                throw IllegalStateException("LuckPerms plugin.enable 失败: ${t.cause?.message ?: t.message}", t.cause ?: t)
             }
 
             return runtime
@@ -213,8 +213,8 @@ internal class LuckPermsRuntime private constructor(
         /**
          * 反推某个资源所在的 jar / classes 目录根 URL。
          *
-         * - jar 形式：`jar:file:/.../foo.jar!/path/to/Resource.class` → `file:/.../foo.jar`
-         * - classes 目录形式（IDE / Gradle test）：
+         * - jar 形式: `jar:file:/.../foo.jar!/path/to/Resource.class` → `file:/.../foo.jar`
+         * - classes 目录形式（IDE / Gradle test）: 
          *   `file:/.../build/classes/.../path/to/Resource.class` → `file:/.../build/classes/.../`
          */
         private fun locateJarOrClassesRoot(parent: ClassLoader, resourcePath: String): URL? {

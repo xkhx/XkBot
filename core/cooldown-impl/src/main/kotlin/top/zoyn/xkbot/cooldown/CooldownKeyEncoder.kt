@@ -11,7 +11,7 @@ import top.zoyn.xkbot.api.command.cooldown.UserKey
 /**
  * 把 [CooldownKey] 序列化为稳定字符串，作为 Caffeine cache 与 KV 的统一 key。
  *
- * 形如：
+ * 形如: 
  * - `u:123`
  * - `g:456`
  * - `b:789`

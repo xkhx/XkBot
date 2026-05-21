@@ -30,11 +30,11 @@ import top.zoyn.xkbot.api.event.EventBus
  *
  * Brigadier 自身没有「卸载节点」概念，所以注册句柄通过反射删除 root children 中对应名字。
  *
- * 构造时自动注入 `/help` 命令：
- * - `/help`：列出所有顶层命令
- * - `/help <name>`：列出指定命令的子树
+ * 构造时自动注入 `/help` 命令: 
+ * - `/help`: 列出所有顶层命令
+ * - `/help <name>`: 列出指定命令的子树
  *
- * `execute` 实现 predict-then-commit：先 parse → 收集 path 节点链上的所有冷却规则 → 调
+ * `execute` 实现 predict-then-commit: 先 parse → 收集 path 节点链上的所有冷却规则 → 调
  * [CooldownEngine.predict]；通过则统一 commit + 真正调底层 dispatcher.execute；任一桶拒绝则
  * 触发剩余时间最长的那条规则的 onCooling（节点未设置时兜底打印一行）。
  *
@@ -110,7 +110,7 @@ public class BrigadierCommandRegistry(
         payload: String,
     ) {
         val bus = eventBus ?: return
-        // 标签策略：取最后一条 rule（深度最大），或最后一条 shared cooldown。规则名 + 作用域。
+        // 标签策略: 取最后一条 rule（深度最大），或最后一条 shared cooldown。规则名 + 作用域。
         val (name, scope) = lastTag(rules, shared) ?: return
         runCatching {
             bus.publish(
@@ -203,7 +203,7 @@ public class BrigadierCommandRegistry(
             .executes { ctx ->
                 val name = StringArgumentType.getString(ctx, "name")
                 val tree = HelpFormatter.renderTree(dispatcher, name)
-                val text = tree ?: "未找到命令：$name"
+                val text = tree ?: "未找到命令: $name"
                 kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
                 Command.SINGLE_SUCCESS
             }

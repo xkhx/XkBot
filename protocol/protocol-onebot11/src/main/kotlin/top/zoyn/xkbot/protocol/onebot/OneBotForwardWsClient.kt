@@ -41,13 +41,13 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * OneBot v11 正向 WebSocket 客户端。
  *
- * 实现 [OneBotConnection]：
+ * 实现 [OneBotConnection]: 
  * - 连接 `ws://host:port?access_token=...`；access_token 同时通过 header 传递
  * - 连接建立后异步发 `get_login_info` 拿 selfId，握手成功后通过 [botFlow] emit
  *   [BotPresence.Connected]，断开时 emit [BotPresence.Disconnected]
- * - 收消息：解析 JSON，按 echo 字段路由响应；其余作为事件转给 [OneBotEventDispatcher]
- * - 发动作：[sendAction] 序列化为 `{action, params, echo}` 并 await 响应
- * - 断线重连：指数退避 + 抖动，封顶 30 秒
+ * - 收消息: 解析 JSON，按 echo 字段路由响应；其余作为事件转给 [OneBotEventDispatcher]
+ * - 发动作: [sendAction] 序列化为 `{action, params, echo}` 并 await 响应
+ * - 断线重连: 指数退避 + 抖动，封顶 30 秒
  */
 internal class OneBotForwardWsClient(
     private val url: String,
@@ -72,11 +72,11 @@ internal class OneBotForwardWsClient(
     // 后订阅者拿到陈旧 Connected/Disconnected 没问题
     private val botPresenceFlow = MutableSharedFlow<BotPresence>(replay = 4, extraBufferCapacity = 8)
 
-    /** 内部用：BotClient 通过它拿当前真实 ws 会话。 */
+    /** 内部用: BotClient 通过它拿当前真实 ws 会话。 */
     @Volatile
     private var currentSession: WebSocketSession? = null
 
-    /** 内部 BotClient 单例：构造一次就复用，所有 sendAction 都走当前 [currentSession]。 */
+    /** 内部 BotClient 单例: 构造一次就复用，所有 sendAction 都走当前 [currentSession]。 */
     private val client: BotClient = OneBotBotClient(this)
 
     override val sessionLabel: String = "forward:$url"
@@ -126,7 +126,7 @@ internal class OneBotForwardWsClient(
                 connectOnce()
                 attempt = 0 // 成功后清零
             } catch (t: Throwable) {
-                // 打 stack：这里有可能是 NoClassDefFoundError / ExceptionInInitializerError，
+                // 打 stack: 这里有可能是 NoClassDefFoundError / ExceptionInInitializerError，
                 // message 字段不足以定位根因。
                 logger.warn("[{}] 连接失败 attempt={}", sessionLabel, attempt, t)
             }
@@ -155,11 +155,11 @@ internal class OneBotForwardWsClient(
             },
         ) {
             currentSession = this
-            // 启动握手协程：sendAction(GetLoginInfo) 依赖下面的 runIncomingLoop 路由响应，
+            // 启动握手协程: sendAction(GetLoginInfo) 依赖下面的 runIncomingLoop 路由响应，
             // 所以二者必须并行；不能在循环开始前同步 await。
             val handshakeJob = scope.launch {
                 runCatching { performHandshake() }
-                    .onFailure { logger.warn("[{}] 握手失败：{}", sessionLabel, it.message) }
+                    .onFailure { logger.warn("[{}] 握手失败: {}", sessionLabel, it.message) }
             }
             try {
                 logger.info("[{}] 连接已建立，等待握手", sessionLabel)

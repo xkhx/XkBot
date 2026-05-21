@@ -24,7 +24,7 @@ public interface ProviderEnv {
 
     /**
      * 框架 `EventBus`，Provider 可向其发布事件（M6b-4 起 LP 适配器用于桥接 NodeMutate 等）。
-     * 默认 `null`：noop / 测试场景下 Provider 不发事件，调用方按需判空。
+     * 默认 `null`: noop / 测试场景下 Provider 不发事件，调用方按需判空。
      */
     public val eventBus: EventBus? get() = null
 }
@@ -45,7 +45,7 @@ public interface PermissionProvider {
      * Logger / 日志展示用的简短标签。默认把 [id] 首字母大写（`luckperms` → `Luckperms`）。
      * 各 provider 可自行 override 出更规范的写法（LP 是 `LuckPerms`、骆驼峰）。
      *
-     * 与 [id] 分离：[id] 是配置文件 / 注册中心 key，必须保持小写稳定；[logTag] 仅影响
+     * 与 [id] 分离: [id] 是配置文件 / 注册中心 key，必须保持小写稳定；[logTag] 仅影响
      * `[Permission.<tag>]` 在控制台日志里的视觉。
      */
     public val logTag: String

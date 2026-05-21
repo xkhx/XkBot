@@ -10,12 +10,12 @@ import top.zoyn.xkbot.api.storage.StorageService
  * 由 `JarPluginManager.loadOne` 在 instance 创建 / `onLoad` 之前调用一次，
  * 保证插件 onLoad 看到的 schema 已 ready。
  *
- * 行为：
+ * 行为: 
  * - 在 [classLoader]（PluginClassLoader）下查 `db/migration/<pluginId>/` 资源
  * - 不存在则记 debug 日志并跳过
  * - 存在则 Flyway `migrate()` 到 [StorageService.pluginDataSource] 提供的数据源
  *
- * 失败语义：抛 `RuntimeException` 让 `JarPluginManager` 把当前插件标记为加载失败，
+ * 失败语义: 抛 `RuntimeException` 让 `JarPluginManager` 把当前插件标记为加载失败，
  * 不影响其它插件。
  */
 public class PluginMigrationRunner(

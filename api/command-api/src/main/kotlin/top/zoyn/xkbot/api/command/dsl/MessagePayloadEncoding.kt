@@ -6,7 +6,7 @@ import top.zoyn.xkbot.api.message.MessageSegment
 /**
  * 消息段 ↔ 命令字符串编码。
  *
- * 处理消息段冲突的方式（对应 PLAN 6.2 节末尾）：
+ * 处理消息段冲突的方式（对应 PLAN 6.2 节末尾）: 
  * - 文本段直接拼接进 payload
  * - 非文本段（At、Image、Reply 等）替换成 `\u0000<index>\u0000` 占位符串，原始段挂到
  *   `CommandSource.segmentRefs` 上；自定义 ArgumentType 通过 [PLACEHOLDER_PATTERN]
@@ -14,14 +14,14 @@ import top.zoyn.xkbot.api.message.MessageSegment
  *
  * 选用 NUL 字符做哨兵是因为它在正常文本里几乎不会出现，且 Brigadier 默认 tokenizer 不会切分它。
  *
- * 协议无关：放在 API 层，便于将来其它协议层（Satori 等）共享同一套编码。
+ * 协议无关: 放在 API 层，便于将来其它协议层（Satori 等）共享同一套编码。
  */
 public object MessagePayloadEncoding {
 
     /** 占位符哨兵字符（NUL）。 */
     public const val PLACEHOLDER_SENTINEL: Char = '\u0000'
 
-    /** 占位符正则：`\u0000<digits>\u0000`。 */
+    /** 占位符正则: `\u0000<digits>\u0000`。 */
     public val PLACEHOLDER_PATTERN: Regex = Regex("\u0000(\\d+)\u0000")
 
     /**

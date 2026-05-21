@@ -6,7 +6,7 @@ import kotlin.time.Duration
 /**
  * 冷却作用域。
  *
- * 决定默认 key 的散开维度。具体语义：
+ * 决定默认 key 的散开维度。具体语义: 
  *
  * | 作用域 | 默认 key | 用途 |
  * |---|---|---|
@@ -24,7 +24,7 @@ public enum class CooldownScope { USER, GROUP, GLOBAL, BOT, CUSTOM }
  * 一条命令节点上可挂多条 [CooldownRuleSpec]（多桶串行判定）；同时可以挂任意数量的
  * 具名共享冷却（[Cooldown]），二者并存。
  *
- * key 构造：
+ * key 构造: 
  * - 内置 [USER] / [GROUP] / [GLOBAL] / [BOT] 作用域 → 由框架按 [name] + 命令源派生默认 key。
  * - [CUSTOM] 作用域 → 走 [keyBuilder]，由插件作者自定义维度。
  *

@@ -16,7 +16,7 @@ import top.zoyn.xkbot.permission.luckperms.lp.BotLuckPermsPlugin
  * 对应 LP standalone `StandaloneCalculatorFactory`。按 plugin 配置选择性追加 regex / wildcard
  * processor，最终交给 LP `PermissionCalculator` 做求值。
  *
- * **类加载约束**：lp-CL。
+ * **类加载约束**: lp-CL。
  */
 internal class BotCalculatorFactory(private val plugin: BotLuckPermsPlugin) : CalculatorFactory {
 

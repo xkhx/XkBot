@@ -5,11 +5,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 默认内存实现，仅供 [CooldownFactory] 在没有外部 install 时兜底，比如：
+ * 默认内存实现，仅供 [CooldownFactory] 在没有外部 install 时兜底，比如: 
  * - 插件单元测试不启动框架；
  * - 框架启动早期还没 attach 实现层时被调用。
  *
- * 行为：仅支持 [CooldownStrategy.FIXED_WINDOW]；其它策略与 `persistent=true` 拒绝。
+ * 行为: 仅支持 [CooldownStrategy.FIXED_WINDOW]；其它策略与 `persistent=true` 拒绝。
  * 复杂场景请用 `core:cooldown-impl` 提供的 Caffeine 实现。
  */
 internal class FallbackInMemoryCooldown(

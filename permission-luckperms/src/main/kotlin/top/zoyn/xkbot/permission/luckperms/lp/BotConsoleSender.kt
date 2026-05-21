@@ -10,19 +10,19 @@ import java.util.UUID
 /**
  * XkBot 适配器侧的 LP `Sender` 内部载体。
  *
- * 不依赖 LP `me.lucko.luckperms.standalone.app.integration.StandaloneSender`：
+ * 不依赖 LP `me.lucko.luckperms.standalone.app.integration.StandaloneSender`: 
  * 它在 `standalone-app` 子模块、未 publishToMavenLocal，无法引用。
  * 这里直接定义自己的 contract，由 [top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotSenderFactory]
  * 包装为 LP 内部 `Sender`。
  *
- * 角色（C-3 起）：
- * - **console**：全局单例 [INSTANCE]，hasPermission 永真，sendMessage 走 SLF4J，isConsole=true。
- * - **framework 命令源 wrapper**：[wrap] 工厂构造每个命令源的实例，所有外部行为通过 lambda
+ * 角色（C-3 起）: 
+ * - **console**: 全局单例 [INSTANCE]，hasPermission 永真，sendMessage 走 SLF4J，isConsole=true。
+ * - **framework 命令源 wrapper**: [wrap] 工厂构造每个命令源的实例，所有外部行为通过 lambda
  *   注入（lambda 跨 CL 共享，`String` / `UUID` 也跨 CL 共享）。M6b-4 `/lp` 命令路径会用到。
  *
- * **类加载约束**：本类由 lp-CL 加载（`Component` / `Tristate` 在 lp-CL）。
+ * **类加载约束**: 本类由 lp-CL 加载（`Component` / `Tristate` 在 lp-CL）。
  *
- * **颜色输出**：[sendMessage] 使用 [LegacyComponentSerializer.legacySection] 把 Adventure
+ * **颜色输出**: [sendMessage] 使用 [LegacyComponentSerializer.legacySection] 把 Adventure
  * Component 序列化为 `§x` legacy color code 字符串（与 LP standalone / Bukkit 一致）。
  * framework 侧 [top.zoyn.xkbot.permission.luckperms.LpCommandHandler] 负责把 `§x` 转成
  * ANSI 转义码（控制台）或 strip（群聊/私聊）。
@@ -60,12 +60,12 @@ internal class BotConsoleSender private constructor(
     fun getLocale(): Locale = Locale.getDefault()
 
     companion object {
-        /** 与 LP standalone `StandaloneUser` 一致：用 `(0,0)` 作为 console UUID。 */
+        /** 与 LP standalone `StandaloneUser` 一致: 用 `(0,0)` 作为 console UUID。 */
         private val CONSOLE_UUID: UUID = UUID(0L, 0L)
 
         private val consoleLog = LoggerFactory.getLogger("LuckPerms.Console")
 
-        /** Console 单例：sendMessage 走 SLF4J INFO，hasPermission 永真。 */
+        /** Console 单例: sendMessage 走 SLF4J INFO，hasPermission 永真。 */
         val INSTANCE: BotConsoleSender = BotConsoleSender(
             name = "ConsoleUser",
             uniqueId = CONSOLE_UUID,

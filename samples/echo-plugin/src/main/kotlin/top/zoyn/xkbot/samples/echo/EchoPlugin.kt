@@ -10,9 +10,9 @@ import top.zoyn.xkbot.api.plugin.XkBotPlugin
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 示例插件：演示框架全部核心 API。
+ * 示例插件: 演示框架全部核心 API。
  *
- * 覆盖能力：
+ * 覆盖能力: 
  * - 命令注册（`/ping`、`/echo`、`/echo say <msg>`、`/echo count`、`/echo reload`）
  * - 节点级冷却（`/ping` 每用户 1s）
  * - 权限检查（`samples.echo.ping`、`samples.echo.say`、`samples.echo.admin`）
@@ -22,7 +22,7 @@ import kotlin.time.Duration.Companion.seconds
  * - 事件订阅（群聊关键词触发）
  * - 跨插件服务注册（`EchoService`）
  *
- * 资源回收完全交给框架：通过 [XkBotPlugin] 基类的 helper 注册的资源会在 disable 时自动注销。
+ * 资源回收完全交给框架: 通过 [XkBotPlugin] 基类的 helper 注册的资源会在 disable 时自动注销。
  */
 public class EchoPlugin : XkBotPlugin() {
 
@@ -41,7 +41,7 @@ public class EchoPlugin : XkBotPlugin() {
             override suspend fun getPingCount(): Long = readPingCount()
         })
 
-        // ---- 命令：/ping（带冷却 + 权限 + KV 计数 + 别名 /p） ----
+        // ---- 命令: /ping（带冷却 + 权限 + KV 计数 + 别名 /p） ----
         commands("ping", aliases = listOf("p")) {
             description("测试延迟")
             requires { hasPermission("samples.echo.ping") }
@@ -58,7 +58,7 @@ public class EchoPlugin : XkBotPlugin() {
             }
         }
 
-        // ---- 命令：/echo（子命令树） ----
+        // ---- 命令: /echo（子命令树） ----
         commands("echo") {
             description("示例插件命令")
             // /echo — 显示插件信息
@@ -83,7 +83,7 @@ public class EchoPlugin : XkBotPlugin() {
             literal("count") {
                 executes { src ->
                     val count = readPingCount()
-                    src.reply("/ping 累计调用次数：$count")
+                    src.reply("/ping 累计调用次数: $count")
                     SINGLE_SUCCESS
                 }
             }
@@ -94,20 +94,20 @@ public class EchoPlugin : XkBotPlugin() {
                 executes { src ->
                     // 配置热重载由框架 ConfigWatchService 自动处理（文件修改时触发），
                     // 这里只是演示"手动读取当前值"的用法。
-                    src.reply("当前配置：greeting=${config.greeting}, heartbeat=${config.heartbeatIntervalSeconds}s, sayPrefix=${config.sayPrefix}")
+                    src.reply("当前配置: greeting=${config.greeting}, heartbeat=${config.heartbeatIntervalSeconds}s, sayPrefix=${config.sayPrefix}")
                     SINGLE_SUCCESS
                 }
             }
         }
 
-        // ---- 事件订阅：群聊关键词触发 ----
+        // ---- 事件订阅: 群聊关键词触发 ----
         on<GroupMessageEvent> { event ->
             if ("你好小K" in event.message.contentToString()) {
                 event.reply(config.greeting)
             }
         }
 
-        // ---- 定时任务：心跳日志 ----
+        // ---- 定时任务: 心跳日志 ----
         if (config.heartbeatIntervalSeconds > 0) {
             val interval = config.heartbeatIntervalSeconds.seconds
             context.scheduler.repeat(interval, interval) {

@@ -7,21 +7,21 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 父子链冷却执行模型 predict-then-commit 的核心。
  *
- * 调用流程：
+ * 调用流程: 
  * 1. dispatcher 从根到叶收集所有节点上的 [CooldownRuleSpec] 与具名 [Cooldown]；
  * 2. 调 [CooldownEngine.predict] 看是否有桶拒绝；返回值的 [PredictResult.Cooling] 包含
  *    剩余时间最长的那条规则与时长，dispatcher 据此触发**唯一一条**回执；
  * 3. 全部通过则调 [CooldownEngine.commit] 统一扣减额度。
  *
- * 实现要点：
- * - **私聊 [CooldownScope.GROUP] 自动跳过**：[CommandSource] 非群消息时 group 桶不参与判定。
- * - **管理员豁免**：每条规则在 predict / commit 之前检查 `cooldown.bypass.<name>`（具名）或
+ * 实现要点: 
+ * - **私聊 [CooldownScope.GROUP] 自动跳过**: [CommandSource] 非群消息时 group 桶不参与判定。
+ * - **管理员豁免**: 每条规则在 predict / commit 之前检查 `cooldown.bypass.<name>`（具名）或
  *   `cooldown.bypass.*`（匿名规则；name 以 `anon-` 开头视为匿名）；命中豁免**直接跳过该桶**，
  *   既不参与 predict 也不参与 commit。
- * - **具名共享**：[CooldownRuleSpec.name] 相同则在内部共享同一 [Cooldown] 实例。
- * - **跨桶**不强一致：predict 与 commit 之间存在微小竞态，单桶内由 [Cooldown] 实现保证 thread-safety。
+ * - **具名共享**: [CooldownRuleSpec.name] 相同则在内部共享同一 [Cooldown] 实例。
+ * - **跨桶**不强一致: predict 与 commit 之间存在微小竞态，单桶内由 [Cooldown] 实现保证 thread-safety。
  *
- * 该对象是单例：跨命令注册周期共享 spec 缓存。具名 [Cooldown] 在节点注销时仍保留，下次同名
+ * 该对象是单例: 跨命令注册周期共享 spec 缓存。具名 [Cooldown] 在节点注销时仍保留，下次同名
  * 规则复用即可；如需主动清空走 [resetAll]。
  */
 public object CooldownEngine {
@@ -31,7 +31,7 @@ public object CooldownEngine {
     /**
      * 由配置层注入的命名规则覆盖表（[CooldownRuleSpec.name] → [CooldownOverride]）。
      *
-     * `cooldownFor(rule)` 在构造桶之前会先用这张表合并 spec：non-null 字段覆盖，
+     * `cooldownFor(rule)` 在构造桶之前会先用这张表合并 spec: non-null 字段覆盖，
      * 其它保留代码里声明的值。覆盖只在桶**首次构造**时生效；改了配置后想立刻生效要
      * 先调 [resetAll] 或 [resetByName] 把已缓存的桶清掉。匿名规则（name 以 `anon-`
      * 开头）通常会随节点路径变化，建议显式给规则起名再走配置覆盖。
@@ -40,7 +40,7 @@ public object CooldownEngine {
     private var overrides: Map<String, CooldownOverride> = emptyMap()
 
     /**
-     * 全局豁免开关。默认 true：每个桶在 predict / commit 前会先查
+     * 全局豁免开关。默认 true: 每个桶在 predict / commit 前会先查
      * `cooldown.bypass.<name>` / `cooldown.bypass.*`。
      *
      * 单元测试若需要绕开 [top.zoyn.xkbot.api.command.ConsoleCommandSource.hasPermission]
@@ -85,7 +85,7 @@ public object CooldownEngine {
     /**
      * predict 全部通过后调用，统一扣减额度。
      *
-     * 与 predict 之间存在微小竞态：跨桶不强一致，由 [Cooldown] 实现保证单桶 thread-safety。
+     * 与 predict 之间存在微小竞态: 跨桶不强一致，由 [Cooldown] 实现保证单桶 thread-safety。
      */
     public suspend fun commit(
         rules: List<CooldownRuleSpec>,
@@ -104,7 +104,7 @@ public object CooldownEngine {
         }
     }
 
-    /** 仅测试 / 调试用：清空所有内联规则的桶状态。 */
+    /** 仅测试 / 调试用: 清空所有内联规则的桶状态。 */
     public fun resetAll() {
         specCooldowns.values.forEach { runCatching { it.resetAll() } }
         specCooldowns.clear()
@@ -130,7 +130,7 @@ public object CooldownEngine {
         this.overrides = overrides.toMap()
     }
 
-    /** 仅测试用：读当前覆盖表。 */
+    /** 仅测试用: 读当前覆盖表。 */
     internal fun overridesSnapshot(): Map<String, CooldownOverride> = overrides
 
     /** 私聊场景下 group 桶自动跳过；其它情况由实现层自决。 */
@@ -140,7 +140,7 @@ public object CooldownEngine {
     }
 
     /**
-     * 管理员豁免查询：
+     * 管理员豁免查询: 
      * - 具名规则查 `cooldown.bypass.<name>`
      * - 匿名规则（name 以 `anon-` 开头）查 `cooldown.bypass.*`
      *
@@ -160,7 +160,7 @@ public object CooldownEngine {
      * 把 spec 转成单桶 [Cooldown]。具名规则在 [specCooldowns] 内复用——多个命令节点共享同名规则
      * 时落到同一个桶，符合"具名共享冷却"语义。
      *
-     * 在构造桶之前会先用 [overrides] 合并 spec：配置层传入的 [CooldownOverride] 会覆盖代码声明
+     * 在构造桶之前会先用 [overrides] 合并 spec: 配置层传入的 [CooldownOverride] 会覆盖代码声明
      * 的 window / capacity / persistent / strategy 字段。
      */
     private fun cooldownFor(rule: CooldownRuleSpec): Cooldown {
@@ -201,7 +201,7 @@ public object CooldownEngine {
     }
 }
 
-/** 命中桶来源描述：内联规则或具名共享 [Cooldown]。 */
+/** 命中桶来源描述: 内联规则或具名共享 [Cooldown]。 */
 public sealed interface RuleHandle {
     public data class Inline(public val rule: CooldownRuleSpec) : RuleHandle
     public data class Named(public val cooldown: Cooldown) : RuleHandle

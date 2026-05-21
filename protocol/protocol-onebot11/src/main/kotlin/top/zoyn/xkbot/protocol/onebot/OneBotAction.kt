@@ -150,7 +150,7 @@ public data class SetFriendAddRequest(
     }
 }
 
-/** 处理加群请求 / 邀请。`subType` 是 OneBot 原始字符串：`add` 或 `invite`。 */
+/** 处理加群请求 / 邀请。`subType` 是 OneBot 原始字符串: `add` 或 `invite`。 */
 public data class SetGroupAddRequest(
     val flag: String,
     val subType: String,

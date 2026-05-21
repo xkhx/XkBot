@@ -8,12 +8,12 @@ import javax.sql.DataSource
 /**
  * 把每次借出的 [Connection] 切到指定 schema 的 thin wrapper。
  *
- * 行为：
+ * 行为: 
  * - `getConnection()` 拿 underlying connection 后立即 `setSchema(schemaName)`；
  * - 返回的 [Connection] 是包装版，归还（`close()`）前重置 `setSchema(resetSchema)`，
  *   防止连接池借给下一位使用方时 schema 状态泄漏。
  *
- * 仅适用于支持 JDBC `Connection.setSchema` 的 driver：H2 / PostgreSQL 验证可用；
+ * 仅适用于支持 JDBC `Connection.setSchema` 的 driver: H2 / PostgreSQL 验证可用；
  * 其它 driver 不要走这条路径。
  */
 internal class SchemaScopedDataSource(

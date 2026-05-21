@@ -47,13 +47,13 @@ import kotlin.time.Duration.Companion.seconds
  * 等待上游（NapCat / Lagrange / go-cqhttp）反向连入；每条入站连接单独成为一条
  * [OneBotConnection]，独立握手 + 注册 Bot。
  *
- * - 鉴权：`Authorization: Bearer <token>` 或查询参数 `access_token=<token>`，与 [accessToken]
+ * - 鉴权: `Authorization: Bearer <token>` 或查询参数 `access_token=<token>`，与 [accessToken]
  *   不匹配立刻 close 1008
- * - selfId 来源：优先读 `X-Self-ID` header（OneBot 反向 WS 标准）；缺失则发 `get_login_info`
+ * - selfId 来源: 优先读 `X-Self-ID` header（OneBot 反向 WS 标准）；缺失则发 `get_login_info`
  *   兜底
- * - 多连接：同一服务端实例可同时接受多个上游连接（例如同一框架代理多个机器人账号）
+ * - 多连接: 同一服务端实例可同时接受多个上游连接（例如同一框架代理多个机器人账号）
  *
- * 设计点：[OneBotReverseWsServer] 自身实现 [OneBotConnection]，但其 [botFlow] 是把所有
+ * 设计点: [OneBotReverseWsServer] 自身实现 [OneBotConnection]，但其 [botFlow] 是把所有
  * 入站连接的 botFlow merge 起来。Adapter 拿到 Connected/Disconnected 后正常注册到
  * [top.zoyn.xkbot.core.bot.BotRegistry]，与正向连接同等待遇。
  */
@@ -93,7 +93,7 @@ internal class OneBotReverseWsServer(
             }
         }
         engine = server
-        // 非阻塞启动：CIO server 的 start(wait=false) 在内部协程跑，不阻塞调用方
+        // 非阻塞启动: CIO server 的 start(wait=false) 在内部协程跑，不阻塞调用方
         server.start(wait = false)
         logger.info("OneBot 反向 WS 服务已启动 host={} port={} path={}", host, port, path)
     }
@@ -168,7 +168,7 @@ private class ReverseConnection(
         val handshakeJob = if (headerSelfId == null || headerSelfId == 0L) {
             scope.launch {
                 runCatching { performHandshakeViaAction() }
-                    .onFailure { logger.warn("[{}] get_login_info 握手失败：{}", sessionLabel, it.message) }
+                    .onFailure { logger.warn("[{}] get_login_info 握手失败: {}", sessionLabel, it.message) }
             }
         } else null
 

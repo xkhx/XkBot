@@ -17,7 +17,7 @@ import kotlin.reflect.jvm.javaField
 import kotlin.reflect.jvm.jvmErasure
 
 /**
- * 把 [Config] 注解标注的字段注入插件实例：
+ * 把 [Config] 注解标注的字段注入插件实例: 
  * - 没有配置文件时，构造默认实例并写盘（HOCON）。
  * - 有配置文件时，按文件加载并注入。
  * - 注册到 [ConfigWatchService]，文件变更后自动写回字段。
@@ -44,7 +44,7 @@ public object ConfigInjector {
         Files.createDirectories(dataDirectory)
         val klass = instance::class
         for (prop in klass.memberProperties) {
-            // @Config 通常加在 Kotlin property 上，但 AnnotationTarget 也允许 FIELD：
+            // @Config 通常加在 Kotlin property 上，但 AnnotationTarget 也允许 FIELD: 
             // 优先按 property 取，再 fallback 到 javaField。
             val anno = prop.findAnnotation<Config>()
                 ?: prop.javaField?.getAnnotation(Config::class.java)
@@ -68,7 +68,7 @@ public object ConfigInjector {
                         targetClass.createInstance()
                     } catch (t: Throwable) {
                         logger.warn(
-                            "插件 {} 字段 {} 类型 {} 无法创建默认实例（要求所有构造参数有默认值）：{}",
+                            "插件 {} 字段 {} 类型 {} 无法创建默认实例（要求所有构造参数有默认值）: {}",
                             pluginId, prop.name, targetClass.qualifiedName, t.message,
                         )
                         continue
@@ -86,7 +86,7 @@ public object ConfigInjector {
                         writeProperty(instance, typedProp, newValue)
                     } catch (t: Throwable) {
                         logger.warn(
-                            "插件 {} 字段 {} 热重载注入失败：{}",
+                            "插件 {} 字段 {} 热重载注入失败: {}",
                             pluginId, prop.name, t.message, t,
                         )
                     }
@@ -94,7 +94,7 @@ public object ConfigInjector {
                 logger.debug("插件 {} 字段 {} 已注入并监听 {}", pluginId, prop.name, path)
             } catch (t: Throwable) {
                 logger.warn(
-                    "插件 {} 字段 {} @Config 注入失败：{}",
+                    "插件 {} 字段 {} @Config 注入失败: {}",
                     pluginId, prop.name, t.message, t,
                 )
             }
@@ -103,7 +103,7 @@ public object ConfigInjector {
     }
 
     /**
-     * 写入字段：优先走 backing field（可绕过 private setter / 内部类访问限制），
+     * 写入字段: 优先走 backing field（可绕过 private setter / 内部类访问限制），
      * 找不到 field 时退回 setter.call。
      */
     private fun writeProperty(

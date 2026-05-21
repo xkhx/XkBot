@@ -11,7 +11,7 @@ import top.zoyn.xkbot.api.permission.UserSubject
  *
  * ## 在插件 `on<E> {}` handler 里（推荐，最简洁）
  *
- * 因为 handler 的 `this` 是 [XkBotPlugin]，可以直接：
+ * 因为 handler 的 `this` 是 [XkBotPlugin]，可以直接: 
  * ```kotlin
  * on<GroupMessageEvent> { event ->
  *     if (event.hasPermission("myplugin.vip")) {
@@ -49,7 +49,7 @@ public suspend fun XkBotPlugin.MessageEventPermission(event: MessageEvent, node:
     context.permissionService.hasPermission(UserSubject(event.senderId), node, ctx)
 
 /**
- * 非插件场景：手动传 [PermissionService]。
+ * 非插件场景: 手动传 [PermissionService]。
  */
 public suspend fun MessageEvent.hasPermission(
     service: PermissionService,
