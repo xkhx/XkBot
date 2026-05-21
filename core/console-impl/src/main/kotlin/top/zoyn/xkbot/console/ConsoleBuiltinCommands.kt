@@ -151,6 +151,7 @@ public object ConsoleBuiltinCommands {
         CommandDescriptionRegistry.register("perms/check", "检查用户权限")
 
         return LiteralArgumentBuilder.literal<CommandSource>("perms")
+            .requires { src -> runBlocking { src.hasPermission("xkbot.perms") } }
             // /perms list
             .then(
                 LiteralArgumentBuilder.literal<CommandSource>("list")
