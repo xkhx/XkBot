@@ -1,7 +1,7 @@
 # XkBot 插件开发指南
 
 > 本文档面向 AI 或开发者，提供编写 XkBot 插件所需的全部 API 参考。
-> 框架版本：1.0.0 | 运行环境：JDK 21+ | 语言：Kotlin
+> 框架版本：1.1.0 | 运行环境：JDK 21+ | 语言：Kotlin
 
 ---
 
@@ -41,7 +41,7 @@ tasks.jar {
 {
   "id": "my-plugin",
   "name": "My Plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "com.example.myplugin.MyPlugin",
   "authors": ["your-name"],
   "depends": [],
@@ -794,7 +794,7 @@ class MyPlugin : XkBotPlugin() {
 
 ```kotlin
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.0.0")
+    compileOnly("top.zoyn.xkbot:plugin-api:1.1.0")
     // Exposed（运行期由框架提供，编译期需要声明）
     compileOnly("org.jetbrains.exposed:exposed-core:1.0.0")
     compileOnly("org.jetbrains.exposed:exposed-jdbc:1.0.0")
@@ -1059,6 +1059,50 @@ bot.handleFriendRequest(flag, approve = true)
 bot.handleGroupRequest(flag, subType = "add", approve = true)
 ```
 
+### 合并转发消息
+
+```kotlin
+import top.zoyn.xkbot.api.bot.ForwardNode
+import top.zoyn.xkbot.api.message.Message
+import top.zoyn.xkbot.api.message.message
+
+val nodes = listOf(
+    ForwardNode(userId = 12345L, nickname = "星空", content = Message.text("第一条消息")),
+    ForwardNode(userId = 12345L, nickname = "星空", content = message {
+        text("第二条 ")
+        image("https://example.com/img.png")
+    }),
+    ForwardNode(userId = 67890L, nickname = "小明", content = Message.text("第三条消息")),
+)
+
+// 群合并转发
+context.bot.sendGroupForwardMsg(groupId = 123456L, nodes = nodes)
+
+// 私聊合并转发
+context.bot.sendPrivateForwardMsg(userId = 654321L, nodes = nodes)
+```
+
+`ForwardNode` 参数说明：
+
+| 字段 | 说明 |
+|------|------|
+| `userId` | 显示的发送者 QQ（不需要是真实用户，可以伪造） |
+| `nickname` | 显示的发送者昵称 |
+| `content` | 该节点的消息内容（支持文本、图片、At 等所有段类型） |
+
+### 引用回复
+
+```kotlin
+import top.zoyn.xkbot.api.message.message
+
+// 引用原消息并回复
+val msg = message {
+    reply(event.messageId)  // 引用
+    text("这是回复内容")
+}
+event.reply(msg)
+```
+
 ---
 
 ## 11. 完整示例
@@ -1169,7 +1213,7 @@ interface DemoService {
 {
   "id": "demo",
   "name": "Demo Plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "com.example.demo.DemoPlugin",
   "authors": ["developer"],
   "depends": [],
