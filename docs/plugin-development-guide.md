@@ -320,6 +320,28 @@ commands("admin") {
 }
 ```
 
+### 在事件中检查权限（推荐写法）
+
+`on<E> {}` handler 里 `this` 是插件实例，可以直接 `event.hasPermission("node")`：
+
+```kotlin
+on<GroupMessageEvent> { event ->
+    if (event.hasPermission("myplugin.vip")) {
+        event.reply("VIP 专属功能")
+    }
+}
+```
+
+也可以按 userId 查：
+
+```kotlin
+on<GroupMessageEvent> { event ->
+    if (hasPermission(event.senderId, "myplugin.admin")) {
+        // 管理操作
+    }
+}
+```
+
 ### 编程式权限操作
 
 ```kotlin
@@ -341,6 +363,9 @@ val subject = UserSubject(event.senderId)
 
 // 从命令源获取
 val subject = source.subject
+
+// 在 on<E> {} handler 里用扩展函数
+val subject = event.senderSubject()
 ```
 
 ### 权限声明（xkbot-plugin.json）
@@ -353,6 +378,63 @@ val subject = source.subject
 ```
 
 `"default": true` 表示所有用户默认拥有该权限。
+
+### 上下文系统（Context）
+
+框架会从消息事件**自动派生**上下文，传给 LuckPerms 做上下文匹配。插件作者不需要手动构造。
+
+#### 自动派生的 context key
+
+| key | 值 | 来源 |
+|-----|---|------|
+| `bot` | Bot ID（如 `"123456789"`） | 所有消息 |
+| `channel` | `"group"` / `"private"` / `"console"` | 按来源类型 |
+| `qq-group` | 群号（如 `"987654"`） | 仅群消息 |
+
+#### 上下文匹配示例
+
+```bash
+# 给用户设置"仅在群 123456 有效"的权限
+/lp user 114514 permission set myplugin.vip true qq-group=123456
+
+# 用户在群 123456 发消息 → context 含 qq-group=123456 → LP 匹配成功 → 有权限
+# 用户在群 999999 发消息 → context 含 qq-group=999999 → LP 匹配失败 → 无权限
+# 用户私聊发消息 → context 不含 qq-group → LP 匹配失败 → 无权限
+```
+
+#### 全局权限（不限上下文）
+
+```bash
+# 不带 context 参数 = 全局生效
+/lp user 114514 permission set myplugin.admin true
+```
+
+#### 按 Bot 限定
+
+```bash
+# 仅在 Bot 123456789 上生效
+/lp user 114514 permission set myplugin.use true bot=123456789
+```
+
+#### 在代码中手动传 context
+
+```kotlin
+// 通常不需要——框架自动从消息事件派生
+// 但如果需要手动指定：
+val ctx = ContextSet.EMPTY.with("qq-group", "123456")
+context.permissionService.hasPermission(subject, "myplugin.vip", ctx)
+```
+
+#### 解析链路
+
+```
+消息事件 → MessageCommandSource.buildDefaultContext()
+         → 自动填充 bot / channel / qq-group
+         → hasPermission(node) 时合并到查询
+         → PermissionService → LP Provider
+         → LP QueryOptions.contextual(ImmutableContextSet)
+         → LP 按 context 匹配用户节点
+```
 
 ---
 
