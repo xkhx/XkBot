@@ -2,6 +2,7 @@ package top.zoyn.xkbot.api.event
 
 import top.zoyn.xkbot.api.bot.Bot
 import top.zoyn.xkbot.api.bot.BotClient
+import top.zoyn.xkbot.api.bot.ForwardNode
 import top.zoyn.xkbot.api.message.Message
 
 /** 框架内所有事件的根接口。 */
@@ -32,6 +33,20 @@ public sealed interface MessageEvent : BotEvent {
     public suspend fun reply(message: Message)
 
     public suspend fun reply(text: String): Unit = reply(Message.text(text))
+
+    /**
+     * 回复合并转发消息。自动判断群聊/私聊调用对应方法。
+     *
+     * ```kotlin
+     * on<GroupMessageEvent> { event ->
+     *     event.replyForward(listOf(
+     *         ForwardNode(12345L, "星空", Message.text("第一条")),
+     *         ForwardNode(12345L, "星空", Message.text("第二条")),
+     *     ))
+     * }
+     * ```
+     */
+    public suspend fun replyForward(nodes: List<ForwardNode>)
 }
 
 /** 群消息。 */
@@ -47,6 +62,10 @@ public data class GroupMessageEvent(
     override suspend fun reply(message: Message) {
         bot.client.sendGroupMessage(groupId, message)
     }
+
+    override suspend fun replyForward(nodes: List<ForwardNode>) {
+        bot.client.sendGroupForwardMsg(groupId, nodes)
+    }
 }
 
 /** 私聊消息。 */
@@ -60,6 +79,10 @@ public data class PrivateMessageEvent(
 ) : MessageEvent {
     override suspend fun reply(message: Message) {
         bot.client.sendPrivateMessage(senderId, message)
+    }
+
+    override suspend fun replyForward(nodes: List<ForwardNode>) {
+        bot.client.sendPrivateForwardMsg(senderId, nodes)
     }
 }
 
