@@ -16,6 +16,9 @@ import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.ConsoleCommandSource
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
+import java.io.PrintStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -25,6 +28,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Tab 补全: 利用 Brigadier 的 `getCompletionSuggestions` 提供命令/参数建议
  * - 历史记录: 上下箭头翻阅历史命令
  * - 行编辑: 左右移动光标、Home/End、删除等
+ *
+ * 日志输出兼容: 启动时把 System.out/err 重定向到 JLine 的 Terminal writer，
+ * 后台线程的 logback 输出会自动显示在编辑行上方，不会打断正在输入的命令。
  *
  * 如果 JLine 不在 classpath 上，框架会 fallback 到 [ConsoleCommandReader]。
  */
@@ -38,6 +44,8 @@ public class JLineConsoleReader(
     private var thread: Thread? = null
     private var terminal: Terminal? = null
     private var lineReader: LineReader? = null
+    private var originalOut: PrintStream? = null
+    private var originalErr: PrintStream? = null
 
     public val isRunning: Boolean get() = running.get()
 
@@ -59,6 +67,10 @@ public class JLineConsoleReader(
             .build()
         lineReader = reader
 
+        // 重定向 System.out/err 到 JLine terminal writer，
+        // 让 logback ConsoleAppender 的输出不打断正在编辑的行
+        redirectSystemStreams(reader)
+
         val t = Thread({ runLoop(reader, source) }, "xkbot-console-jline")
         t.isDaemon = true
         t.start()
@@ -68,6 +80,7 @@ public class JLineConsoleReader(
 
     public fun stop() {
         if (!running.compareAndSet(true, false)) return
+        restoreSystemStreams()
         thread?.interrupt()
         runCatching { terminal?.close() }
     }
@@ -79,6 +92,24 @@ public class JLineConsoleReader(
         } else {
             println(text)
         }
+    }
+
+    /**
+     * 把 System.out/err 替换为写入 JLine [LineReader.printAbove] 的 PrintStream。
+     * 这样 logback 的 ConsoleAppender 写 System.out 时，输出会自动出现在编辑行上方。
+     */
+    private fun redirectSystemStreams(reader: LineReader) {
+        originalOut = System.out
+        originalErr = System.err
+        System.setOut(PrintStream(JLineOutputStream(reader), true, Charsets.UTF_8))
+        System.setErr(PrintStream(JLineOutputStream(reader), true, Charsets.UTF_8))
+    }
+
+    private fun restoreSystemStreams() {
+        originalOut?.let { System.setOut(it) }
+        originalErr?.let { System.setErr(it) }
+        originalOut = null
+        originalErr = null
     }
 
     private fun runLoop(reader: LineReader, source: ConsoleCommandSource) {
@@ -131,6 +162,52 @@ public class JLineConsoleReader(
         } catch (ex: Throwable) {
             logger.error("控制台命令派发异常: line={}", line, ex)
             printOutput("命令执行出错: ${ex.message ?: ex.javaClass.simpleName}")
+        }
+    }
+}
+
+/**
+ * 把写入的字节按行拆分，每完整一行调用 [LineReader.printAbove]。
+ * 这样 logback 输出的每行日志都会正确显示在 JLine 编辑行上方。
+ */
+private class JLineOutputStream(
+    private val reader: LineReader,
+) : OutputStream() {
+
+    private val buffer = ByteArrayOutputStream()
+
+    @Synchronized
+    override fun write(b: Int) {
+        if (b == '\n'.code) {
+            flush()
+        } else {
+            buffer.write(b)
+        }
+    }
+
+    @Synchronized
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        var start = off
+        for (i in off until off + len) {
+            if (b[i] == '\n'.code.toByte()) {
+                buffer.write(b, start, i - start)
+                flush()
+                start = i + 1
+            }
+        }
+        if (start < off + len) {
+            buffer.write(b, start, off + len - start)
+        }
+    }
+
+    @Synchronized
+    override fun flush() {
+        if (buffer.size() > 0) {
+            val line = buffer.toString(Charsets.UTF_8)
+            buffer.reset()
+            // 去掉尾部 \r（Windows CRLF）
+            val cleaned = if (line.endsWith('\r')) line.dropLast(1) else line
+            reader.printAbove(cleaned)
         }
     }
 }
