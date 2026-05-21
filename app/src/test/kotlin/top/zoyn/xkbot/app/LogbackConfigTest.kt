@@ -208,4 +208,53 @@ class LogbackConfigTest {
             if (eventObject.level.isGreaterOrEqual(Level.INFO)) events += eventObject
         }
     }
+
+    // ---- LuckPerms 日志分流 ----
+
+    @Test
+    fun `LuckPerms logger 配置 additivity 为 false`() {
+        val lp = context.getLogger("LuckPerms")
+        assertFalse(lp.isAdditive, "LuckPerms logger 必须 additivity=false，避免污染 xkbot.log")
+    }
+
+    @Test
+    fun `LuckPerms logger 挂 STDOUT 与 LUCKPERMS_FILE`() {
+        val lp = context.getLogger("LuckPerms")
+        val appenders = lp.iteratorForAppenders().asSequence().map { it.name }.toList()
+        assertTrue("STDOUT" in appenders, "LuckPerms 应挂 STDOUT，appenders=$appenders")
+        assertTrue("LUCKPERMS_FILE" in appenders, "LuckPerms 应挂 LUCKPERMS_FILE，appenders=$appenders")
+    }
+
+    @Test
+    fun `LUCKPERMS_FILE 写入 logs luckperms log`() {
+        val lp = context.getLogger("LuckPerms")
+        @Suppress("UNCHECKED_CAST")
+        val lpFile = lp.getAppender("LUCKPERMS_FILE") as RollingFileAppender<ILoggingEvent>
+        assertEquals("logs/luckperms.log", lpFile.file.replace('\\', '/'))
+        val pattern = (lpFile.encoder as PatternLayoutEncoder).pattern
+        assertFalse(pattern.contains("%highlight"), "LP 文件日志不应含 %highlight")
+        assertFalse(pattern.contains("%cyan"), "LP 文件日志不应含 %cyan")
+    }
+
+    @Test
+    fun `LuckPerms 子 logger 继承 LuckPerms 配置不进 root`() {
+        val root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
+        val capture = CaptureAppender().also {
+            it.context = context
+            it.start()
+        }
+        root.addAppender(capture)
+
+        try {
+            LoggerFactory.getLogger("LuckPerms.Dependency").info("dep progress")
+            LoggerFactory.getLogger("LuckPerms.Runtime").info("runtime attach")
+            LoggerFactory.getLogger("LuckPerms.Plugin").info("plugin enable")
+            val captured = capture.events.map { it.formattedMessage }
+            assertFalse("dep progress" in captured, "LuckPerms.Dependency 不应下沉到 root")
+            assertFalse("runtime attach" in captured, "LuckPerms.Runtime 不应下沉到 root")
+            assertFalse("plugin enable" in captured, "LuckPerms.Plugin 不应下沉到 root")
+        } finally {
+            root.detachAppender(capture)
+        }
+    }
 }

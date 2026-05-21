@@ -1,6 +1,6 @@
 package top.zoyn.xkbot.permission.luckperms
 
-import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Executor
@@ -31,11 +31,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * 阶段 6b-2-A：仅做依赖下载与 URL 收集；不实例化 `BotLuckPermsPlugin`，不调
  * `plugin.load / enable`。
+ *
+ * 日志归口：本类所有日志走 `LuckPerms.Dependency` 专用 logger（不再接受外部注入），
+ * 由 logback 配置统一分流到 `logs/luckperms.log`，与框架主日志解耦。
  */
 internal class LuckPermsDependencyResolver(
     private val cacheDirectory: Path,
-    private val logger: Logger,
 ) {
+
+    private val logger = LoggerFactory.getLogger("LuckPerms.Dependency")
 
     /**
      * 单条已解析依赖。[name] 取自 LP `Dependency.name()` 枚举值（如 `OKHTTP`、`ADVENTURE`），

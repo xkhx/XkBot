@@ -27,7 +27,7 @@ class LuckPermsDependencyResolverTest {
 
     @Test
     fun `resolve downloads expected dependencies`() {
-        val resolver = LuckPermsDependencyResolver(cacheDir(), logger)
+        val resolver = LuckPermsDependencyResolver(cacheDir())
         val deps = resolver.resolve()
 
         // 保守下限：LP 5.5 的 globalDependencies + transitives 大约 30+ 个
@@ -49,7 +49,7 @@ class LuckPermsDependencyResolverTest {
     fun `resolved paths point to original jars not relocated`() {
         // resolver 返回原版 jar（不是 *-remapped.jar）：LP common.jar 的字节码引用未 relocated 包名，
         // lp-CL 必须用原版 jar。该断言锁住此契约。
-        val resolver = LuckPermsDependencyResolver(cacheDir(), logger)
+        val resolver = LuckPermsDependencyResolver(cacheDir())
         val deps = resolver.resolve()
         deps.forEach { dep ->
             val name = dep.path.fileName.toString()
@@ -62,7 +62,7 @@ class LuckPermsDependencyResolverTest {
 
     @Test
     fun `resolve is idempotent on cached directory`() {
-        val resolver = LuckPermsDependencyResolver(cacheDir(), logger)
+        val resolver = LuckPermsDependencyResolver(cacheDir())
         // 先确保已下载（前两个 test 已经拉过；这条独立运行也能保证）
         resolver.resolve()
         val first = resolver.resolve()  // 第一次

@@ -233,12 +233,13 @@ public object BootstrapMain {
             // 3.5 注册 /lp 命令到框架 dispatcher（仅当 LP 成功 attach）
             val activeProvider = permissionManager.active()
             if (activeProvider is top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider) {
+                val lpRuntimeLogger = LoggerFactory.getLogger("LuckPerms.Runtime")
                 val handler = activeProvider.createCommandHandler(permissionManager.service)
                 if (handler != null) {
                     lpCommandHandle = handler.registerOn(commandRegistry)
-                    logger.info("LuckPerms /lp 命令已注册到 framework dispatcher")
+                    lpRuntimeLogger.info("LuckPerms /lp 命令已注册到 framework dispatcher")
                 } else {
-                    logger.warn("LuckPerms 未成功 attach（runtime=null），/lp 命令未注册；权限查询将退化到 noop")
+                    lpRuntimeLogger.warn("LuckPerms 未成功 attach（runtime=null），/lp 命令未注册；权限查询将退化到 noop")
                 }
             }
 

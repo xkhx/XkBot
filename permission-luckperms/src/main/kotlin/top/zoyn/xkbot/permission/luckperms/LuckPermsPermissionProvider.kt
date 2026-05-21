@@ -27,6 +27,7 @@ import java.util.UUID
 public class LuckPermsPermissionProvider : PermissionProvider {
 
     private val logger = LoggerFactory.getLogger(LuckPermsPermissionProvider::class.java)
+    private val runtimeLogger = LoggerFactory.getLogger("LuckPerms.Runtime")
     private val mapper = LuckPermsSubjectMapper()
 
     private var runtime: LuckPermsRuntime? = null
@@ -86,9 +87,9 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             val frameworkBus = env.eventBus
             if (frameworkBus != null) {
                 eventBridgeHandle = startEventBridge(attached, frameworkBus, env)
-                env.logger.info("LuckPerms 事件桥接已启动（NodeAdd/Remove/Clear → framework EventBus）")
+                runtimeLogger.info("LuckPerms 事件桥接已启动（NodeAdd/Remove/Clear → framework EventBus）")
             } else {
-                env.logger.debug("ProviderEnv.eventBus 为 null，跳过 LP 事件桥接（noop / 测试场景预期）")
+                runtimeLogger.debug("ProviderEnv.eventBus 为 null，跳过 LP 事件桥接（noop / 测试场景预期）")
             }
         } catch (t: Throwable) {
             runtime = null

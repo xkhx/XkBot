@@ -1,5 +1,6 @@
 package top.zoyn.xkbot.permission.luckperms
 
+import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.permission.ProviderEnv
 import java.net.URI
 import java.net.URL
@@ -69,6 +70,9 @@ internal class LuckPermsRuntime private constructor(
 
     companion object {
 
+        private val runtimeLogger = LoggerFactory.getLogger("LuckPerms.Runtime")
+        private val pluginLogger = LoggerFactory.getLogger("LuckPerms.Plugin")
+
         /** LP common 的 anchor 资源，用于反推 LP common.jar 的 URL。 */
         private const val LP_BOOTSTRAP_RESOURCE: String =
             "me/lucko/luckperms/common/plugin/bootstrap/LuckPermsBootstrap.class"
@@ -121,7 +125,7 @@ internal class LuckPermsRuntime private constructor(
                 "正在解析 LuckPerms 传递依赖到 {}（首次启动需要 30-60 秒）...",
                 dataDir.resolve("libs"),
             )
-            val deps = LuckPermsDependencyResolver(dataDir.resolve("libs"), env.logger).resolve()
+            val deps = LuckPermsDependencyResolver(dataDir.resolve("libs")).resolve()
             urls += deps.map { it.path.toUri().toURL() }
 
             // 2. 自家适配器 root（classes 目录或 jar），让 lp-CL 能 child-first 命中
@@ -138,7 +142,7 @@ internal class LuckPermsRuntime private constructor(
                 urls += ownConfigRoot
             }
 
-            env.logger.info(
+            runtimeLogger.info(
                 "LuckPerms 依赖解析完成，共 {} 个 jar/root（含 LP common + LP api + {} 个传递依赖 + 自家适配器 root）",
                 urls.size,
                 deps.size,
@@ -168,7 +172,7 @@ internal class LuckPermsRuntime private constructor(
             ).apply { isAccessible = true }
             val bootstrapAny = bootstrapCtor.newInstance(
                 dataDir,
-                env.logger,
+                pluginLogger,
                 "0.1.0-stage6b2b1",
                 urlSink,
             )

@@ -5,6 +5,7 @@ PLAN.md
 docs/PLAN-revision-001.md
 docs/IMPLEMENTATION-TASK-revision-001.md
 docs/LOGGING-FORMAT-IMPLEMENTATION-TASK.md
+docs/LUCKPERMS-LOGGING-INTEGRATION-TASK.md
 
 # Gradle / IDE
 .gradle/
