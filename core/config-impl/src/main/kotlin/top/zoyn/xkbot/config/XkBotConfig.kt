@@ -25,7 +25,7 @@ public data class XkBotConfig(
 
 public data class DatabaseConfig(
     val driver: String = "h2",
-    val url: String = "jdbc:h2:./data/xkbot;MODE=MYSQL",
+    val url: String = "jdbc:h2:./data/xkbot;MODE=MYSQL;CASE_INSENSITIVE_IDENTIFIERS=TRUE",
     val user: String = "",
     val password: String = "",
     val pool: PoolConfig = PoolConfig(),

@@ -140,7 +140,7 @@ class HikariStorageServiceTest {
         val name = "test_${UUID.randomUUID().toString().replace("-", "")}"
         return DatabaseConfig(
             driver = "h2",
-            url = "jdbc:h2:mem:$name;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=MYSQL",
+            url = "jdbc:h2:mem:$name;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=MYSQL;CASE_INSENSITIVE_IDENTIFIERS=TRUE",
             user = "",
             password = "",
             pool = PoolConfig(maxSize = 4, idleTimeoutMillis = 30_000),
