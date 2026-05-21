@@ -20,7 +20,7 @@ class ConsoleCommandSourceTest {
     }
 
     @Test
-    fun replyMessageRendersWithCQPlaceholders() {
+    fun replyMessageRendersWithReadablePlaceholders() {
         val captured = StringBuilder()
         val src = ConsoleCommandSource(output = { captured.appendLine(it) })
         val msg = Message(
@@ -30,8 +30,8 @@ class ConsoleCommandSourceTest {
             )
         )
         runBlocking { src.reply(msg) }
-        // contentToString 把 At 段转成 [CQ:at,qq=12345]
-        assertTrue(captured.toString().contains("hi [CQ:at,qq=12345]"))
+        // contentToString 把 At 段转成 @12345
+        assertTrue(captured.toString().contains("hi @12345"))
     }
 
     @Test

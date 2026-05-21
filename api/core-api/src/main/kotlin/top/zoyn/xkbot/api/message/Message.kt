@@ -5,7 +5,11 @@ import kotlinx.serialization.Serializable
 /**
  * 不可变消息对象。
  *
- * 由若干个 [MessageSegment] 组成；通过 [contentToString] 可得到 CQ 码风格的可读字符串。
+ * 由若干个 [MessageSegment] 组成：
+ * - [contentToString]：人类可读文本（`@123` / `[图片]` / `[回复]`），适合关键字匹配与控制台展示。
+ * - [toCQString]：OneBot CQ 码格式（`[CQ:at,qq=123]`），适合协议层互转。
+ * - [toLogString]：日志友好格式（`[At:123]` / `[Image:url]`），适合写入日志文件。
+ * - [textOnly]：仅文本段拼接，丢弃所有非文本段。
  */
 @Serializable
 public data class Message(
@@ -13,9 +17,44 @@ public data class Message(
 ) : List<MessageSegment> by segments {
 
     /**
-     * 仅文本段拼接结果，便于关键字匹配；非文本段会被替换为 CQ 码占位串。
+     * 人类可读的消息文本表示，适合关键字匹配、命令回显、控制台展示。
+     *
+     * 段映射规则：
+     * - `Text` → 原文
+     * - `At` → `@<qq>`；`qq <= 0` 视为 @全体 → `@全体成员`
+     * - `Image` → `[图片]`
+     * - `Reply` → `[回复]`
+     * - `Face` → `[表情]`
+     * - `Record` → `[语音]`
+     * - `Forward` → `[合并转发]`
+     * - `Json` → `[卡片消息]`
+     * - `Custom` → `[<type>]`
      */
     public fun contentToString(): String =
+        buildString {
+            for (segment in segments) {
+                when (segment) {
+                    is MessageSegment.Text -> append(segment.text)
+                    is MessageSegment.At -> {
+                        if (segment.qq <= 0L) append("@全体成员") else append('@').append(segment.qq)
+                    }
+                    is MessageSegment.Image -> append("[图片]")
+                    is MessageSegment.Reply -> append("[回复]")
+                    is MessageSegment.Face -> append("[表情]")
+                    is MessageSegment.Record -> append("[语音]")
+                    is MessageSegment.Forward -> append("[合并转发]")
+                    is MessageSegment.Json -> append("[卡片消息]")
+                    is MessageSegment.Custom -> append('[').append(segment.type).append(']')
+                }
+            }
+        }
+
+    /**
+     * 序列化为 OneBot CQ 码格式字符串，适合协议层互转、调试输出。
+     *
+     * 示例：`hello[CQ:at,qq=123][CQ:image,file=a.png]`
+     */
+    public fun toCQString(): String =
         buildString {
             for (segment in segments) {
                 when (segment) {
@@ -44,7 +83,7 @@ public data class Message(
      * 转成适合写入聊天日志 / 命令回显 / 调试输出的紧凑可读字符串。
      *
      * 与 [contentToString] 的差别：
-     * - [contentToString] 输出 OneBot CQ 码风格，便于关键字匹配 / 协议层互转。
+     * - [contentToString] 输出人类可读文本（`@123` / `[图片]`），适合关键字匹配与展示。
      * - [toLogString] 输出人类可读、紧凑、不丢失关键语义的标记，适合日志。
      *
      * 段映射规则：

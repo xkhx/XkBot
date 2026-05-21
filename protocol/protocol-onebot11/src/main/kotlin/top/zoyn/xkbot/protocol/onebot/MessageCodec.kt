@@ -78,7 +78,7 @@ public object MessageCodec {
         }
     }
 
-    public fun encodeCq(message: Message): String = message.contentToString()
+    public fun encodeCq(message: Message): String = message.toCQString()
 
     /** 解析形如 `hi[CQ:at,qq=1]bye` 的字符串。 */
     public fun decodeCq(text: String): Message {
