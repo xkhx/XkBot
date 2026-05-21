@@ -177,6 +177,7 @@ commands("mycommand") {
 ```kotlin
 // /ping 和 /p 都能触发同一个命令
 commands("ping", aliases = listOf("p")) {
+    description("测试延迟")
     executes { src ->
         src.reply("pong")
         SINGLE_SUCCESS
@@ -185,11 +186,41 @@ commands("ping", aliases = listOf("p")) {
 
 // 多个别名
 commands("teleport", aliases = listOf("tp", "goto")) {
+    description("传送到目标位置")
     // ...
 }
 ```
 
-每个别名注册一个同结构的独立节点，`/help` 里会分别显示。
+别名命令在 `/help` 里不单独列出，而是合并显示在主命令行：
+```
+/ping (p) - 测试延迟
+/teleport (goto, tp) - 传送到目标位置
+```
+
+### 命令描述
+
+在 `commands {}` 块里调用 `description("文本")` 设置描述，`/help` 会显示：
+
+```kotlin
+commands("ban") {
+    description("封禁指定用户")
+    requires { hasPermission("admin.ban") }
+    // ...
+}
+```
+
+`/help` 输出效果：
+```
+/ban - 封禁指定用户
+/echo - 示例插件命令
+/help - 查看可用命令列表
+/lp - LuckPerms 权限管理
+/ping (p) - 测试延迟
+```
+
+- 只显示当前用户有权限的命令
+- 无描述的命令只显示 `/name`
+- 别名合并在主命令后面的括号里
 
 ### 子命令与参数
 
@@ -965,9 +996,10 @@ class ShopPlugin : XkBotPlugin() {
 
 ```kotlin
 data class Message(val segments: List<MessageSegment>) {
-    fun contentToString(): String    // CQ 码风格可读字符串
+    fun contentToString(): String    // 人类可读（@123 / [图片] / [回复]）
+    fun toCQString(): String         // CQ 码格式（[CQ:at,qq=123]）
     fun textOnly(): String           // 仅文本段拼接
-    fun toLogString(): String        // 日志友好格式
+    fun toLogString(): String        // 日志友好格式（[At:123] / [Image:url]）
 
     companion object {
         val EMPTY: Message
@@ -1161,3 +1193,5 @@ interface DemoService {
 6. **跨插件依赖**：在 `xkbot-plugin.json` 的 `depends` 中声明硬依赖，框架会保证加载顺序。
 7. **协程安全**：所有 `suspend` 回调都在框架协程作用域内执行，可以安全使用 `delay` / `withContext` 等。
 8. **日志**：使用 `logger`（SLF4J），控制台自动彩色，文件日志纯文本。Logger 名称为 `Plugin.<id>`。
+9. **`contentToString()` 输出人类可读文本**（`@123` / `[图片]`），不再是 CQ 码。如果需要 CQ 码格式，用 `toCQString()`。
+10. **外部插件项目**需要在修改 API 后重新 `./gradlew publishToMavenLocal`（在 XkBot 主仓执行），然后重新编译插件 jar。
