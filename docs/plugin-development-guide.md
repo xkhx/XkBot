@@ -169,7 +169,32 @@ commands("mycommand") {
         src.reply("执行成功")
         SINGLE_SUCCESS  // 返回 1 表示成功
     }
+}
+```
 
+### 命令别名
+
+```kotlin
+// /ping 和 /p 都能触发同一个命令
+commands("ping", aliases = listOf("p")) {
+    executes { src ->
+        src.reply("pong")
+        SINGLE_SUCCESS
+    }
+}
+
+// 多个别名
+commands("teleport", aliases = listOf("tp", "goto")) {
+    // ...
+}
+```
+
+每个别名注册一个同结构的独立节点，`/help` 里会分别显示。
+
+### 子命令与参数
+
+```kotlin
+commands("mycommand") {
     // 子字面量
     literal("sub") {
         executes { src ->
@@ -720,6 +745,145 @@ class MyPlugin : XkBotPlugin() {
                     lines += "${rs.getLong("user_id")}: ${rs.getLong("count")} 次"
                 }
                 return lines.joinToString("\n").ifEmpty { "暂无数据" }
+            }
+        }
+    }
+}
+```
+
+### Exposed ORM（推荐的结构化存储方式）
+
+框架内置 [Exposed](https://github.com/JetBrains/Exposed)（JetBrains 的 Kotlin ORM），插件可直接使用。
+
+#### 内部项目（多模块）
+
+`compileOnly(project(":api:plugin-api"))` 已透传 Exposed，无需额外依赖。
+
+#### 外部项目
+
+```kotlin
+dependencies {
+    compileOnly("top.zoyn.xkbot:plugin-api:1.0.0")
+    // Exposed（运行期由框架提供，编译期需要声明）
+    compileOnly("org.jetbrains.exposed:exposed-core:1.0.0")
+    compileOnly("org.jetbrains.exposed:exposed-jdbc:1.0.0")
+}
+```
+
+#### 定义表
+
+```kotlin
+import org.jetbrains.exposed.v1.core.*
+
+object Users : Table("myplugin_users") {
+    val id = long("id").autoIncrement()
+    val qq = long("qq").uniqueIndex()
+    val nickname = varchar("nickname", 64).default("")
+    val coins = long("coins").default(0)
+    val lastActive = long("last_active").default(0)
+    override val primaryKey = PrimaryKey(id)
+}
+```
+
+#### 建表（onLoad 阶段）
+
+```kotlin
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
+override suspend fun onLoad() {
+    transaction(context.storage.database()) {
+        SchemaUtils.create(Users)
+    }
+}
+```
+
+#### CRUD 操作
+
+```kotlin
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
+
+// 插入
+transaction(context.storage.database()) {
+    Users.insert {
+        it[qq] = 12345L
+        it[nickname] = "星空"
+        it[coins] = 100
+        it[lastActive] = System.currentTimeMillis()
+    }
+}
+
+// 查询
+val coins = transaction(context.storage.database()) {
+    Users.selectAll().where { Users.qq eq 12345L }
+        .firstOrNull()?.get(Users.coins) ?: 0L
+}
+
+// 更新
+transaction(context.storage.database()) {
+    Users.update({ Users.qq eq 12345L }) {
+        it[coins] = coins + 50
+        it[lastActive] = System.currentTimeMillis()
+    }
+}
+
+// 删除
+transaction(context.storage.database()) {
+    Users.deleteWhere { Users.qq eq 12345L }
+}
+
+// 聚合查询（排行榜）
+val top5 = transaction(context.storage.database()) {
+    Users.selectAll()
+        .orderBy(Users.coins to SortOrder.DESC)
+        .limit(5)
+        .map { "${it[Users.nickname]}: ${it[Users.coins]} 金币" }
+}
+```
+
+#### 完整示例（经济插件）
+
+```kotlin
+class EconomyPlugin : XkBotPlugin() {
+
+    object Wallets : Table("economy_wallets") {
+        val qq = long("qq").uniqueIndex()
+        val balance = long("balance").default(0)
+    }
+
+    override suspend fun onLoad() {
+        transaction(context.storage.database()) {
+            SchemaUtils.create(Wallets)
+        }
+    }
+
+    override suspend fun onEnable() {
+        commands("balance", aliases = listOf("bal", "money")) {
+            executes { src ->
+                val bal = transaction(context.storage.database()) {
+                    Wallets.selectAll().where { Wallets.qq eq src.subject.userId }
+                        .firstOrNull()?.get(Wallets.balance) ?: 0L
+                }
+                src.reply("余额：$bal 金币")
+                SINGLE_SUCCESS
+            }
+        }
+
+        commands("pay") {
+            argument("target", LongArgumentType.longArg()) {
+                argument("amount", LongArgumentType.longArg(1)) {
+                    executes { ctx ->
+                        val target = LongArgumentType.getLong(ctx, "target")
+                        val amount = LongArgumentType.getLong(ctx, "amount")
+                        val sender = ctx.source.subject.userId
+                        // ... 转账逻辑
+                        ctx.source.reply("已转账 $amount 金币给 $target")
+                        SINGLE_SUCCESS
+                    }
+                }
             }
         }
     }
