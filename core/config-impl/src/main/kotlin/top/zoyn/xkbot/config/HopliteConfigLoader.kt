@@ -1,6 +1,7 @@
 package top.zoyn.xkbot.config
 
 import com.sksamuel.hoplite.ConfigLoaderBuilder
+import com.sksamuel.hoplite.ExperimentalHoplite
 import com.sksamuel.hoplite.addPathSource
 import com.sksamuel.hoplite.addResourceSource
 import org.slf4j.LoggerFactory
@@ -24,8 +25,10 @@ private val logger = LoggerFactory.getLogger("top.zoyn.xkbot.config.HopliteConfi
  */
 public class HopliteConfigLoader : ConfigLoader {
 
+    @OptIn(ExperimentalHoplite::class)
     override fun <T : Any> load(klass: KClass<T>, source: ConfigSource): T {
         val builder = ConfigLoaderBuilder.default()
+            .withExplicitSealedTypes()
         when (source) {
             is ConfigSource.File -> builder.addPathSource(source.path, optional = false, allowEmpty = false)
             is ConfigSource.Classpath -> builder.addResourceSource(source.resource, optional = false)
@@ -43,12 +46,14 @@ public class HopliteConfigLoader : ConfigLoader {
  *
  * 注意：复制需要 [external] 不为 null；当 [external] 为 null 时直接走 classpath。
  */
+@OptIn(ExperimentalHoplite::class)
 public fun loadXkBotConfig(external: Path?): XkBotConfig {
     if (external != null && !Files.exists(external)) {
         materializeDefaultConfig(external)
     }
 
     val builder = ConfigLoaderBuilder.default()
+        .withExplicitSealedTypes()
     if (external != null && Files.exists(external)) {
         builder.addPathSource(external, optional = false, allowEmpty = false)
     }
