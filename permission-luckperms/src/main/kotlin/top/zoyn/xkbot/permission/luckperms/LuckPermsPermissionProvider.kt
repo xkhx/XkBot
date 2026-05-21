@@ -60,6 +60,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 UUID::class.java,
                 String::class.java,
                 Map::class.java,
+                String::class.java,
             )
             setNodeMethod = attached.pluginAny.javaClass.getMethod(
                 "setNode",
@@ -67,12 +68,14 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 String::class.java,
                 String::class.java,
                 Map::class.java,
+                String::class.java,
             )
             unsetNodeMethod = attached.pluginAny.javaClass.getMethod(
                 "unsetNode",
                 UUID::class.java,
                 String::class.java,
                 Map::class.java,
+                String::class.java,
             )
             env.logger.info(
                 "LuckPerms runtime attached (stage 6b-3: {} 个 jar/root 已挂入 lp-CL；" +
@@ -170,9 +173,10 @@ public class LuckPermsPermissionProvider : PermissionProvider {
 
         val uuid = mapper.uuidOf(subject)
         val ctxs: Map<String, String> = mapper.contextsOf(subject, ctx).toMap()
+        val username = subject.userId.toString()
 
         return runCatching {
-            val ret = rt.runOnIsolatedClassLoader { method.invoke(rt.pluginAny, uuid, node, ctxs) as String }
+            val ret = rt.runOnIsolatedClassLoader { method.invoke(rt.pluginAny, uuid, node, ctxs, username) as String }
             // LP `Tristate.name()` 与 framework `Tristate.name` 同枚举命名（TRUE / FALSE / UNDEFINED）
             Tristate.valueOf(ret)
         }.getOrElse { e ->
@@ -198,13 +202,14 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             ?: throw IllegalStateException("LuckPerms runtime 未 attach；setPermission 不可用，建议检查启动日志")
         val uuid = mapper.uuidOf(subject)
         val ctxs: Map<String, String> = mapper.contextsOf(subject, ctx).toMap()
+        val username = subject.userId.toString()
 
         val resultName: String = runCatching {
             rt.runOnIsolatedClassLoader {
                 when (value) {
-                    Tristate.TRUE -> setNodeMethod!!.invoke(rt.pluginAny, uuid, node, "TRUE", ctxs) as String
-                    Tristate.FALSE -> setNodeMethod!!.invoke(rt.pluginAny, uuid, node, "FALSE", ctxs) as String
-                    Tristate.UNDEFINED -> unsetNodeMethod!!.invoke(rt.pluginAny, uuid, node, ctxs) as String
+                    Tristate.TRUE -> setNodeMethod!!.invoke(rt.pluginAny, uuid, node, "TRUE", ctxs, username) as String
+                    Tristate.FALSE -> setNodeMethod!!.invoke(rt.pluginAny, uuid, node, "FALSE", ctxs, username) as String
+                    Tristate.UNDEFINED -> unsetNodeMethod!!.invoke(rt.pluginAny, uuid, node, ctxs, username) as String
                 }
             }
         }.getOrElse { e ->

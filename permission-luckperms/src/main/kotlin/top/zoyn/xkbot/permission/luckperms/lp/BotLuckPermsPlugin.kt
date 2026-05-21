@@ -199,8 +199,8 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
      * 返回 LP API `Tristate.name()`: `"TRUE"` / `"FALSE"` / `"UNDEFINED"`，由调用方按
      * framework `Tristate` 解析。
      */
-    fun checkPermission(uniqueId: UUID, node: String, contexts: Map<String, String>): String {
-        val user: User = storage.loadUser(uniqueId, null).join()
+    fun checkPermission(uniqueId: UUID, node: String, contexts: Map<String, String>, username: String?): String {
+        val user: User = storage.loadUser(uniqueId, username).join()
         val ctxBuilder = ImmutableContextSet.builder()
         for ((k, v) in contexts) ctxBuilder.add(k, v)
         val query: QueryOptions = QueryOptions.contextual(ctxBuilder.build())
@@ -229,8 +229,8 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
      * @return [net.luckperms.api.model.data.DataMutateResult] 的 `name()`: 
      *   `"SUCCESS"` / `"ALREADY_HAS"` / `"LACKING_VALUE"` / `"FAIL"`。
      */
-    fun setNode(uniqueId: UUID, node: String, value: String, contexts: Map<String, String>): String {
-        val user: User = storage.loadUser(uniqueId, null).join()
+    fun setNode(uniqueId: UUID, node: String, value: String, contexts: Map<String, String>, username: String?): String {
+        val user: User = storage.loadUser(uniqueId, username).join()
         val ctxBuilder = ImmutableContextSet.builder()
         for ((k, v) in contexts) ctxBuilder.add(k, v)
         val builtNode: Node = Node.builder(node)
@@ -252,8 +252,8 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
      * - 节点不存在时返回 `"FAIL_LACKS_VALUE"`（DataMutateResult.FAIL_LACKS_VALUE 的 name），
      *   不抛异常。
      */
-    fun unsetNode(uniqueId: UUID, node: String, contexts: Map<String, String>): String {
-        val user: User = storage.loadUser(uniqueId, null).join()
+    fun unsetNode(uniqueId: UUID, node: String, contexts: Map<String, String>, username: String?): String {
+        val user: User = storage.loadUser(uniqueId, username).join()
         val ctxBuilder = ImmutableContextSet.builder()
         for ((k, v) in contexts) ctxBuilder.add(k, v)
         val matcher: Node = Node.builder(node)
