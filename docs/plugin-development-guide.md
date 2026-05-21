@@ -1393,3 +1393,76 @@ interface DemoService {
 - Windows 上 jar 文件可能被 JVM 锁定，替换 jar 文件前需要先 `/plugin unload`，替换后再 `/plugin load`。或者直接 `/plugin reload`（框架会先关闭 ClassLoader 释放文件锁）。
 - 热加载不支持修改 `xkbot-plugin.json` 中的 `id` 字段（id 是插件的唯一标识）。
 - 如果插件的硬依赖尚未加载，`/plugin load` 会失败并提示缺少哪些依赖。
+
+---
+
+## 14. 命令描述与菜单
+
+### 自动命令菜单
+
+当用户输入一个有子命令但没有 `executes` 的命令时（如 `/plugin`），框架自动生成命令菜单：
+
+```
+XkBot > plugin 命令菜单
+  /plugin list - 列出已加载插件
+  /plugin load <id> - 加载新插件
+  /plugin unload <id> - 卸载插件
+  /plugin reload <id> - 重载插件
+```
+
+菜单只显示当前用户有权限的子命令。`/help <命令>` 也使用相同格式。
+
+### 给子命令添加描述
+
+在 DSL 的任意层级 `literal()` 块中调用 `description("...")`：
+
+```kotlin
+commands("mycommand") {
+    description("我的命令")  // 顶层描述，/help 中显示
+
+    literal("sub1") {
+        description("子命令1")  // 一级子命令描述
+        executes { ... }
+    }
+
+    literal("group") {
+        literal("info") {
+            description("查看群信息")  // 多级子命令描述
+            argument("target", word()) {
+                executes { ... }
+            }
+        }
+        literal("kick") {
+            description("踢出成员")
+            argument("target", word()) {
+                executes { ... }
+            }
+        }
+    }
+}
+```
+
+输入 `/mycommand` 显示：
+
+```
+XkBot > mycommand 命令菜单
+  /mycommand sub1 - 子命令1
+  /mycommand group info <target> - 查看群信息
+  /mycommand group kick <target> - 踢出成员
+```
+
+### 描述查找规则
+
+框架从 usage 路径的最深层级开始向上查找描述。例如 `/xi group info <target>`：
+- 先查 `xi/group/info` → 有则显示
+- 再查 `xi/group` → 有则显示
+- 都没有则不显示描述
+
+---
+
+## 15. 版本兼容性
+
+- **API 版本升级策略**：框架只做新增，不删除/修改已有方法签名
+- **二进制兼容**：用旧版 API（如 1.1.0）编译的插件 jar 可以直接在新版框架（如 1.2.0）上运行，无需重新编译
+- **原因**：插件用 `compileOnly` 依赖 API，运行时由框架提供实际类；新增的方法/字段老插件不调用，不影响
+- **建议**：发布插件时在 `xkbot-plugin.json` 中注明最低框架版本要求，方便用户判断兼容性
