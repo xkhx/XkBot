@@ -1075,10 +1075,13 @@ val nodes = listOf(
     ForwardNode(userId = 67890L, nickname = "小明", content = Message.text("第三条消息")),
 )
 
-// 群合并转发
-context.bot.sendGroupForwardMsg(groupId = 123456L, nodes = nodes)
+// 方式 1：event.replyForward（推荐，自动判断群聊/私聊）
+on<GroupMessageEvent> { event ->
+    event.replyForward(nodes)
+}
 
-// 私聊合并转发
+// 方式 2：手动调 BotClient
+context.bot.sendGroupForwardMsg(groupId = 123456L, nodes = nodes)
 context.bot.sendPrivateForwardMsg(userId = 654321L, nodes = nodes)
 ```
 
