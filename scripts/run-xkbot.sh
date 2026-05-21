@@ -31,4 +31,4 @@ if ! ls "${SCRIPT_DIR}"/framework/luckperms-common-*.jar >/dev/null 2>&1; then
     echo "[run-xkbot] 启用 LP：在主仓跑 scripts/setup-luckperms.sh，再 ./gradlew assembleRuntime" >&2
 fi
 
-exec java -jar "${BOOT_JAR}" "$@"
+exec java -Dfile.encoding=UTF-8 -Duser.language=zh -Duser.country=CN -jar "${BOOT_JAR}" "$@"
