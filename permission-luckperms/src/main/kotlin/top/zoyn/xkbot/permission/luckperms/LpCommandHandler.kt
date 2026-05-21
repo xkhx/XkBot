@@ -67,7 +67,7 @@ public class LpCommandHandler internal constructor(
         val rest = RequiredArgumentBuilder.argument<CommandSource, String>("rest", StringArgumentType.greedyString())
             .executes { ctx ->
                 val source = ctx.source
-                val tail = StringArgumentType.getString(ctx, "rest")
+                val tail = resolvePlaceholders(StringArgumentType.getString(ctx, "rest"), source)
                 runBlocking { route(source, tail) }
                 Command.SINGLE_SUCCESS
             }
@@ -163,6 +163,26 @@ public class LpCommandHandler internal constructor(
         val trimmed = rest.trim()
         if (trimmed.isEmpty()) return emptyList()
         return trimmed.split(WHITESPACE).filter { it.isNotEmpty() }
+    }
+
+    /**
+     * 把 rest 字符串中的占位符（`\u0000<idx>\u0000`）替换为真实值。
+     *
+     * At 段 → QQ 号字符串（LP 用 QQ 号作为用户标识）。
+     * 其他段 → 移除（LP 不认识图片/回复等段）。
+     */
+    private fun resolvePlaceholders(text: String, source: CommandSource): String {
+        val refs = source.segmentRefs
+        if (refs.isEmpty()) return text
+        val pattern = top.zoyn.xkbot.api.command.dsl.MessagePayloadEncoding.PLACEHOLDER_PATTERN
+        return pattern.replace(text) { match ->
+            val idx = match.groupValues[1].toIntOrNull() ?: return@replace ""
+            val seg = refs.getOrNull(idx) ?: return@replace ""
+            when (seg) {
+                is top.zoyn.xkbot.api.message.MessageSegment.At -> seg.qq.toString()
+                else -> ""
+            }
+        }
     }
 
     private companion object {
