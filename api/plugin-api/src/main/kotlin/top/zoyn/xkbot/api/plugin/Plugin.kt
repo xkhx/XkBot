@@ -128,6 +128,52 @@ public abstract class XkBotPlugin {
     public inline fun <reified T : Any> registerService(service: T): AutoCloseable =
         registerService(T::class, service)
 
+    // ---------- 权限便捷 ----------
+
+    /**
+     * 检查消息发送者是否拥有指定权限。
+     *
+     * 用法：
+     * ```kotlin
+     * on<GroupMessageEvent> { event ->
+     *     if (hasPermission(event, "myplugin.vip")) {
+     *         event.reply("VIP 功能")
+     *     }
+     * }
+     * ```
+     */
+    public suspend fun hasPermission(
+        event: top.zoyn.xkbot.api.event.MessageEvent,
+        node: String,
+        ctx: top.zoyn.xkbot.api.permission.ContextSet = top.zoyn.xkbot.api.permission.ContextSet.EMPTY,
+    ): Boolean {
+        return context.permissionService.hasPermission(
+            top.zoyn.xkbot.api.permission.UserSubject(event.senderId),
+            node,
+            ctx,
+        )
+    }
+
+    /**
+     * 检查指定用户是否拥有权限。
+     *
+     * 用法：
+     * ```kotlin
+     * if (hasPermission(userId, "myplugin.admin")) { ... }
+     * ```
+     */
+    public suspend fun hasPermission(
+        userId: Long,
+        node: String,
+        ctx: top.zoyn.xkbot.api.permission.ContextSet = top.zoyn.xkbot.api.permission.ContextSet.EMPTY,
+    ): Boolean {
+        return context.permissionService.hasPermission(
+            top.zoyn.xkbot.api.permission.UserSubject(userId),
+            node,
+            ctx,
+        )
+    }
+
     // ---------- 生命周期 ----------
 
     /** 阶段 1：自家数据准备 / 服务注册。默认空实现。 */
