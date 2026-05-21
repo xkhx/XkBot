@@ -115,4 +115,22 @@ public object ConsoleBuiltinCommands {
             )
             .build()
     }
+
+    /**
+     * `status` 命令: 显示框架运行状态。
+     *
+     * @param statusProvider 返回格式化好的状态文本
+     */
+    public fun status(
+        statusProvider: () -> String,
+    ): LiteralCommandNode<CommandSource> {
+        CommandDescriptionRegistry.register("status", "查看运行状态")
+        return LiteralArgumentBuilder.literal<CommandSource>("status")
+            .executes { ctx ->
+                val text = statusProvider()
+                runBlocking { ctx.source.reply(text) }
+                Command.SINGLE_SUCCESS
+            }
+            .build()
+    }
 }

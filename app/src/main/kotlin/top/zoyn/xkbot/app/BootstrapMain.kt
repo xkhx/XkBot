@@ -177,7 +177,9 @@ public object BootstrapMain {
         private var consoleReader: ConsoleCommandReader? = null
         private var jlineReader: JLineConsoleReader? = null
         private var pluginCommandHandle: AutoCloseable? = null
+        private var statusCommandHandle: AutoCloseable? = null
         private var lpCommandHandle: AutoCloseable? = null
+        private val startTime = System.currentTimeMillis()
 
         suspend fun start() {
             // 1. 创建数据目录
@@ -338,6 +340,9 @@ public object BootstrapMain {
                     onReload = { id -> formatReloadResult(id, pluginManager!!.reloadPlugin(id)) },
                 )
             )
+            statusCommandHandle = commandRegistry.register(
+                ConsoleBuiltinCommands.status { buildStatusText() }
+            )
             consoleReader = ConsoleCommandReader(
                 registry = commandRegistry,
                 onExitRequested = { stop() },
@@ -362,6 +367,7 @@ public object BootstrapMain {
             consoleReader?.stop()
             messageDispatcher?.stop()
             pluginCommandHandle?.runCatching { close() }
+            statusCommandHandle?.runCatching { close() }
             lpCommandHandle?.runCatching { close() }
             pluginManager?.disableAll()
             configWatchService?.runCatching { close() }
@@ -403,6 +409,72 @@ public object BootstrapMain {
             is PluginReloadResult.Success -> "插件 $id 重载成功"
             is PluginReloadResult.UnloadFailed -> "插件 $id 重载失败（卸载阶段）: ${formatUnloadResult(id, result.reason)}"
             is PluginReloadResult.LoadFailed -> "插件 $id 重载失败（加载阶段）: ${formatLoadResult(id, result.reason)}"
+        }
+
+        private fun buildStatusText(): String {
+            val now = System.currentTimeMillis()
+            val uptimeMinutes = (now - startTime) / 60_000
+            val startTimeStr = java.time.Instant.ofEpochMilli(startTime)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+
+            // 权限服务
+            val activeProvider = permissionManager.active()
+            val permissionInfo = if (activeProvider != null && activeProvider.id != "noop") {
+                "${activeProvider.displayName} v${VERSION}"
+            } else {
+                "Noop（未启用）"
+            }
+
+            // OneBot 连接信息
+            val bots = context.bots.all()
+            val onebotInfo = if (bots.isEmpty()) {
+                "  (未登录)"
+            } else {
+                bots.joinToString("\n") { bot -> "  Bot ${bot.id} (${bot.platform})" }
+            }
+
+            // 插件列表
+            val plugins = pluginManager?.loadedDescriptions().orEmpty()
+            val pluginInfo = if (plugins.isEmpty()) {
+                "插件列表 (0): 无"
+            } else {
+                val list = plugins.joinToString(", ") { "${it.name} v${it.version}" }
+                "插件列表 (${plugins.size}): $list"
+            }
+
+            // JVM 内存
+            val runtime = java.lang.Runtime.getRuntime()
+            val gc = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()
+            @Suppress("DEPRECATION")
+            val pendingFinalization = java.lang.management.ManagementFactory.getMemoryMXBean().objectPendingFinalizationCount
+
+            val heap = java.lang.management.ManagementFactory.getMemoryMXBean().heapMemoryUsage
+            val nonHeap = java.lang.management.ManagementFactory.getMemoryMXBean().nonHeapMemoryUsage
+
+            fun formatMB(bytes: Long): String {
+                if (bytes < 0) return "-1"
+                return "%.1fMB".format(bytes / 1048576.0)
+            }
+
+            val heapLine = "  堆内存: ${formatMB(heap.committed)} | ${formatMB(heap.init)} | ${formatMB(heap.used)} | ${formatMB(heap.max)}"
+            val nonHeapLine = "非堆内存: ${formatMB(nonHeap.committed)} | ${formatMB(nonHeap.init)} | ${formatMB(nonHeap.used)} | ${formatMB(nonHeap.max)}"
+
+            return buildString {
+                append("正在运行: XkBot v${VERSION}.\n")
+                append("启动时间: $startTimeStr, 已运行 ${uptimeMinutes}分.\n")
+                append('\n')
+                append("权限服务: $permissionInfo\n")
+                append("Onebot 实现信息:\n")
+                append(onebotInfo).append('\n')
+                append('\n')
+                append(pluginInfo).append('\n')
+                append('\n')
+                append("已挂起待回收对象数: $pendingFinalization\n")
+                append("             已提交  |  初始  |  已使用  |   最大\n")
+                append("  $heapLine\n")
+                append("  $nonHeapLine")
+            }
         }
     }
 
