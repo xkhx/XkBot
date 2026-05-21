@@ -349,10 +349,16 @@ public object BootstrapMain {
             )
             // 优先使用 JLine（tab 补全 + 历史记录），不可用时 fallback 到原始 BufferedReader
             if (isJLineAvailable()) {
-                jlineReader = JLineConsoleReader(
-                    registry = commandRegistry,
-                    onExitRequested = { stop() },
-                ).also { it.start() }
+                try {
+                    jlineReader = JLineConsoleReader(
+                        registry = commandRegistry,
+                        onExitRequested = { stop() },
+                    ).also { it.start() }
+                } catch (t: Throwable) {
+                    logger.warn("JLine 初始化失败，fallback 到基础控制台: {}", t.message)
+                    jlineReader = null
+                    consoleReader!!.start()
+                }
             } else {
                 consoleReader!!.start()
             }

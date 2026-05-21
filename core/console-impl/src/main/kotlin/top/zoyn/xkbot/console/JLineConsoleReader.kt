@@ -54,6 +54,12 @@ public class JLineConsoleReader(
         val term = TerminalBuilder.builder()
             .system(true)
             .build()
+        // 如果创建的是 dumb terminal（无法支持补全/行编辑），主动放弃让外层 fallback
+        if (term.type == "dumb" || term.type == "dumb-color") {
+            term.close()
+            running.set(false)
+            throw IllegalStateException("JLine 创建了 dumb terminal，不支持交互功能")
+        }
         terminal = term
 
         val source = ConsoleCommandSource(::printOutput)
