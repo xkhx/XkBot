@@ -74,6 +74,8 @@ public class HikariStorageService(
 
     override fun dataSource(): DataSource = main
 
+    override fun database(): Database = database
+
     override fun pluginDataSource(pluginId: String): DataSource {
         val safe = sanitizeSchemaName(pluginId)
         return if (dialect.supportsSchemaIsolation) {

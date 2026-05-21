@@ -90,6 +90,7 @@ private object StubConfigLoader : ConfigLoader {
 private object StubStorageService : StorageService {
     override fun dataSource(): DataSource = throw UnsupportedOperationException("stub")
     override fun pluginDataSource(pluginId: String): DataSource = throw UnsupportedOperationException("stub")
+    override fun database(): org.jetbrains.exposed.v1.jdbc.Database = throw UnsupportedOperationException("stub")
     override fun kv(): KeyValueStore = throw UnsupportedOperationException("stub")
 }
 

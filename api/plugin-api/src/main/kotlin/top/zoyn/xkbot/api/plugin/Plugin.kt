@@ -75,15 +75,27 @@ public abstract class XkBotPlugin {
      * 注册一条顶层命令。返回根节点，但插件作者**不需要**手动持有它——框架会自动登记到资源表，
      * 在 disable 时统一注销。
      *
+     * [aliases] 可选别名列表，每个别名注册一个同结构的独立节点：
+     * ```kotlin
+     * commands("ping", aliases = listOf("p")) { ... }
+     * // /ping 和 /p 都能触发
+     * ```
+     *
      * 等价于 `context.commands.register(commands(name, block))` 并自动 track。
      */
     public fun commands(
         name: String,
+        aliases: List<String> = emptyList(),
         block: LiteralBuilder.() -> Unit,
     ): LiteralCommandNode<CommandSource> {
         val node = top.zoyn.xkbot.api.command.dsl.commands(name, block)
         val handle = context.commands.register(node)
         resourceScope.track(handle)
+        for (alias in aliases) {
+            val aliasNode = top.zoyn.xkbot.api.command.dsl.commands(alias, block)
+            val aliasHandle = context.commands.register(aliasNode)
+            resourceScope.track(aliasHandle)
+        }
         return node
     }
 

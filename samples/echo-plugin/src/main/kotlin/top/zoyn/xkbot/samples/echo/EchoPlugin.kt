@@ -41,8 +41,8 @@ public class EchoPlugin : XkBotPlugin() {
             override suspend fun getPingCount(): Long = readPingCount()
         })
 
-        // ---- 命令：/ping（带冷却 + 权限 + KV 计数） ----
-        commands("ping") {
+        // ---- 命令：/ping（带冷却 + 权限 + KV 计数 + 别名 /p） ----
+        commands("ping", aliases = listOf("p")) {
             requires { hasPermission("samples.echo.ping") }
             cooldown {
                 user(1.seconds)
