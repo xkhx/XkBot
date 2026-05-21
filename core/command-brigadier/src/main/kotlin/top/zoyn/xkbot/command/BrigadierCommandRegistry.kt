@@ -229,97 +229,84 @@ public class BrigadierCommandRegistry(
     }
 
     /**
-     * 为有子命令但没有 executes 的节点生成命令菜单。
+     * 为有子命令但没有 executes 的节点生成**分层**命令菜单。
+     *
+     * 只展示当前节点的直接子命令（一级），不展开更深层级。
+     * 如果子节点还有更深的子节点且自身没有 executes，追加 `...` 提示。
      *
      * 格式: 
      * ```
-     * XkBot > plugin 命令菜单
-     *   /plugin list - 列出已加载插件
-     *   /plugin load <id>
-     *   /plugin unload <id>
-     *   /plugin reload <id>
+     * XkBot > xi group 命令菜单
+     *   /xi group info (i) <target> - 查看群信息
+     *   /xi group set ...
+     *   /xi group kick <target> - 踢出成员
      * ```
      *
-     * 只展示当前 source 有权限的子路径。全部无权限时返回 null。
+     * 只展示当前 source 有权限的子命令。全部无权限时返回 null。
      */
     private suspend fun buildCommandMenu(
         node: CommandNode<CommandSource>,
         source: CommandSource,
         payload: String,
     ): String? {
-        // 从 payload 提取命令根名（第一个 token）
-        val rootName = payload.split(' ').first()
-        val usages = dispatcher.getSmartUsage(node, source)
-        if (usages.isEmpty()) return null
-
-        // 过滤有权限的子节点，并排除别名节点
-        val filtered = usages.filter { (childNode, _) ->
-            childNode.canUse(source) && !isAliasNode(rootName, childNode)
-        }
-        if (filtered.isEmpty()) return null
+        val menuPath = payload.trim()
+        val children = node.children
+            .filter { it.canUse(source) }
+            .filter { !isAliasNode(menuPath, it) }
+            .sortedWith(compareBy({ if (it is LiteralCommandNode<*>) 0 else 1 }, { it.name }))
+        if (children.isEmpty()) return null
 
         val sb = StringBuilder()
-        sb.append("XkBot > ").append(rootName).append(" 命令菜单")
-        for ((_, usage) in filtered) {
-            sb.append('\n').append("  /").append(rootName).append(' ').append(usage)
-            // 查找别名并合并显示
-            val aliasText = findAliasesFromUsage(rootName, usage)
-            if (aliasText != null) {
-                sb.append(" (").append(aliasText).append(')')
+        sb.append("XkBot > ").append(menuPath).append(" 命令菜单")
+        for (child in children) {
+            sb.append('\n').append("  /").append(menuPath).append(' ')
+            // 节点标签
+            val childLabel = if (child is LiteralCommandNode<*>) child.name else "<${child.name}>"
+            sb.append(childLabel)
+            // 别名合并
+            val aliasText = findAliasesForChild(menuPath, child)
+            if (aliasText != null) sb.append(" (").append(aliasText).append(')')
+            // 如果子节点还有更深层级且自身没有 executes，追加 ... 提示
+            if (child.command == null && child.children.isNotEmpty()) {
+                sb.append(" ...")
             }
-            // 从 usage 字符串提取 literal 路径查找描述
-            val desc = findDescriptionFromUsage(rootName, usage)
-            if (desc != null) {
-                sb.append(" - ").append(desc)
+            // 如果子节点有 argument 子节点且自身有 executes 或只有一层 argument，内联显示参数
+            else if (child.command != null || child.children.any { it !is LiteralCommandNode<*> }) {
+                appendInlineArgs(sb, child)
             }
+            // 描述
+            val path = "$menuPath/${child.name}"
+            val desc = CommandDescriptionRegistry.get(path)
+            if (desc != null) sb.append(" - ").append(desc)
         }
         return sb.toString()
     }
 
+    /** 内联追加直接 argument 子节点（如 `<id>`），用于叶子命令的参数展示。 */
+    private fun appendInlineArgs(sb: StringBuilder, node: CommandNode<CommandSource>) {
+        for (child in node.children) {
+            if (child is LiteralCommandNode<*>) continue
+            sb.append(" <").append(child.name).append('>')
+            // 如果 argument 后面还有 argument，继续追加
+            if (child.command == null && child.children.isNotEmpty()) {
+                appendInlineArgs(sb, child)
+            }
+        }
+    }
+
     /** 判断一个直接子节点是否是别名。 */
-    private fun isAliasNode(rootName: String, childNode: CommandNode<CommandSource>): Boolean {
+    private fun isAliasNode(menuPath: String, childNode: CommandNode<CommandSource>): Boolean {
         val childName = childNode.name ?: return false
-        val path = "$rootName/$childName"
+        val path = "$menuPath/$childName"
         return CommandDescriptionRegistry.isAlias(path)
     }
 
-    /**
-     * 从 usage 中提取第一个 literal 的路径，查找其别名列表。
-     * 返回逗号分隔的别名短名，如 "i, inf"；无别名返回 null。
-     */
-    private fun findAliasesFromUsage(rootName: String, usage: String): String? {
-        val tokens = usage.split(' ')
-        val firstLiteral = tokens.firstOrNull { !it.startsWith('<') && !it.startsWith('[') } ?: return null
-        val path = "$rootName/$firstLiteral"
+    /** 查找子节点的别名列表，返回逗号分隔的短名；无别名返回 null。 */
+    private fun findAliasesForChild(menuPath: String, child: CommandNode<CommandSource>): String? {
+        val path = "$menuPath/${child.name}"
         val aliases = CommandDescriptionRegistry.aliasesOf(path)
         if (aliases.isEmpty()) return null
-        // 别名路径是 "root/alias"，只取最后一段显示
         return aliases.joinToString(", ") { it.substringAfterLast('/') }
-    }
-
-    /**
-     * 从 smartUsage 的 usage 字符串中提取 literal 部分，逐级尝试匹配描述。
-     *
-     * 例如 rootName="xi", usage="group info <target>"
-     * 尝试顺序: "xi/group/info" → "xi/group" → null
-     * 取最深匹配的描述。
-     */
-    private fun findDescriptionFromUsage(rootName: String, usage: String): String? {
-        val tokens = usage.split(' ')
-        // 收集连续的 literal token（不以 < 或 [ 开头的）
-        val literals = mutableListOf<String>()
-        for (token in tokens) {
-            if (token.startsWith('<') || token.startsWith('[')) break
-            literals += token
-        }
-        if (literals.isEmpty()) return null
-        // 从最深路径开始尝试
-        for (i in literals.size downTo 1) {
-            val path = rootName + "/" + literals.subList(0, i).joinToString("/")
-            val desc = CommandDescriptionRegistry.get(path)
-            if (desc != null) return desc
-        }
-        return null
     }
 
     private fun removeChild(name: String) {
