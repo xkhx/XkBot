@@ -569,6 +569,34 @@ features {
 }
 ```
 
+### 保存配置
+
+修改配置后调用 `saveConfig()` 把当前值写回文件：
+
+```kotlin
+// data class 配置（推荐）：用 copy() 修改后保存
+config = config.copy(greeting = "新问候语", maxRetries = 5)
+saveConfig()
+
+// 只保存特定 @Config(key = "database") 字段
+saveConfig("database")
+```
+
+如果希望直接 `config.xx = xxx` 修改，配置类可以用普通 class + `var`：
+
+```kotlin
+class MyConfig(
+    var greeting: String = "你好",
+    var maxRetries: Int = 3,
+)
+
+// 直接修改后保存
+config.greeting = "新问候语"
+saveConfig()
+```
+
+注意：普通 class 会失去 data class 的 `copy()`/`equals()`/`toString()` 便利，且 Hoplite 对普通 class 的支持不如 data class 稳定。大多数场景推荐 data class + `copy()`。
+
 ---
 
 ## 6. 存储系统
