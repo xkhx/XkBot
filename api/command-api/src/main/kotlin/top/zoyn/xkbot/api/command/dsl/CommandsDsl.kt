@@ -46,7 +46,7 @@ public fun commands(
     block: LiteralBuilder.() -> Unit,
 ): LiteralCommandNode<CommandSource> {
     val builder = LiteralArgumentBuilder.literal<CommandSource>(name)
-    val lb = LiteralBuilder(builder).apply(block)
+    val lb = LiteralBuilder(builder, pathPrefix = name).apply(block)
     val root = builder.build()
     lb.applyCooldownsTo(root)
     // 注册描述（如果 DSL 里设置了）
@@ -76,6 +76,7 @@ internal class CooldownAttachment {
 @CommandDsl
 public class LiteralBuilder(
     private val raw: LiteralArgumentBuilder<CommandSource>,
+    private val pathPrefix: String = "",
 ) {
     private val attachment = CooldownAttachment()
 
@@ -90,9 +91,12 @@ public class LiteralBuilder(
 
     public fun literal(name: String, block: LiteralBuilder.() -> Unit) {
         val child = LiteralArgumentBuilder.literal<CommandSource>(name)
-        val sub = LiteralBuilder(child).apply(block)
+        val childPath = if (pathPrefix.isEmpty()) name else "$pathPrefix/$name"
+        val sub = LiteralBuilder(child, pathPrefix = childPath).apply(block)
         val node = child.build()
         sub.applyCooldownsTo(node)
+        // 注册子命令描述
+        sub.descriptionText?.let { CommandDescriptionRegistry.register(childPath, it) }
         raw.then(node)
     }
 

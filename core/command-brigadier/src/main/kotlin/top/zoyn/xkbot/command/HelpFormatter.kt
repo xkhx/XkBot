@@ -35,7 +35,13 @@ public object HelpFormatter {
     /**
      * 渲染有权限的命令一览。
      *
-     * 格式: `/name (别名1, 别名2) - 描述`（无别名时不显示括号，无描述时不显示 `-`）。
+     * 格式: 
+     * ```
+     * XkBot > 命令菜单
+     *   /name (别名1, 别名2) - 描述
+     *   /name2 - 描述
+     * ```
+     *
      * 别名命令不单独列出。[source] 用于权限过滤。
      */
     public suspend fun renderOverview(dispatcher: CommandDispatcher<CommandSource>, source: CommandSource): String {
@@ -45,8 +51,8 @@ public object HelpFormatter {
             .filter { node -> node.canUse(source) }
             .filter { node -> !CommandDescriptionRegistry.isAlias(node.name) }
             .sortedBy { it.name }
-            .map { node -> formatCommandLine(node.name, descriptions) }
-        return if (rows.isEmpty()) "（无可用命令）" else rows.joinToString("\n")
+            .map { node -> "  " + formatCommandLine(node.name, descriptions) }
+        return if (rows.isEmpty()) "（无可用命令）" else "XkBot > 命令菜单\n" + rows.joinToString("\n")
     }
 
     /**
@@ -58,8 +64,8 @@ public object HelpFormatter {
             .filterIsInstance<LiteralCommandNode<CommandSource>>()
             .filter { node -> !CommandDescriptionRegistry.isAlias(node.name) }
             .sortedBy { it.name }
-            .map { node -> formatCommandLine(node.name, descriptions) }
-        return if (rows.isEmpty()) "（无可用命令）" else rows.joinToString("\n")
+            .map { node -> "  " + formatCommandLine(node.name, descriptions) }
+        return if (rows.isEmpty()) "（无可用命令）" else "XkBot > 命令菜单\n" + rows.joinToString("\n")
     }
 
     private fun formatCommandLine(name: String, descriptions: Map<String, String>): String {

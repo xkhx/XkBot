@@ -9,6 +9,7 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder
 import com.mojang.brigadier.tree.LiteralCommandNode
 import kotlinx.coroutines.runBlocking
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
 import top.zoyn.xkbot.api.plugin.PluginDescription
 import java.util.concurrent.CompletableFuture
 
@@ -37,6 +38,13 @@ public object ConsoleBuiltinCommands {
         onUnload: suspend (id: String) -> String,
         onReload: suspend (id: String) -> String,
     ): LiteralCommandNode<CommandSource> {
+        // 注册子命令描述（供命令菜单展示）
+        CommandDescriptionRegistry.register("plugin", "插件管理")
+        CommandDescriptionRegistry.register("plugin/list", "列出已加载插件")
+        CommandDescriptionRegistry.register("plugin/load", "加载新插件")
+        CommandDescriptionRegistry.register("plugin/unload", "卸载插件")
+        CommandDescriptionRegistry.register("plugin/reload", "重载插件")
+
         // 建议已加载的插件 id（用于 unload / reload）
         val loadedIdSuggestions = { _: CommandContext<CommandSource>, builder: SuggestionsBuilder ->
             descriptionsProvider().forEach { builder.suggest(it.id) }

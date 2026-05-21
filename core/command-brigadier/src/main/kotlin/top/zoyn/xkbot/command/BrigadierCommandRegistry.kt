@@ -8,6 +8,7 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import com.mojang.brigadier.exceptions.CommandSyntaxException
 import com.mojang.brigadier.tree.CommandNode
 import com.mojang.brigadier.tree.LiteralCommandNode
+import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.CommandSource
@@ -97,6 +98,16 @@ public class BrigadierCommandRegistry(
         return try {
             ExecuteResult.Executed(dispatcher.execute(parse))
         } catch (ex: CommandSyntaxException) {
+            // 如果最深匹配节点有子节点（用户输入了父命令但没给子命令/参数），
+            // 自动生成命令菜单回复，而不是返回冷冰冰的语法错误。
+            val deepestNode = nodes.lastOrNull()?.node
+            if (deepestNode != null && deepestNode.children.isNotEmpty()) {
+                val menu = buildCommandMenu(deepestNode, source, payload)
+                if (menu != null) {
+                    source.reply(menu)
+                    return ExecuteResult.Executed(1)
+                }
+            }
             ExecuteResult.Failed(ex)
         } catch (ex: Throwable) {
             ExecuteResult.Failed(ex)
@@ -209,6 +220,57 @@ public class BrigadierCommandRegistry(
             }
         help.then(nameArg)
         return help.build()
+    }
+
+    /**
+     * 为有子命令但没有 executes 的节点生成命令菜单。
+     *
+     * 格式: 
+     * ```
+     * XkBot > plugin 命令菜单
+     *   /plugin list - 列出已加载插件
+     *   /plugin load <id>
+     *   /plugin unload <id>
+     *   /plugin reload <id>
+     * ```
+     *
+     * 只展示当前 source 有权限的子路径。全部无权限时返回 null。
+     */
+    private suspend fun buildCommandMenu(
+        node: CommandNode<CommandSource>,
+        source: CommandSource,
+        payload: String,
+    ): String? {
+        // 从 payload 提取命令根名（第一个 token）
+        val rootName = payload.split(' ').first()
+        val usages = dispatcher.getSmartUsage(node, source)
+        if (usages.isEmpty()) return null
+
+        // 过滤有权限的子节点
+        val filtered = usages.filter { (childNode, _) -> childNode.canUse(source) }
+        if (filtered.isEmpty()) return null
+
+        val sb = StringBuilder()
+        sb.append("XkBot > ").append(rootName).append(" 命令菜单")
+        for ((childNode, usage) in filtered) {
+            sb.append('\n').append("  /").append(rootName).append(' ').append(usage)
+            // 尝试查找子命令描述
+            val childPath = buildChildPath(rootName, childNode)
+            val desc = if (childPath != null) CommandDescriptionRegistry.get(childPath) else null
+            if (desc != null) {
+                sb.append(" - ").append(desc)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 从 smartUsage 的 childNode 推导注册路径。
+     * smartUsage 返回的 key 是直接子节点，路径为 `rootName/childNodeName`。
+     */
+    private fun buildChildPath(rootName: String, childNode: CommandNode<CommandSource>): String? {
+        val childName = childNode.name ?: return null
+        return "$rootName/$childName"
     }
 
     private fun removeChild(name: String) {
