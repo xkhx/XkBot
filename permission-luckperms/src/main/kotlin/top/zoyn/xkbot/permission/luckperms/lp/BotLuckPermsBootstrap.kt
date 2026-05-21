@@ -93,7 +93,13 @@ internal class BotLuckPermsBootstrap(
 
     override fun getPlayer(uniqueId: UUID): Optional<*> = Optional.empty<Any>()
 
-    override fun lookupUniqueId(username: String): Optional<UUID> = Optional.empty()
+    override fun lookupUniqueId(username: String): Optional<UUID> {
+        // LP /lp user <qq> 命令传入 QQ 号字符串，转成框架的 UUID 映射
+        val qq = username.toLongOrNull() ?: return Optional.empty()
+        return Optional.of(
+            UUID.nameUUIDFromBytes("xkbot:qq-user:$qq".toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+        )
+    }
 
     override fun lookupUsername(uniqueId: UUID): Optional<String> = Optional.empty()
 
