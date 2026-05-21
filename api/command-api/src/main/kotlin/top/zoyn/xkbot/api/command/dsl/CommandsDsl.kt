@@ -14,6 +14,8 @@ import com.mojang.brigadier.tree.CommandNode
 import com.mojang.brigadier.tree.LiteralCommandNode
 import kotlinx.coroutines.runBlocking
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.ConsoleCommandSource
+import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownNodeRegistry
 import top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec
@@ -155,6 +157,34 @@ public class LiteralBuilder(
         }
     }
 
+    /**
+     * 仅用户（群消息/私聊）可执行。控制台执行时回复提示，命令仍在菜单中可见。
+     */
+    public fun executesUser(handler: suspend (source: MessageCommandSource) -> Int) {
+        raw.executes { ctx ->
+            val src = ctx.source
+            if (src !is MessageCommandSource) {
+                runBlocking { src.reply("该命令仅限用户使用") }
+                return@executes 0
+            }
+            runBlocking { handler(src) }
+        }
+    }
+
+    /**
+     * 仅控制台可执行。用户执行时回复提示，命令仍在菜单中可见。
+     */
+    public fun executesConsole(handler: suspend (source: ConsoleCommandSource) -> Int) {
+        raw.executes { ctx ->
+            val src = ctx.source
+            if (src !is ConsoleCommandSource) {
+                runBlocking { src.reply("该命令仅限控制台使用") }
+                return@executes 0
+            }
+            runBlocking { handler(src) }
+        }
+    }
+
     internal fun applyCooldownsTo(node: CommandNode<CommandSource>) {
         if (!attachment.isEmpty()) attachment.applyTo(node)
     }
@@ -216,6 +246,30 @@ public class ArgBuilder<T : Any>(
 
     public fun executes(handler: suspend (CommandContext<CommandSource>) -> Int) {
         raw.executes { ctx ->
+            runBlocking { handler(ctx) }
+        }
+    }
+
+    /** 仅用户可执行。控制台执行时回复提示。 */
+    public fun executesUser(handler: suspend (CommandContext<CommandSource>) -> Int) {
+        raw.executes { ctx ->
+            val src = ctx.source
+            if (src !is MessageCommandSource) {
+                runBlocking { src.reply("该命令仅限用户使用") }
+                return@executes 0
+            }
+            runBlocking { handler(ctx) }
+        }
+    }
+
+    /** 仅控制台可执行。用户执行时回复提示。 */
+    public fun executesConsole(handler: suspend (CommandContext<CommandSource>) -> Int) {
+        raw.executes { ctx ->
+            val src = ctx.source
+            if (src !is ConsoleCommandSource) {
+                runBlocking { src.reply("该命令仅限控制台使用") }
+                return@executes 0
+            }
             runBlocking { handler(ctx) }
         }
     }
