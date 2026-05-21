@@ -252,22 +252,49 @@ public class BrigadierCommandRegistry(
         val usages = dispatcher.getSmartUsage(node, source)
         if (usages.isEmpty()) return null
 
-        // 过滤有权限的子节点
-        val filtered = usages.filter { (childNode, _) -> childNode.canUse(source) }
+        // 过滤有权限的子节点，并排除别名节点
+        val filtered = usages.filter { (childNode, _) ->
+            childNode.canUse(source) && !isAliasNode(rootName, childNode)
+        }
         if (filtered.isEmpty()) return null
 
         val sb = StringBuilder()
         sb.append("XkBot > ").append(rootName).append(" 命令菜单")
         for ((_, usage) in filtered) {
             sb.append('\n').append("  /").append(rootName).append(' ').append(usage)
+            // 查找别名并合并显示
+            val aliasText = findAliasesFromUsage(rootName, usage)
+            if (aliasText != null) {
+                sb.append(" (").append(aliasText).append(')')
+            }
             // 从 usage 字符串提取 literal 路径查找描述
-            // 例如 usage = "group info <target>" → 尝试 "xi/group/info"、"xi/group"
             val desc = findDescriptionFromUsage(rootName, usage)
             if (desc != null) {
                 sb.append(" - ").append(desc)
             }
         }
         return sb.toString()
+    }
+
+    /** 判断一个直接子节点是否是别名。 */
+    private fun isAliasNode(rootName: String, childNode: CommandNode<CommandSource>): Boolean {
+        val childName = childNode.name ?: return false
+        val path = "$rootName/$childName"
+        return CommandDescriptionRegistry.isAlias(path)
+    }
+
+    /**
+     * 从 usage 中提取第一个 literal 的路径，查找其别名列表。
+     * 返回逗号分隔的别名短名，如 "i, inf"；无别名返回 null。
+     */
+    private fun findAliasesFromUsage(rootName: String, usage: String): String? {
+        val tokens = usage.split(' ')
+        val firstLiteral = tokens.firstOrNull { !it.startsWith('<') && !it.startsWith('[') } ?: return null
+        val path = "$rootName/$firstLiteral"
+        val aliases = CommandDescriptionRegistry.aliasesOf(path)
+        if (aliases.isEmpty()) return null
+        // 别名路径是 "root/alias"，只取最后一段显示
+        return aliases.joinToString(", ") { it.substringAfterLast('/') }
     }
 
     /**

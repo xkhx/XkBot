@@ -89,7 +89,7 @@ public class LiteralBuilder(
         descriptionText = text
     }
 
-    public fun literal(name: String, block: LiteralBuilder.() -> Unit) {
+    public fun literal(name: String, aliases: List<String> = emptyList(), block: LiteralBuilder.() -> Unit) {
         val child = LiteralArgumentBuilder.literal<CommandSource>(name)
         val childPath = if (pathPrefix.isEmpty()) name else "$pathPrefix/$name"
         val sub = LiteralBuilder(child, pathPrefix = childPath).apply(block)
@@ -98,6 +98,17 @@ public class LiteralBuilder(
         // 注册子命令描述
         sub.descriptionText?.let { CommandDescriptionRegistry.register(childPath, it) }
         raw.then(node)
+        // 别名: 注册同结构的独立子节点
+        for (alias in aliases) {
+            val aliasChild = LiteralArgumentBuilder.literal<CommandSource>(alias)
+            val aliasPath = if (pathPrefix.isEmpty()) alias else "$pathPrefix/$alias"
+            val aliasSub = LiteralBuilder(aliasChild, pathPrefix = aliasPath).apply(block)
+            val aliasNode = aliasChild.build()
+            aliasSub.applyCooldownsTo(aliasNode)
+            // 标记为别名
+            CommandDescriptionRegistry.registerAlias(aliasPath, childPath)
+            raw.then(aliasNode)
+        }
     }
 
     public fun <T : Any> argument(
