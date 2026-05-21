@@ -91,10 +91,12 @@ public abstract class XkBotPlugin {
         val node = top.zoyn.xkbot.api.command.dsl.commands(name, block)
         val handle = context.commands.register(node)
         resourceScope.track(handle)
+        resourceScope.trackCommandName(name)
         for (alias in aliases) {
             val aliasNode = top.zoyn.xkbot.api.command.dsl.commands(alias, block)
             val aliasHandle = context.commands.register(aliasNode)
             resourceScope.track(aliasHandle)
+            resourceScope.trackCommandName(alias)
             top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry.registerAlias(alias, name)
         }
         return node

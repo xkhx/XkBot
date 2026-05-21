@@ -23,6 +23,9 @@ import top.zoyn.xkbot.permission.DefaultPermissionManager
 import top.zoyn.xkbot.permission.DefaultProviderEnv
 import top.zoyn.xkbot.permission.SimplePermissionRegistry
 import top.zoyn.xkbot.plugin.JarPluginManager
+import top.zoyn.xkbot.plugin.PluginLoadResult
+import top.zoyn.xkbot.plugin.PluginReloadResult
+import top.zoyn.xkbot.plugin.PluginUnloadResult
 import top.zoyn.xkbot.protocol.onebot.OneBotAdapter
 import top.zoyn.xkbot.storage.HikariStorageService
 import java.nio.file.Files
@@ -158,7 +161,7 @@ public object BootstrapMain {
         private var pluginManager: JarPluginManager? = null
         private var messageDispatcher: MessageDispatcher? = null
         private var consoleReader: ConsoleCommandReader? = null
-        private var pluginsCommandHandle: AutoCloseable? = null
+        private var pluginCommandHandle: AutoCloseable? = null
         private var lpCommandHandle: AutoCloseable? = null
 
         suspend fun start() {
@@ -311,9 +314,14 @@ public object BootstrapMain {
                 it.enableAll()
             }
 
-            // 7. 控制台命令: 注册 plugins 内置命令，启动 stdin reader
-            pluginsCommandHandle = commandRegistry.register(
-                ConsoleBuiltinCommands.plugins { pluginManager?.loadedDescriptions().orEmpty() }
+            // 7. 控制台命令: 注册 plugin 内置命令，启动 stdin reader
+            pluginCommandHandle = commandRegistry.register(
+                ConsoleBuiltinCommands.plugin(
+                    descriptionsProvider = { pluginManager?.loadedDescriptions().orEmpty() },
+                    onLoad = { id -> formatLoadResult(id, pluginManager!!.loadPlugin(id)) },
+                    onUnload = { id -> formatUnloadResult(id, pluginManager!!.unloadPlugin(id)) },
+                    onReload = { id -> formatReloadResult(id, pluginManager!!.reloadPlugin(id)) },
+                )
             )
             consoleReader = ConsoleCommandReader(
                 registry = commandRegistry,
@@ -328,7 +336,7 @@ public object BootstrapMain {
             context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPING)
             consoleReader?.stop()
             messageDispatcher?.stop()
-            pluginsCommandHandle?.runCatching { close() }
+            pluginCommandHandle?.runCatching { close() }
             lpCommandHandle?.runCatching { close() }
             pluginManager?.disableAll()
             configWatchService?.runCatching { close() }
@@ -349,6 +357,27 @@ public object BootstrapMain {
             val first = context.bots.firstOrNull()?.client
             if (first != null) return first
             return NoopBotClient()
+        }
+
+        private fun formatLoadResult(id: String, result: PluginLoadResult): String = when (result) {
+            is PluginLoadResult.Success -> "插件 $id 加载成功"
+            is PluginLoadResult.NotFound -> "plugins/ 目录下找不到 id 为 $id 的插件 jar"
+            is PluginLoadResult.AlreadyLoaded -> "插件 $id 已加载，如需重载请使用 /plugin reload $id"
+            is PluginLoadResult.MissingDependency -> "插件 $id 缺少依赖: ${result.missing.joinToString(", ")}"
+            is PluginLoadResult.Failed -> "插件 $id 加载失败: ${result.cause.message}"
+        }
+
+        private fun formatUnloadResult(id: String, result: PluginUnloadResult): String = when (result) {
+            is PluginUnloadResult.Success -> "插件 $id 已卸载"
+            is PluginUnloadResult.NotFound -> "插件 $id 未加载"
+            is PluginUnloadResult.DependedBy -> "无法卸载 $id: 被以下插件依赖: ${result.dependents.joinToString(", ")}"
+            is PluginUnloadResult.Failed -> "插件 $id 卸载失败: ${result.cause.message}"
+        }
+
+        private fun formatReloadResult(id: String, result: PluginReloadResult): String = when (result) {
+            is PluginReloadResult.Success -> "插件 $id 重载成功"
+            is PluginReloadResult.UnloadFailed -> "插件 $id 重载失败（卸载阶段）: ${formatUnloadResult(id, result.reason)}"
+            is PluginReloadResult.LoadFailed -> "插件 $id 重载失败（加载阶段）: ${formatLoadResult(id, result.reason)}"
         }
     }
 

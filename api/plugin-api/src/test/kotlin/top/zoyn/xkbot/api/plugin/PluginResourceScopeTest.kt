@@ -70,4 +70,18 @@ class PluginResourceScopeTest {
         plugin.injectContext(ctx)
         assertThrows(IllegalStateException::class.java) { plugin.injectContext(ctx) }
     }
+
+    @Test
+    fun `trackCommandName 记录命令名并在 closeAll 后清空`() {
+        val scope = PluginResourceScope("test")
+        scope.trackCommandName("ping")
+        scope.trackCommandName("p")
+        scope.trackCommandName("echo")
+
+        assertEquals(listOf("ping", "p", "echo"), scope.commandNames)
+
+        scope.closeAll()
+
+        assertEquals(emptyList<String>(), scope.commandNames, "closeAll 后命令名列表应清空")
+    }
 }

@@ -52,9 +52,19 @@ public class MessageDispatcher(
         registration = null
     }
 
+    private fun String.trimCommandPrefixPadding(): String {
+        var value = trimStart()
+        while (value.startsWith(MessagePayloadEncoding.PLACEHOLDER_SENTINEL)) {
+            val end = value.indexOf(MessagePayloadEncoding.PLACEHOLDER_SENTINEL, startIndex = 1)
+            if (end <= 0) break
+            value = value.substring(end + 1).trimStart()
+        }
+        return value
+    }
+
     private suspend fun onMessage(event: MessageEvent) {
         val (rawWithPlaceholders, segmentRefs) = MessagePayloadEncoding.encodeWithPlaceholders(event.message)
-        val raw = rawWithPlaceholders.trimStart()
+        val raw = rawWithPlaceholders.trimCommandPrefixPadding()
         val matched = prefixes.firstOrNull { raw.startsWith(it) } ?: return
         val payload = raw.removePrefix(matched).trim()
         if (payload.isEmpty()) return

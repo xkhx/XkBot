@@ -21,6 +21,8 @@ public data class PermissionDeclaration(
  */
 public interface PermissionRegistry {
     public fun register(permission: PermissionDeclaration)
+    /** 移除指定节点的权限声明。插件热卸载时由框架调用。 */
+    public fun unregister(node: String) {}
     public fun defaultValue(node: String): Boolean?
     public fun all(): List<PermissionDeclaration>
 }

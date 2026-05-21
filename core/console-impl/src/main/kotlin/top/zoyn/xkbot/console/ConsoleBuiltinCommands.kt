@@ -1,7 +1,9 @@
 package top.zoyn.xkbot.console
 
 import com.mojang.brigadier.Command
+import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
+import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.tree.LiteralCommandNode
 import kotlinx.coroutines.runBlocking
 import top.zoyn.xkbot.api.command.CommandSource
@@ -9,31 +11,89 @@ import top.zoyn.xkbot.api.plugin.PluginDescription
 
 /**
  * 控制台内置命令。每个函数返回一个 [LiteralCommandNode]，由 BootstrapMain 注册到全局 dispatcher。
- *
- * 也可以通过 [registerAll] 一次性把所有命令注册进来。
  */
 public object ConsoleBuiltinCommands {
 
     /**
-     * `plugins`: 列出已加载插件的 `id v<version> by <authors>`。
+     * `plugin` 命令树: 插件热加载管理。
+     *
+     * 子命令: 
+     * - `/plugin list` — 列出已加载插件
+     * - `/plugin load <id>` — 加载新插件
+     * - `/plugin unload <id>` — 卸载插件
+     * - `/plugin reload <id>` — 重载插件
+     *
+     * @param descriptionsProvider 获取当前已加载插件列表
+     * @param onLoad 加载指定 id 的插件，返回人类可读的结果消息
+     * @param onUnload 卸载指定 id 的插件，返回人类可读的结果消息
+     * @param onReload 重载指定 id 的插件，返回人类可读的结果消息
      */
-    public fun plugins(
+    public fun plugin(
         descriptionsProvider: () -> List<PluginDescription>,
+        onLoad: suspend (id: String) -> String,
+        onUnload: suspend (id: String) -> String,
+        onReload: suspend (id: String) -> String,
     ): LiteralCommandNode<CommandSource> {
-        return LiteralArgumentBuilder.literal<CommandSource>("plugins")
-            .executes { ctx ->
-                val list = descriptionsProvider()
-                val text = if (list.isEmpty()) {
-                    "（无已加载插件）"
-                } else {
-                    list.joinToString("\n") { d ->
-                        val authors = if (d.authors.isEmpty()) "" else " by " + d.authors.joinToString(", ")
-                        "${d.id} v${d.version}$authors"
+        return LiteralArgumentBuilder.literal<CommandSource>("plugin")
+            // /plugin list
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("list")
+                    .executes { ctx ->
+                        val list = descriptionsProvider()
+                        val text = if (list.isEmpty()) {
+                            "（无已加载插件）"
+                        } else {
+                            "已加载 ${list.size} 个插件:\n" + list.joinToString("\n") { d ->
+                                val authors = if (d.authors.isEmpty()) "" else " by " + d.authors.joinToString(", ")
+                                "  ${d.id} v${d.version}$authors"
+                            }
+                        }
+                        runBlocking { ctx.source.reply(text) }
+                        Command.SINGLE_SUCCESS
                     }
-                }
-                runBlocking { ctx.source.reply(text) }
-                Command.SINGLE_SUCCESS
-            }
+            )
+            // /plugin load <id>
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("load")
+                    .then(
+                        com.mojang.brigadier.builder.RequiredArgumentBuilder
+                            .argument<CommandSource, String>("id", StringArgumentType.word())
+                            .executes { ctx: CommandContext<CommandSource> ->
+                                val id = StringArgumentType.getString(ctx, "id")
+                                val result = runBlocking { onLoad(id) }
+                                runBlocking { ctx.source.reply(result) }
+                                Command.SINGLE_SUCCESS
+                            }
+                    )
+            )
+            // /plugin unload <id>
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("unload")
+                    .then(
+                        com.mojang.brigadier.builder.RequiredArgumentBuilder
+                            .argument<CommandSource, String>("id", StringArgumentType.word())
+                            .executes { ctx: CommandContext<CommandSource> ->
+                                val id = StringArgumentType.getString(ctx, "id")
+                                val result = runBlocking { onUnload(id) }
+                                runBlocking { ctx.source.reply(result) }
+                                Command.SINGLE_SUCCESS
+                            }
+                    )
+            )
+            // /plugin reload <id>
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("reload")
+                    .then(
+                        com.mojang.brigadier.builder.RequiredArgumentBuilder
+                            .argument<CommandSource, String>("id", StringArgumentType.word())
+                            .executes { ctx: CommandContext<CommandSource> ->
+                                val id = StringArgumentType.getString(ctx, "id")
+                                val result = runBlocking { onReload(id) }
+                                runBlocking { ctx.source.reply(result) }
+                                Command.SINGLE_SUCCESS
+                            }
+                    )
+            )
             .build()
     }
 }

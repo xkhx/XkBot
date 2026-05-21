@@ -2,6 +2,7 @@ package top.zoyn.xkbot.api.plugin
 
 import org.slf4j.Logger
 import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * 单个插件运行期内通过框架 DSL / 工厂注册的资源 handle 表。
@@ -19,11 +20,20 @@ public class PluginResourceScope(
 ) {
 
     private val closeables = ConcurrentLinkedDeque<AutoCloseable>()
+    private val _commandNames = CopyOnWriteArrayList<String>()
+
+    /** 该插件注册的顶层命令名（含别名）。热卸载时用于清理 CommandDescriptionRegistry。 */
+    public val commandNames: List<String> get() = _commandNames.toList()
 
     /** 登记一个 [AutoCloseable]，并返回原对象方便链式使用。 */
     public fun <T : AutoCloseable> track(closeable: T): T {
         closeables.addLast(closeable)
         return closeable
+    }
+
+    /** 登记一个命令名（含别名），热卸载时框架据此清理命令描述注册表。 */
+    public fun trackCommandName(name: String) {
+        _commandNames.add(name)
     }
 
     /**
@@ -40,6 +50,7 @@ public class PluginResourceScope(
                 logger?.warn("插件 {} 资源关闭失败: {}", pluginId, t.message, t)
             }
         }
+        _commandNames.clear()
     }
 
     /** 当前已登记的资源数量；调试用。 */

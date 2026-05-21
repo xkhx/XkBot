@@ -17,6 +17,10 @@ public class SimplePermissionRegistry : PermissionRegistry {
         map[permission.node] = permission
     }
 
+    override fun unregister(node: String) {
+        map.remove(node)
+    }
+
     override fun defaultValue(node: String): Boolean? = map[node]?.defaultValue
 
     override fun all(): List<PermissionDeclaration> = map.values.sortedBy { it.node }

@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.BotClient
 import top.zoyn.xkbot.api.command.CommandRegistry
+import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
 import top.zoyn.xkbot.api.config.ConfigLoader
 import top.zoyn.xkbot.api.config.ConfigSerializer
 import top.zoyn.xkbot.api.event.EventBus
@@ -34,6 +35,11 @@ import kotlin.io.path.extension
  *   该阶段才推荐 `commands(...)` / `on<E> {}` / 启动协程。
  * - [disableAll]: 反向拓扑顺序逐个调 `onDisable()`，然后框架统一 `resourceScope.closeAll()`，
  *   关闭通过基类 helper / context 注册的命令、事件订阅、服务、配置 reload hook 等。
+ *
+ * 热加载: 
+ * - [loadPlugin]: 运行时加载单个新插件（从 plugins/ 目录扫描）。
+ * - [unloadPlugin]: 运行时卸载单个插件（检查硬依赖）。
+ * - [reloadPlugin]: 卸载后重新加载同一插件。
  */
 public class JarPluginManager(
     private val pluginsDirectory: Path,
@@ -58,7 +64,9 @@ public class JarPluginManager(
     /**
      * 列出当前已加载的插件描述符快照。供控制台命令等只读用途。
      */
-    public fun loadedDescriptions(): List<PluginDescription> = loaded.map { it.description }
+    public fun loadedDescriptions(): List<PluginDescription> = synchronized(loaded) {
+        loaded.map { it.description }
+    }
 
     public suspend fun loadAll() {
         if (!pluginsDirectory.exists()) {
@@ -76,7 +84,8 @@ public class JarPluginManager(
     }
 
     public suspend fun enableAll() {
-        for (entry in loaded) {
+        val snapshot = synchronized(loaded) { loaded.toList() }
+        for (entry in snapshot) {
             logger.info("启用插件 {} v{}", entry.description.id, entry.description.version)
             runCatching { entry.instance.onEnable() }
                 .onFailure { logger.error("启用插件 {} 失败", entry.description.id, it) }
@@ -84,26 +93,147 @@ public class JarPluginManager(
     }
 
     public suspend fun disableAll() {
-        for (entry in loaded.asReversed()) {
-            logger.info("禁用插件 {}", entry.description.id)
-            runCatching { entry.instance.onDisable() }
-                .onFailure { logger.warn("禁用插件 {} 失败", entry.description.id, it) }
-            // 框架统一回收: 命令、事件订阅、服务、配置 reload hook 等
-            runCatching { entry.resourceScope.closeAll() }
-                .onFailure { logger.warn("插件 {} 资源回收失败", entry.description.id, it) }
-            entry.configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
-            try {
-                entry.classLoader.close()
-            } catch (_: Throwable) {
-                // ignore
-            }
+        val snapshot = synchronized(loaded) { loaded.toList().asReversed() }
+        for (entry in snapshot) {
+            disableOne(entry)
         }
-        loaded.clear()
+        synchronized(loaded) { loaded.clear() }
     }
 
+    // ======================== 热加载 API ========================
+
+    /**
+     * 运行时卸载指定 id 的插件。
+     *
+     * 如果有其他已加载插件硬依赖（`depends`）该插件，拒绝卸载并返回 [PluginUnloadResult.DependedBy]。
+     * softDepends 不阻止卸载，但会打 warn 日志。
+     */
+    public suspend fun unloadPlugin(id: String): PluginUnloadResult {
+        val entry: Loaded
+        synchronized(loaded) {
+            entry = loaded.find { it.description.id == id }
+                ?: return PluginUnloadResult.NotFound
+
+            // 硬依赖检查
+            val dependents = loaded
+                .filter { it.description.id != id && id in it.description.depends }
+                .map { it.description.id }
+            if (dependents.isNotEmpty()) {
+                return PluginUnloadResult.DependedBy(dependents)
+            }
+
+            // softDepends 警告
+            val softDependents = loaded
+                .filter { it.description.id != id && id in it.description.softDepends }
+                .map { it.description.id }
+            if (softDependents.isNotEmpty()) {
+                logger.warn("插件 {} 被以下插件软依赖，卸载后它们可能受影响: {}", id, softDependents)
+            }
+
+            loaded.remove(entry)
+        }
+
+        return try {
+            disableOne(entry)
+            PluginUnloadResult.Success
+        } catch (t: Throwable) {
+            logger.error("卸载插件 {} 过程中发生异常", id, t)
+            PluginUnloadResult.Failed(t)
+        }
+    }
+
+    /**
+     * 运行时加载指定 id 的新插件。
+     *
+     * 从 [pluginsDirectory] 扫描 jar，找到 `xkbot-plugin.json` 中 id 匹配的那个。
+     * 加载后会依次执行 onLoad → onEnable。
+     */
+    public suspend fun loadPlugin(id: String): PluginLoadResult {
+        synchronized(loaded) {
+            if (loaded.any { it.description.id == id }) {
+                return PluginLoadResult.AlreadyLoaded
+            }
+        }
+
+        // 扫描 plugins/ 找目标 jar
+        val record = scanRecords().find { it.description.id == id }
+            ?: return PluginLoadResult.NotFound
+
+        // 依赖检查
+        val loadedIds = synchronized(loaded) { loaded.map { it.description.id }.toSet() }
+        val missing = record.description.depends.filter { it !in loadedIds }
+        if (missing.isNotEmpty()) {
+            return PluginLoadResult.MissingDependency(missing)
+        }
+
+        return try {
+            loadOne(record)
+            // 找到刚加载的 entry 并 enable
+            val entry = synchronized(loaded) { loaded.find { it.description.id == id } }
+            if (entry != null) {
+                logger.info("启用插件 {} v{}", entry.description.id, entry.description.version)
+                entry.instance.onEnable()
+            }
+            PluginLoadResult.Success
+        } catch (t: Throwable) {
+            logger.error("加载插件 {} 失败", id, t)
+            // 如果 loadOne 成功但 onEnable 失败，需要清理
+            synchronized(loaded) {
+                loaded.find { it.description.id == id }?.let { entry ->
+                    loaded.remove(entry)
+                    runCatching { entry.resourceScope.closeAll() }
+                    entry.configCloseables.forEach { c -> runCatching { c.close() } }
+                    runCatching { entry.classLoader.close() }
+                }
+            }
+            PluginLoadResult.Failed(t)
+        }
+    }
+
+    /**
+     * 运行时重载指定 id 的插件（卸载 → 重新加载）。
+     */
+    public suspend fun reloadPlugin(id: String): PluginReloadResult {
+        val unloadResult = unloadPlugin(id)
+        if (unloadResult != PluginUnloadResult.Success) {
+            return PluginReloadResult.UnloadFailed(unloadResult)
+        }
+        val loadResult = loadPlugin(id)
+        if (loadResult != PluginLoadResult.Success) {
+            return PluginReloadResult.LoadFailed(loadResult)
+        }
+        return PluginReloadResult.Success
+    }
+
+    // ======================== 内部方法 ========================
+
     override fun close() {
-        runCatching { loaded.forEach { it.classLoader.close() } }
-        loaded.clear()
+        synchronized(loaded) {
+            loaded.forEach { runCatching { it.classLoader.close() } }
+            loaded.clear()
+        }
+    }
+
+    /**
+     * 禁用并清理单个插件的所有资源。
+     */
+    private suspend fun disableOne(entry: Loaded) {
+        logger.info("禁用插件 {}", entry.description.id)
+        runCatching { entry.instance.onDisable() }
+            .onFailure { logger.warn("禁用插件 {} 失败", entry.description.id, it) }
+        // 框架统一回收: 命令、事件订阅、服务、配置 reload hook 等
+        runCatching { entry.resourceScope.closeAll() }
+            .onFailure { logger.warn("插件 {} 资源回收失败", entry.description.id, it) }
+        entry.configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
+        // 清理权限声明
+        entry.permissionNodes.forEach { node -> permissionRegistry.unregister(node) }
+        // 清理命令描述注册表
+        entry.commandNames.forEach { name -> CommandDescriptionRegistry.unregister(name) }
+        try {
+            entry.classLoader.close()
+        } catch (_: Throwable) {
+            // ignore
+        }
     }
 
     private fun scanRecords(): List<Record> {
@@ -183,6 +313,7 @@ public class JarPluginManager(
         val instance = mainClass.getDeclaredConstructor().newInstance()
         require(instance is XkBotPlugin) { "${record.description.main} 必须继承 XkBotPlugin" }
 
+        val permissionNodes = record.description.permissions.map { it.node }
         record.description.permissions.forEach(permissionRegistry::register)
 
         val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
@@ -223,7 +354,9 @@ public class JarPluginManager(
         // 3) 走 onLoad（让插件准备好被其他插件用）
         instance.onLoad()
 
-        loaded += Loaded(record.description, instance, classLoader, resourceScope, configCloseables)
+        synchronized(loaded) {
+            loaded += Loaded(record.description, instance, classLoader, resourceScope, configCloseables, permissionNodes)
+        }
         logger.info("已加载插件 {} v{}", record.description.id, record.description.version)
     }
 
@@ -235,5 +368,9 @@ public class JarPluginManager(
         val classLoader: PluginClassLoader,
         val resourceScope: PluginResourceScope,
         val configCloseables: List<AutoCloseable>,
-    )
+        val permissionNodes: List<String>,
+    ) {
+        /** 该插件注册的顶层命令名（含别名），从 resourceScope 获取。 */
+        val commandNames: List<String> get() = resourceScope.commandNames
+    }
 }
