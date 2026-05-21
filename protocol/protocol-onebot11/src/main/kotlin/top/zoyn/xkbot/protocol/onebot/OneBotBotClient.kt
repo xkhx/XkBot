@@ -21,16 +21,19 @@ internal class OneBotBotClient(
     private val sender: OneBotActionSender,
 ) : BotClient {
     private val logger = LoggerFactory.getLogger(OneBotBotClient::class.java)
+    private val chatLogger = LoggerFactory.getLogger("Chat")
 
     override suspend fun sendPrivateMessage(userId: Long, message: Message): MessageReceipt {
         val resp = sender.sendAction(SendPrivateMsg(userId, message)) as? JsonObject
         warnIfFailed(resp, "send_private_msg user=$userId")
+        chatLogger.info("[OneBot][Private] Bot -> {}: {}", userId, message.toLogString())
         return MessageReceipt(extractMessageId(resp))
     }
 
     override suspend fun sendGroupMessage(groupId: Long, message: Message): MessageReceipt {
         val resp = sender.sendAction(SendGroupMsg(groupId, message)) as? JsonObject
         warnIfFailed(resp, "send_group_msg group=$groupId")
+        chatLogger.info("[OneBot][Group:{}] Bot: {}", groupId, message.toLogString())
         return MessageReceipt(extractMessageId(resp))
     }
 
