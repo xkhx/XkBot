@@ -446,7 +446,6 @@ public inline operator fun <reified T : Any> CommandContext<CommandSource>.getVa
     return when {
         klass == QQUser::class.java -> userArg(name) as T
         klass == MessageSegment.Image::class.java -> imageArg(name) as T
-        klass == MessageSegment.Reply::class.java -> replyArg(name) as T
         klass == Message::class.java -> messageArg(name) as T
         else -> getArgument(name, klass)
     }

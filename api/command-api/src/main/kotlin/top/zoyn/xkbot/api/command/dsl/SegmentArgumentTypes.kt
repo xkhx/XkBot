@@ -52,13 +52,6 @@ public fun messageRest(): ArgumentType<Message> = MessageRestArgumentType
  */
 public fun image(): ArgumentType<MessageSegment.Image> = ImageArgumentType
 
-/**
- * 回复参数: 解析占位符指向的 Reply 段，返回 [MessageSegment.Reply]。
- *
- * 用户引用一条消息并发送命令时，引用段会被解析为该参数。
- */
-public fun reply(): ArgumentType<MessageSegment.Reply> = ReplyArgumentType
-
 // ---------------------------------------------------------------------------
 
 private object UserArgumentType : ArgumentType<QQUser> {
@@ -164,27 +157,6 @@ private object ImageArgumentType : ArgumentType<MessageSegment.Image> {
     override fun getExamples(): Collection<String> = listOf("[图片]", "https://example.com/img.png")
 }
 
-private object ReplyArgumentType : ArgumentType<MessageSegment.Reply> {
-
-    private val INVALID = SimpleCommandExceptionType { "需要引用一条消息" }
-
-    override fun parse(reader: StringReader): MessageSegment.Reply {
-        // 占位符路径: 消息中的引用段
-        if (reader.canRead() && reader.peek() == MessagePayloadEncoding.PLACEHOLDER_SENTINEL) {
-            val idx = readPlaceholderIndex(reader) ?: throw INVALID.createWithContext(reader)
-            return MessageSegment.Reply(messageId = "\u0000placeholder:$idx")
-        }
-        // 字面量路径: 直接输入 messageId
-        val start = reader.cursor
-        while (reader.canRead() && reader.peek() != ' ') reader.skip()
-        if (reader.cursor == start) throw INVALID.createWithContext(reader)
-        val messageId = reader.string.substring(start, reader.cursor)
-        return MessageSegment.Reply(messageId = messageId)
-    }
-
-    override fun getExamples(): Collection<String> = listOf("[回复]")
-}
-
 // ---------------------------------------------------------------------------
 // Resolver: 在 executes {} 中调用，把"占位符还没解析"的中间结果回查为最终值。
 // ---------------------------------------------------------------------------
@@ -221,19 +193,6 @@ public fun CommandContext<CommandSource>.imageArg(name: String): MessageSegment.
         ?: throw IllegalArgumentException("参数 $name 占位符格式错误")
     val seg = source.segmentRefs.getOrNull(idx) as? MessageSegment.Image
         ?: throw IllegalArgumentException("参数 $name 占位符 [$idx] 不指向 Image 段")
-    return seg
-}
-
-/**
- * 在 executes {} 体内拿到真正的 [MessageSegment.Reply]: 如果是占位符编码，回查 segmentRefs。
- */
-public fun CommandContext<CommandSource>.replyArg(name: String): MessageSegment.Reply {
-    val raw = getArgument(name, MessageSegment.Reply::class.java)
-    if (!raw.messageId.startsWith("\u0000placeholder:")) return raw
-    val idx = raw.messageId.removePrefix("\u0000placeholder:").toIntOrNull()
-        ?: throw IllegalArgumentException("参数 $name 占位符格式错误")
-    val seg = source.segmentRefs.getOrNull(idx) as? MessageSegment.Reply
-        ?: throw IllegalArgumentException("参数 $name 占位符 [$idx] 不指向 Reply 段")
     return seg
 }
 
