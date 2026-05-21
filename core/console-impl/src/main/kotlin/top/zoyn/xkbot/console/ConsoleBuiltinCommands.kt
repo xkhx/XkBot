@@ -58,12 +58,10 @@ public object ConsoleBuiltinCommands {
                     .executes { ctx ->
                         val list = descriptionsProvider()
                         val text = if (list.isEmpty()) {
-                            "（无已加载插件）"
+                            "插件列表 (0): 无"
                         } else {
-                            "已加载 ${list.size} 个插件:\n" + list.joinToString("\n") { d ->
-                                val authors = if (d.authors.isEmpty()) "" else " by " + d.authors.joinToString(", ")
-                                "  ${d.id} v${d.version}$authors"
-                            }
+                            val plugins = list.joinToString(", ") { "${it.name} v${it.version}" }
+                            "插件列表 (${list.size}): $plugins"
                         }
                         runBlocking { ctx.source.reply(text) }
                         Command.SINGLE_SUCCESS
