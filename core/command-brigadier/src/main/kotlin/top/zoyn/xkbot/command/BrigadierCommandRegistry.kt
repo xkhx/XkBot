@@ -258,11 +258,11 @@ public class BrigadierCommandRegistry(
 
         val sb = StringBuilder()
         sb.append("XkBot > ").append(rootName).append(" 命令菜单")
-        for ((childNode, usage) in filtered) {
+        for ((_, usage) in filtered) {
             sb.append('\n').append("  /").append(rootName).append(' ').append(usage)
-            // 尝试查找子命令描述
-            val childPath = buildChildPath(rootName, childNode)
-            val desc = if (childPath != null) CommandDescriptionRegistry.get(childPath) else null
+            // 从 usage 字符串提取 literal 路径查找描述
+            // 例如 usage = "group info <target>" → 尝试 "xi/group/info"、"xi/group"
+            val desc = findDescriptionFromUsage(rootName, usage)
             if (desc != null) {
                 sb.append(" - ").append(desc)
             }
@@ -271,12 +271,28 @@ public class BrigadierCommandRegistry(
     }
 
     /**
-     * 从 smartUsage 的 childNode 推导注册路径。
-     * smartUsage 返回的 key 是直接子节点，路径为 `rootName/childNodeName`。
+     * 从 smartUsage 的 usage 字符串中提取 literal 部分，逐级尝试匹配描述。
+     *
+     * 例如 rootName="xi", usage="group info <target>"
+     * 尝试顺序: "xi/group/info" → "xi/group" → null
+     * 取最深匹配的描述。
      */
-    private fun buildChildPath(rootName: String, childNode: CommandNode<CommandSource>): String? {
-        val childName = childNode.name ?: return null
-        return "$rootName/$childName"
+    private fun findDescriptionFromUsage(rootName: String, usage: String): String? {
+        val tokens = usage.split(' ')
+        // 收集连续的 literal token（不以 < 或 [ 开头的）
+        val literals = mutableListOf<String>()
+        for (token in tokens) {
+            if (token.startsWith('<') || token.startsWith('[')) break
+            literals += token
+        }
+        if (literals.isEmpty()) return null
+        // 从最深路径开始尝试
+        for (i in literals.size downTo 1) {
+            val path = rootName + "/" + literals.subList(0, i).joinToString("/")
+            val desc = CommandDescriptionRegistry.get(path)
+            if (desc != null) return desc
+        }
+        return null
     }
 
     private fun removeChild(name: String) {
