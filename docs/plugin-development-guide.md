@@ -496,7 +496,30 @@ features {
 
 ## 6. 存储系统
 
-### KV 存储（简单键值）
+框架提供两种存储方式：
+
+| 场景 | 用 KV | 用 SQL |
+|------|-------|--------|
+| 计数器 / 开关 / 简单状态 | ✅ | 过重 |
+| 用户设置（JSON 序列化） | ✅ | 可以 |
+| 需要排序 / 聚合 / 多字段查询 | ❌ | ✅ |
+| 多表关联 | ❌ | ✅ |
+| 数据量大（>10万条） | 性能下降 | ✅ |
+
+KV 底层也是 H2 单表，性能对 Bot 场景绰绰有余。大多数插件用 KV 就够了。
+
+### KV 存储 API
+
+```kotlin
+val kv = context.storage.kv()
+
+kv.get(key: String): ByteArray?          // 读取
+kv.put(key: String, value: ByteArray)    // 写入（存在则覆盖）
+kv.remove(key: String): Boolean          // 删除
+kv.list(prefix: String): List<String>    // 列出前缀匹配的 key
+```
+
+### KV 基础用法
 
 ```kotlin
 val kv = context.storage.kv()
@@ -515,12 +538,191 @@ kv.remove("user:12345:coins")
 val keys = kv.list("user:12345:")  // ["user:12345:coins", "user:12345:level"]
 ```
 
-### SQL DataSource（高级用法）
+### KV + JSON（推荐模式）
+
+大多数插件用 KV 存 JSON 即可满足需求：
+
+#### 模式 1：每用户一条 JSON（字段少、读写频繁）
 
 ```kotlin
-val ds = context.storage.pluginDataSource(description.id)
-ds.connection.use { conn ->
-    conn.prepareStatement("CREATE TABLE IF NOT EXISTS ...").execute()
+@Serializable
+data class UserStats(
+    val commandUsage: MutableMap<String, Long> = mutableMapOf(),
+    val lastActive: Long = 0,
+    val totalMessages: Long = 0,
+)
+
+class StatsPlugin : XkBotPlugin() {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private suspend fun loadStats(userId: Long): UserStats {
+        val bytes = context.storage.kv().get("stats:user:$userId") ?: return UserStats()
+        return json.decodeFromString(String(bytes))
+    }
+
+    private suspend fun saveStats(userId: Long, stats: UserStats) {
+        context.storage.kv().put("stats:user:$userId", json.encodeToString(stats).toByteArray())
+    }
+
+    override suspend fun onEnable() {
+        commands("use") {
+            executes { src ->
+                val stats = loadStats(src.subject.userId)
+                stats.commandUsage["use"] = (stats.commandUsage["use"] ?: 0) + 1
+                stats.lastActive = System.currentTimeMillis()
+                saveStats(src.subject.userId, stats)
+                src.reply("已记录，累计 ${stats.commandUsage["use"]} 次")
+                SINGLE_SUCCESS
+            }
+        }
+
+        commands("mystats") {
+            executes { src ->
+                val stats = loadStats(src.subject.userId)
+                src.reply("命令使用：${stats.commandUsage}\n总消息：${stats.totalMessages}")
+                SINGLE_SUCCESS
+            }
+        }
+    }
+}
+```
+
+#### 模式 2：按字段拆 key（字段多、只改单个字段）
+
+```kotlin
+// 每个维度独立 key，互不干扰
+context.storage.kv().put("economy:$userId:balance", "1000".toByteArray())
+context.storage.kv().put("economy:$userId:bank", "5000".toByteArray())
+context.storage.kv().put("economy:$userId:transactions", Json.encodeToString(txList).toByteArray())
+
+// 查某用户全部经济数据
+val keys = context.storage.kv().list("economy:$userId:")
+// → ["economy:12345:balance", "economy:12345:bank", "economy:12345:transactions"]
+```
+
+#### 模式 3：全局状态 / 排行榜
+
+```kotlin
+@Serializable
+data class Leaderboard(val entries: List<Entry>) {
+    @Serializable
+    data class Entry(val userId: Long, val score: Long)
+}
+
+// 存
+val board = Leaderboard(topUsers.map { Leaderboard.Entry(it.userId, it.score) })
+context.storage.kv().put("game:leaderboard", Json.encodeToString(board).toByteArray())
+
+// 读
+val board = context.storage.kv().get("game:leaderboard")?.let {
+    Json.decodeFromString<Leaderboard>(String(it))
+} ?: Leaderboard(emptyList())
+```
+
+#### 泛型 JSON KV 封装（建议每个插件写一份）
+
+```kotlin
+private val json = Json { ignoreUnknownKeys = true }
+
+private suspend inline fun <reified T> kvGet(key: String): T? {
+    val bytes = context.storage.kv().get(key) ?: return null
+    return json.decodeFromString(String(bytes))
+}
+
+private suspend inline fun <reified T> kvPut(key: String, value: T) {
+    context.storage.kv().put(key, json.encodeToString(value).toByteArray())
+}
+
+// 用法
+val stats: UserStats = kvGet("stats:user:$userId") ?: UserStats()
+kvPut("stats:user:$userId", stats.copy(totalMessages = stats.totalMessages + 1))
+```
+
+### Key 命名规范
+
+| 模式 | key 格式 | 适合 |
+|------|---------|------|
+| 每用户一坨 | `<plugin>:user:<userId>` | 字段少、读写频繁 |
+| 按字段拆 | `<plugin>:<userId>:<field>` | 字段多、只改单个字段 |
+| 全局单条 | `<plugin>:config` / `<plugin>:leaderboard` | 全局状态 |
+| 按群拆 | `<plugin>:group:<groupId>:settings` | 群级配置 |
+
+**核心原则**：一个 key 对应一次 `get/put` 的原子单位。如果你经常只改其中一个字段，就拆开；如果总是整体读写，就合成一条 JSON。
+
+### SQL DataSource（复杂场景）
+
+适合需要排序、聚合、多字段查询的场景：
+
+```kotlin
+class MyPlugin : XkBotPlugin() {
+
+    override suspend fun onLoad() {
+        // 建表（onLoad 阶段，保证其他插件 onEnable 时表已存在）
+        val ds = context.storage.pluginDataSource(description.id)
+        ds.connection.use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS command_usage (
+                        user_id BIGINT NOT NULL,
+                        command VARCHAR(64) NOT NULL,
+                        count BIGINT DEFAULT 0,
+                        last_used BIGINT DEFAULT 0,
+                        PRIMARY KEY (user_id, command)
+                    )
+                """)
+            }
+        }
+    }
+
+    override suspend fun onEnable() {
+        commands("top") {
+            executes { src ->
+                val top = getTopUsers("use", 5)
+                src.reply("使用排行：\n$top")
+                SINGLE_SUCCESS
+            }
+        }
+    }
+
+    private fun recordUsage(userId: Long, command: String) {
+        val ds = context.storage.pluginDataSource(description.id)
+        ds.connection.use { conn ->
+            conn.prepareStatement("""
+                MERGE INTO command_usage (user_id, command, count, last_used)
+                KEY (user_id, command)
+                VALUES (?, ?, COALESCE(
+                    (SELECT count FROM command_usage WHERE user_id=? AND command=?), 0
+                ) + 1, ?)
+            """).use { ps ->
+                ps.setLong(1, userId)
+                ps.setString(2, command)
+                ps.setLong(3, userId)
+                ps.setString(4, command)
+                ps.setLong(5, System.currentTimeMillis())
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    private fun getTopUsers(command: String, limit: Int): String {
+        val ds = context.storage.pluginDataSource(description.id)
+        ds.connection.use { conn ->
+            conn.prepareStatement("""
+                SELECT user_id, count FROM command_usage
+                WHERE command = ? ORDER BY count DESC LIMIT ?
+            """).use { ps ->
+                ps.setString(1, command)
+                ps.setInt(2, limit)
+                val rs = ps.executeQuery()
+                val lines = mutableListOf<String>()
+                while (rs.next()) {
+                    lines += "${rs.getLong("user_id")}: ${rs.getLong("count")} 次"
+                }
+                return lines.joinToString("\n").ifEmpty { "暂无数据" }
+            }
+        }
+    }
 }
 ```
 
