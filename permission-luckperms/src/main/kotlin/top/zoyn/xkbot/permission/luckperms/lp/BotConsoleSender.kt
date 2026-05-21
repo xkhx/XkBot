@@ -42,9 +42,8 @@ internal class BotConsoleSender private constructor(
     fun sendMessage(component: Component) {
         // 用 legacy section (§) 序列化，保留颜色信息。
         val legacy = LegacyComponentSerializer.legacySection().serialize(component)
-        // 控制台 INSTANCE 的 replySink 走 SLF4J，需要把 §x 转成 ANSI 让 logback 控制台输出有颜色。
-        // framework 命令源 wrapper 的 replySink 由 LpCommandHandler 在 reply 前自行处理。
-        replySink(if (isConsoleFlag) translateLegacyToAnsi(legacy) else legacy)
+        // 控制台走 Jansi ANSI 彩色；非控制台保留 legacy 格式由 framework 侧 strip。
+        replySink(if (isConsoleFlag) ColorTranslator.translate(legacy) else legacy)
     }
 
     fun getPermissionValue(permission: String): Tristate =
@@ -65,26 +64,6 @@ internal class BotConsoleSender private constructor(
         private val CONSOLE_UUID: UUID = UUID(0L, 0L)
 
         private val consoleLog = LoggerFactory.getLogger("LuckPerms.Console")
-
-        // ---- legacy §x → ANSI 转换（内联在 lp-CL，不依赖 framework-CL 的 LegacyColorTranslator） ----
-        private const val ESC = "\u001b"
-        private const val ANSI_RESET = "$ESC[0m"
-        private val LEGACY_REGEX = Regex("\u00A7[0-9a-fk-or]", RegexOption.IGNORE_CASE)
-        private val ANSI_MAP: Map<Char, String> = mapOf(
-            '0' to "$ESC[30m", '1' to "$ESC[34m", '2' to "$ESC[32m", '3' to "$ESC[36m",
-            '4' to "$ESC[31m", '5' to "$ESC[35m", '6' to "$ESC[33m", '7' to "$ESC[37m",
-            '8' to "$ESC[90m", '9' to "$ESC[94m", 'a' to "$ESC[92m", 'b' to "$ESC[96m",
-            'c' to "$ESC[91m", 'd' to "$ESC[95m", 'e' to "$ESC[93m", 'f' to "$ESC[97m",
-            'k' to "$ESC[5m", 'l' to "$ESC[1m", 'm' to "$ESC[9m",
-            'n' to "$ESC[4m", 'o' to "$ESC[3m", 'r' to ANSI_RESET,
-        )
-
-        private fun translateLegacyToAnsi(input: String): String {
-            if (!input.contains('\u00A7')) return input
-            return LEGACY_REGEX.replace(input) { match ->
-                ANSI_MAP[match.value[1].lowercaseChar()] ?: ""
-            } + ANSI_RESET
-        }
 
         /** Console 单例：sendMessage 走 SLF4J INFO，hasPermission 永真。 */
         val INSTANCE: BotConsoleSender = BotConsoleSender(

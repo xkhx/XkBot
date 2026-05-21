@@ -79,6 +79,7 @@ dependencies {
     xkbotRuntime(libs.slf4j.api)
     xkbotRuntime(libs.logback.classic)
     xkbotRuntime(libs.logback.core)
+    xkbotRuntime(libs.jansi)
 
     // 命令行
     xkbotRuntime(libs.clikt)

@@ -17,6 +17,9 @@ dependencies {
     compileOnly(libs.luckperms.api)
     compileOnly(libs.luckperms.common)
     compileOnly(libs.luckperms.common.loader.utils)
+    // Jansi：ColorTranslator 在 lp-CL 里用 Jansi API 构造 ANSI 序列；
+    // 运行期由 framework-CL（libs/）提供，编译期 compileOnly 即可。
+    compileOnly(libs.jansi)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
