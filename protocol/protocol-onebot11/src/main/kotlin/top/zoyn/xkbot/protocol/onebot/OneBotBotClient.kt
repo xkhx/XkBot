@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.BotClient
 import top.zoyn.xkbot.api.bot.BotLoginInfo
 import top.zoyn.xkbot.api.bot.GroupMemberInfo
+import top.zoyn.xkbot.api.bot.MessageDetail
 import top.zoyn.xkbot.api.bot.MessageReceipt
 import top.zoyn.xkbot.api.message.Message
 
@@ -116,6 +117,28 @@ internal class OneBotBotClient(
         }
         val data = resp?.get("data") as? JsonArray ?: return emptyList()
         return data.mapNotNull { it as? JsonObject }.map(::parseGroupMemberInfo)
+    }
+
+    override suspend fun getMessage(messageId: String): MessageDetail? {
+        val resp = sender.sendAction(GetMsg(messageId)) as? JsonObject
+        if (!isOk(resp)) {
+            warnIfFailed(resp, "get_msg id=$messageId")
+            return null
+        }
+        val data = resp?.get("data") as? JsonObject ?: return null
+        val message = MessageCodec.decodeStringOrArray(data["message"])
+        val sender = data["sender"] as? JsonObject
+        return MessageDetail(
+            messageId = (data["message_id"] as? JsonPrimitive)?.content ?: messageId,
+            senderId = (data["sender"]?.let { (it as? JsonObject)?.get("user_id") } as? JsonPrimitive)
+                ?.content?.toLongOrNull()
+                ?: (data["user_id"] as? JsonPrimitive)?.content?.toLongOrNull()
+                ?: 0L,
+            time = (data["time"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+            message = message,
+            messageType = (data["message_type"] as? JsonPrimitive)?.content ?: "unknown",
+            senderNickname = (sender?.get("nickname") as? JsonPrimitive)?.content.orEmpty(),
+        )
     }
 
     private fun parseGroupMemberInfo(data: JsonObject): GroupMemberInfo = GroupMemberInfo(

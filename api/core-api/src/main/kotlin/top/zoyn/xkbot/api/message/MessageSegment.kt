@@ -1,6 +1,8 @@
 package top.zoyn.xkbot.api.message
 
 import kotlinx.serialization.Serializable
+import top.zoyn.xkbot.api.bot.BotClient
+import top.zoyn.xkbot.api.bot.MessageDetail
 
 /**
  * OneBot v11 消息段。
@@ -35,6 +37,10 @@ public sealed interface MessageSegment {
     @Serializable
     public data class Reply(public val messageId: String) : MessageSegment {
         override val type: String get() = "reply"
+
+        /** 查询被引用消息的详情（内容、发送者等）。查询失败返回 null。 */
+        public suspend fun getMessage(bot: BotClient): MessageDetail? =
+            bot.getMessage(messageId)
     }
 
     @Serializable

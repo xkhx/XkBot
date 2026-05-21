@@ -1106,6 +1106,38 @@ val msg = message {
 event.reply(msg)
 ```
 
+### 获取被引用消息的内容
+
+当收到带引用的消息时，`Reply` 段只包含 `messageId`。要获取被引用消息的完整内容，调用 `Reply.getMessage(bot)`：
+
+```kotlin
+import top.zoyn.xkbot.api.message.MessageSegment
+
+on<GroupMessageEvent> { event ->
+    val reply = event.message.segments.filterIsInstance<MessageSegment.Reply>().firstOrNull()
+    if (reply != null) {
+        val detail = reply.getMessage(context.bot)
+        if (detail != null) {
+            event.reply("引用的内容: ${detail.message.contentToString()}")
+            // detail.senderId    — 原消息发送者 QQ
+            // detail.time        — 原消息发送时间（Unix 秒）
+            // detail.messageType — "group" 或 "private"
+        }
+    }
+}
+```
+
+`MessageDetail` 字段：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `messageId` | `String` | 消息 ID |
+| `senderId` | `Long` | 发送者 QQ |
+| `time` | `Long` | 发送时间（Unix 秒） |
+| `message` | `Message` | 消息内容 |
+| `messageType` | `String` | `"group"` 或 `"private"` |
+| `senderNickname` | `String` | 发送者昵称 |
+
 ---
 
 ## 11. 完整示例

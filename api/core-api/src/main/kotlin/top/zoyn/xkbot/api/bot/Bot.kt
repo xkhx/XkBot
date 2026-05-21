@@ -59,6 +59,10 @@ public interface BotClient {
     public suspend fun getGroupMemberList(groupId: Long): List<GroupMemberInfo> =
         throw UnsupportedOperationException("当前 BotClient 不支持 getGroupMemberList")
 
+    /** 根据 messageId 查询消息详情（内容、发送者等）。查询失败返回 null。 */
+    public suspend fun getMessage(messageId: String): MessageDetail? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getMessage")
+
     // -- 管理动作 --
 
     /** 撤回消息。失败时只打 warn 日志，不抛异常（撤回失败常见且非致命）。 */
@@ -185,4 +189,24 @@ public data class ForwardNode(
     public val userId: Long,
     public val nickname: String,
     public val content: Message,
+)
+
+/**
+ * 消息详情。通过 [BotClient.getMessage] 查询获得。
+ *
+ * 对应 OneBot v11 `get_msg` 返回的 data 字段。
+ */
+public data class MessageDetail(
+    /** 消息 ID。 */
+    public val messageId: String,
+    /** 真实发送者 QQ。 */
+    public val senderId: Long,
+    /** 发送时间（Unix 秒）。 */
+    public val time: Long,
+    /** 消息内容。 */
+    public val message: Message,
+    /** 消息类型: `"group"` 或 `"private"`。 */
+    public val messageType: String,
+    /** 发送者昵称。 */
+    public val senderNickname: String = "",
 )
