@@ -85,7 +85,7 @@ internal class BotLuckPermsBootstrap(
 
     override fun getType(): Platform.Type = Platform.Type.STANDALONE
 
-    override fun getServerBrand(): String = "XkBot"
+    override fun getServerBrand(): String = "XkBot Console"
 
     override fun getServerVersion(): String = "XkBot/$version"
 

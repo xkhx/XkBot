@@ -62,7 +62,7 @@ class BotLuckPermsPluginCreationTest {
 
             // bootstrap.getServerBrand()
             val getServerBrand = runtime.bootstrapAny.javaClass.getMethod("getServerBrand")
-            assertEquals("XkBot", getServerBrand.invoke(runtime.bootstrapAny) as String)
+            assertEquals("XkBot Console", getServerBrand.invoke(runtime.bootstrapAny) as String)
         }
     }
 
