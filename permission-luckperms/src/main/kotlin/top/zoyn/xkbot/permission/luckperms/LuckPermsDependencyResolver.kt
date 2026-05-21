@@ -63,24 +63,36 @@ internal class LuckPermsDependencyResolver(
             Thread(r, "lp-dep-resolver").apply { isDaemon = true }
         }
 
-        // LP DependencyManagerImpl 内部不打任何下载日志，整段 30-90s 静默会让用户以为
-        // 卡死。起一个守护线程每 3s 扫 cacheDirectory，把 jar 文件数报到日志。
-        // 完成后 progressActive 置 false 让线程退出。
+        // LP DependencyManagerImpl 内部不打任何下载日志（备用构造器没有 PluginLogger），
+        // 整段 30-90s 静默会让用户以为卡死。起一个守护线程每 1s 扫 cacheDirectory，
+        // 发现新增 jar 就逐个打日志（类似 LP-Mirai 的 "Downloading dependency: XXX" 效果）。
         val progressActive = AtomicBoolean(true)
         val progressScheduler = Executors.newSingleThreadScheduledExecutor { r ->
             Thread(r, "lp-dep-progress").apply { isDaemon = true }
+        }
+        val knownFiles = mutableSetOf<String>()
+        // 先记录已有缓存（非首次启动时 cacheDirectory 里已有 jar）
+        runCatching {
+            Files.list(cacheDirectory).use { stream ->
+                stream.filter { it.fileName.toString().endsWith(".jar") }
+                    .forEach { knownFiles.add(it.fileName.toString()) }
+            }
         }
         val startNanos = System.nanoTime()
         progressScheduler.scheduleAtFixedRate({
             if (!progressActive.get()) return@scheduleAtFixedRate
             runCatching {
-                val jarCount = Files.list(cacheDirectory).use { stream ->
-                    stream.filter { it.fileName.toString().endsWith(".jar") }.count()
+                Files.list(cacheDirectory).use { stream ->
+                    stream.filter { it.fileName.toString().endsWith(".jar") }
+                        .forEach { path ->
+                            val name = path.fileName.toString()
+                            if (knownFiles.add(name)) {
+                                logger.info("Downloaded: {}", name)
+                            }
+                        }
                 }
-                val elapsedSec = (System.nanoTime() - startNanos) / 1_000_000_000
-                logger.info("LuckPerms 依赖下载进度：已落盘 {} 个 jar，{}s 已过", jarCount, elapsedSec)
             }
-        }, 3, 3, TimeUnit.SECONDS)
+        }, 500, 500, TimeUnit.MILLISECONDS)
 
         try {
             val depManagerCls = Class.forName(
