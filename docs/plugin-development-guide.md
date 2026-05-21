@@ -1,0 +1,715 @@
+# XkBot 插件开发指南
+
+> 本文档面向 AI 或开发者，提供编写 XkBot 插件所需的全部 API 参考。
+> 框架版本：1.0.0 | 运行环境：JDK 21+ | 语言：Kotlin
+
+---
+
+## 快速开始
+
+### 项目结构
+
+```
+my-plugin/
+├── build.gradle.kts
+├── src/main/kotlin/com/example/myplugin/
+│   └── MyPlugin.kt
+└── src/main/resources/
+    └── xkbot-plugin.json
+```
+
+### build.gradle.kts
+
+```kotlin
+plugins {
+    id("xkbot.kotlin-conventions")
+}
+
+dependencies {
+    // 只需依赖 plugin-api，它透传所有 API 模块
+    compileOnly(project(":api:plugin-api"))
+}
+
+tasks.jar {
+    archiveBaseName.set("my-plugin")
+}
+```
+
+### xkbot-plugin.json
+
+```json
+{
+  "id": "my-plugin",
+  "name": "My Plugin",
+  "version": "1.0.0",
+  "main": "com.example.myplugin.MyPlugin",
+  "authors": ["your-name"],
+  "depends": [],
+  "softDepends": [],
+  "loadOrder": 0,
+  "permissions": [
+    {
+      "node": "myplugin.use",
+      "description": "允许使用插件基础功能",
+      "default": true
+    },
+    {
+      "node": "myplugin.admin",
+      "description": "管理权限",
+      "default": false
+    }
+  ]
+}
+```
+
+### 最小插件
+
+```kotlin
+package com.example.myplugin
+
+import top.zoyn.xkbot.api.command.dsl.SINGLE_SUCCESS
+import top.zoyn.xkbot.api.event.GroupMessageEvent
+import top.zoyn.xkbot.api.plugin.XkBotPlugin
+
+class MyPlugin : XkBotPlugin() {
+
+    override suspend fun onEnable() {
+        logger.info("MyPlugin 已启用")
+
+        commands("hello") {
+            executes { src ->
+                src.reply("Hello from MyPlugin!")
+                SINGLE_SUCCESS
+            }
+        }
+
+        on<GroupMessageEvent> { event ->
+            if ("你好" in event.message.contentToString()) {
+                event.reply("你好！")
+            }
+        }
+    }
+}
+```
+
+---
+
+## 1. 插件生命周期
+
+### XkBotPlugin 基类
+
+```kotlin
+public abstract class XkBotPlugin {
+    // ---- 便捷成员（onLoad/onEnable 中可用）----
+    val context: PluginContext       // 运行上下文
+    val logger: Logger               // SLF4J Logger（名称 Plugin.<id>）
+    val dataDir: Path                // 插件数据目录 plugins/<id>/
+    val description: PluginDescription
+    val resourceScope: PluginResourceScope
+
+    // ---- 生命周期回调 ----
+    open suspend fun onLoad()        // 阶段1：数据准备、服务注册
+    open suspend fun onEnable()      // 阶段2：注册命令、订阅事件
+    open suspend fun onDisable()     // 阶段3：清理自管资源
+
+    // ---- 框架 Helper（自动资源管理）----
+    fun commands(name: String, block: LiteralBuilder.() -> Unit): LiteralCommandNode<CommandSource>
+    inline fun <reified E : Event> on(priority: EventPriority = NORMAL, handler: suspend (E) -> Unit): ListenerRegistration
+    fun cooldown(name: String, block: CooldownBuilder.() -> Unit): Cooldown
+    fun <T : Any> registerService(klass: KClass<T>, service: T): AutoCloseable
+    inline fun <reified T : Any> registerService(service: T): AutoCloseable
+}
+```
+
+**执行顺序**：构造(无参) → 框架注入 context → `onLoad`(拓扑序) → `onEnable`(拓扑序) → `onDisable`(反向拓扑序)
+
+**资源回收**：通过基类 helper 注册的命令/事件/冷却/服务会在 disable 时自动注销，无需手动管理。
+
+### PluginContext（运行上下文）
+
+```kotlin
+public interface PluginContext {
+    val description: PluginDescription
+    val dataDirectory: Path
+    val logger: Logger
+    val bot: BotClient               // 主动发消息/操作群
+    val eventBus: EventBus           // 事件总线
+    val commands: CommandRegistry     // 命令注册中心
+    val permissionService: PermissionService
+    val permissionRegistry: PermissionRegistry
+    val configLoader: ConfigLoader
+    val storage: StorageService      // KV 存储 + DataSource
+    val scheduler: Scheduler         // 定时任务
+    val services: ServiceRegistry    // 跨插件服务
+    val resourceScope: PluginResourceScope
+}
+```
+
+---
+
+## 2. 命令系统
+
+### 命令 DSL
+
+```kotlin
+commands("mycommand") {
+    // 权限检查
+    requires { hasPermission("myplugin.use") }
+
+    // 冷却
+    cooldown {
+        user(5.seconds)                    // 每用户 5 秒冷却
+        onCooling { source, _, remain ->
+            source.reply("冷却中，${remain}ms 后再试")
+        }
+    }
+
+    // 执行体（LiteralBuilder 的 executes 接收 CommandSource）
+    executes { src ->
+        src.reply("执行成功")
+        SINGLE_SUCCESS  // 返回 1 表示成功
+    }
+
+    // 子字面量
+    literal("sub") {
+        executes { src ->
+            src.reply("子命令")
+            SINGLE_SUCCESS
+        }
+    }
+
+    // 带参数的子命令
+    literal("greet") {
+        argument("name", StringArgumentType.word()) {
+            // ArgBuilder 的 executes 接收 CommandContext<CommandSource>
+            executes { ctx ->
+                val name = StringArgumentType.getString(ctx, "name")
+                ctx.source.reply("你好，$name！")
+                SINGLE_SUCCESS
+            }
+        }
+    }
+
+    // 贪婪字符串参数（到行尾）
+    literal("say") {
+        argument("message", StringArgumentType.greedyString()) {
+            executes { ctx ->
+                val msg = StringArgumentType.getString(ctx, "message")
+                ctx.source.reply(msg)
+                SINGLE_SUCCESS
+            }
+        }
+    }
+}
+```
+
+### 内置参数类型
+
+| 工厂方法 | 类型 | 说明 |
+|---------|------|------|
+| `StringArgumentType.word()` | String | 单 token |
+| `StringArgumentType.greedyString()` | String | 贪婪（到行尾） |
+| `IntegerArgumentType.integer(min?, max?)` | Int | 整数 |
+| `LongArgumentType.longArg(min?, max?)` | Long | 长整数 |
+
+### CommandSource
+
+```kotlin
+sealed interface CommandSource {
+    val subject: PermissionSubject
+    val defaultContext: ContextSet
+    suspend fun reply(message: Message)
+    suspend fun reply(text: String)
+    suspend fun hasPermission(node: String, ctx: ContextSet = defaultContext): Boolean
+}
+```
+
+- `MessageCommandSource`：来自群消息/私聊
+- `ConsoleCommandSource`：控制台（`hasPermission` 永远 true）
+
+### 冷却 DSL
+
+```kotlin
+// 节点级冷却（在 commands/literal/argument 块内）
+cooldown {
+    user(duration)                    // 每用户
+    group(duration)                   // 每群（私聊自动跳过）
+    global(duration)                  // 全局
+    bot(duration)                     // 每 Bot
+    key(duration) { source -> CooldownKey? }  // 自定义维度
+    onCooling { source, rule, remain -> ... } // 被冷却时回调
+}
+
+// 具名共享冷却（可挂到多个命令节点共享同一桶）
+val shared = cooldown("my-shared") {
+    window = 5.seconds
+    capacity = 3
+    strategy = CooldownStrategy.TOKEN_BUCKET
+    key { source -> CooldownKey.user(source.subject.userId) }
+    onCooling { source, remain -> source.reply("冷却中...") }
+}
+commands("foo") { cooldown(shared) }
+commands("bar") { cooldown(shared) }
+```
+
+**CooldownStrategy**：`FIXED_WINDOW` / `TOKEN_BUCKET` / `SLIDING_WINDOW`
+
+---
+
+## 3. 事件系统
+
+### 订阅事件
+
+```kotlin
+// 基类 helper（自动资源管理）
+on<GroupMessageEvent> { event ->
+    // event.groupId, event.senderId, event.message, event.bot
+    event.reply("收到消息")
+}
+
+on<PrivateMessageEvent> { event ->
+    event.reply("私聊回复")
+}
+
+// 指定优先级
+on<GroupMessageEvent>(EventPriority.HIGH) { event -> ... }
+```
+
+### 事件类型
+
+| 事件 | 关键字段 |
+|------|---------|
+| `GroupMessageEvent` | `bot, groupId, senderId, senderNickname?, message, messageId, timestamp` |
+| `PrivateMessageEvent` | `bot, senderId, senderNickname?, message, messageId, timestamp` |
+| `GroupIncreaseEvent` | `groupId, userId, operatorId, subType(APPROVE/INVITE)` |
+| `GroupDecreaseEvent` | `groupId, userId, operatorId, subType(LEAVE/KICK/KICK_ME)` |
+| `GroupMessageRecallEvent` | `groupId, userId, operatorId, messageId` |
+| `PrivateMessageRecallEvent` | `userId, messageId` |
+| `GroupMuteEvent` | `groupId, userId, operatorId, durationSeconds` |
+| `GroupAdminChangeEvent` | `groupId, userId, subType(SET/UNSET)` |
+| `FriendRequestEvent` | `userId, comment, flag` |
+| `GroupRequestEvent` | `groupId, userId, subType(ADD/INVITE), comment, flag` |
+| `BotLifecycleEvent` | `subType(ENABLE/DISABLE/CONNECT)` |
+| `ConfigReloadEvent` | `source` |
+| `CooldownPassEvent` | `ruleName, scope, botId, command` |
+| `CooldownHitEvent` | `ruleName, scope, botId, command, remainMillis` |
+
+### 发布自定义事件
+
+```kotlin
+// 定义
+data class MyCustomEvent(
+    val data: String,
+    override val timestamp: Long = System.currentTimeMillis()
+) : Event
+
+// 发布
+context.eventBus.publish(MyCustomEvent("hello"))
+```
+
+---
+
+## 4. 权限系统
+
+### 在命令中检查权限
+
+```kotlin
+commands("admin") {
+    requires { hasPermission("myplugin.admin") }
+    executes { src -> ... }
+}
+```
+
+### 编程式权限操作
+
+```kotlin
+// 检查
+val has = context.permissionService.hasPermission(subject, "myplugin.vip")
+
+// 设置
+context.permissionService.setPermission(subject, "myplugin.vip", true)
+
+// 取消
+context.permissionService.unsetPermission(subject, "myplugin.vip")
+```
+
+### PermissionSubject
+
+```kotlin
+// 从事件获取
+val subject = UserSubject(event.senderId)
+
+// 从命令源获取
+val subject = source.subject
+```
+
+### 权限声明（xkbot-plugin.json）
+
+```json
+"permissions": [
+  { "node": "myplugin.use", "description": "基础使用", "default": true },
+  { "node": "myplugin.admin", "description": "管理权限", "default": false }
+]
+```
+
+`"default": true` 表示所有用户默认拥有该权限。
+
+---
+
+## 5. 配置系统
+
+### 声明配置
+
+```kotlin
+import top.zoyn.xkbot.api.config.Config
+
+class MyPlugin : XkBotPlugin() {
+
+    @Config
+    public lateinit var config: MyConfig
+
+    @Config(key = "database")  // 对应 plugins/<id>/database.conf
+    public lateinit var dbConfig: DatabaseConfig
+
+    override suspend fun onEnable() {
+        logger.info("greeting = {}", config.greeting)
+    }
+}
+
+data class MyConfig(
+    val greeting: String = "你好",
+    val maxRetries: Int = 3,
+    val features: Features = Features(),
+)
+
+data class Features(
+    val enableNotify: Boolean = true,
+    val notifyInterval: Int = 60,
+)
+
+data class DatabaseConfig(
+    val url: String = "jdbc:h2:./data/myplugin",
+    val user: String = "",
+    val password: String = "",
+)
+```
+
+**行为**：
+- 首次启动：框架用默认值生成 `plugins/<id>/config.conf`（HOCON 格式）
+- 后续启动：从文件加载并注入字段
+- 文件被修改：框架自动热重载，字段自动更新
+
+### 生成的 config.conf 示例
+
+```hocon
+greeting = "你好"
+maxRetries = 3
+features {
+  enableNotify = true
+  notifyInterval = 60
+}
+```
+
+---
+
+## 6. 存储系统
+
+### KV 存储（简单键值）
+
+```kotlin
+val kv = context.storage.kv()
+
+// 写入
+kv.put("user:12345:coins", "100".toByteArray())
+
+// 读取
+val bytes = kv.get("user:12345:coins")
+val coins = bytes?.let { String(it).toLong() } ?: 0L
+
+// 删除
+kv.remove("user:12345:coins")
+
+// 列出前缀匹配的 key
+val keys = kv.list("user:12345:")  // ["user:12345:coins", "user:12345:level"]
+```
+
+### SQL DataSource（高级用法）
+
+```kotlin
+val ds = context.storage.pluginDataSource(description.id)
+ds.connection.use { conn ->
+    conn.prepareStatement("CREATE TABLE IF NOT EXISTS ...").execute()
+}
+```
+
+---
+
+## 7. 调度器
+
+```kotlin
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.minutes
+
+// 延迟执行
+context.scheduler.schedule(5.seconds) {
+    logger.info("5 秒后执行")
+}
+
+// 周期执行
+val task = context.scheduler.repeat(1.minutes, 1.minutes) {
+    logger.info("每分钟执行一次")
+}
+
+// 取消
+task.cancel()
+
+// 立即执行（在调度器作用域）
+context.scheduler.run {
+    // 异步操作
+}
+```
+
+---
+
+## 8. 跨插件服务
+
+### 提供方（插件 A）
+
+```kotlin
+// 定义接口（放在 API 包里让其他插件能引用）
+interface EconomyService {
+    suspend fun getBalance(userId: Long): Long
+    suspend fun transfer(from: Long, to: Long, amount: Long): Boolean
+}
+
+// 注册实现
+class EconomyPlugin : XkBotPlugin() {
+    override suspend fun onEnable() {
+        registerService<EconomyService>(EconomyServiceImpl())
+    }
+}
+```
+
+### 消费方（插件 B）
+
+```kotlin
+class ShopPlugin : XkBotPlugin() {
+    override suspend fun onEnable() {
+        val economy = context.services.getService<EconomyService>()
+            ?: run { logger.warn("Economy 服务不可用"); return }
+
+        commands("buy") {
+            executes { src ->
+                val balance = economy.getBalance(src.subject.userId)
+                src.reply("余额：$balance")
+                SINGLE_SUCCESS
+            }
+        }
+    }
+}
+```
+
+---
+
+## 9. 消息模型
+
+### Message
+
+```kotlin
+data class Message(val segments: List<MessageSegment>) {
+    fun contentToString(): String    // CQ 码风格可读字符串
+    fun textOnly(): String           // 仅文本段拼接
+    fun toLogString(): String        // 日志友好格式
+
+    companion object {
+        val EMPTY: Message
+        fun text(text: String): Message
+    }
+}
+```
+
+### MessageSegment 类型
+
+| 类型 | 构造 | 说明 |
+|------|------|------|
+| `Text` | `MessageSegment.Text("内容")` | 纯文本 |
+| `At` | `MessageSegment.At(qq)` | @某人 |
+| `Image` | `MessageSegment.Image(file, url?)` | 图片 |
+| `Reply` | `MessageSegment.Reply(messageId)` | 引用回复 |
+| `Face` | `MessageSegment.Face(id)` | 表情 |
+| `Forward` | `MessageSegment.Forward(id)` | 合并转发 |
+| `Json` | `MessageSegment.Json(data)` | JSON 卡片 |
+| `Custom` | `MessageSegment.Custom(type, data)` | 自定义 |
+
+### 构建消息
+
+```kotlin
+val msg = Message(listOf(
+    MessageSegment.At(12345L),
+    MessageSegment.Text(" 你好！"),
+    MessageSegment.Image(file = "http://example.com/img.png"),
+))
+event.reply(msg)
+```
+
+---
+
+## 10. BotClient（主动操作）
+
+```kotlin
+val bot = context.bot
+
+// 发消息
+bot.sendGroupMessage(groupId = 123456L, message = "你好")
+bot.sendPrivateMessage(userId = 654321L, message = Message.text("私聊"))
+
+// 群管理
+bot.setGroupBan(groupId, userId, durationSeconds = 60)
+bot.setGroupKick(groupId, userId)
+bot.setGroupWholeBan(groupId, enable = true)
+bot.deleteMessage(messageId)
+
+// 查询
+val info = bot.getLoginInfo()  // BotLoginInfo(userId, nickname)
+val member = bot.getGroupMemberInfo(groupId, userId)
+val members = bot.getGroupMemberList(groupId)
+
+// 处理请求
+bot.handleFriendRequest(flag, approve = true)
+bot.handleGroupRequest(flag, subType = "add", approve = true)
+```
+
+---
+
+## 11. 完整示例
+
+```kotlin
+package com.example.demo
+
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.context.CommandContext
+import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.dsl.SINGLE_SUCCESS
+import top.zoyn.xkbot.api.config.Config
+import top.zoyn.xkbot.api.event.GroupMessageEvent
+import top.zoyn.xkbot.api.event.PrivateMessageEvent
+import top.zoyn.xkbot.api.plugin.XkBotPlugin
+import kotlin.time.Duration.Companion.seconds
+
+class DemoPlugin : XkBotPlugin() {
+
+    @Config
+    public lateinit var config: DemoConfig
+
+    override suspend fun onEnable() {
+        logger.info("DemoPlugin v${description.version} 已启用")
+
+        // 注册跨插件服务
+        registerService<DemoService>(object : DemoService {
+            override fun getWelcome(): String = config.welcome
+        })
+
+        // /demo — 显示信息
+        commands("demo") {
+            executes { src ->
+                src.reply("DemoPlugin v${description.version}")
+                SINGLE_SUCCESS
+            }
+
+            // /demo greet <name>
+            literal("greet") {
+                requires { hasPermission("demo.greet") }
+                cooldown { user(3.seconds) }
+                argument("name", StringArgumentType.word()) {
+                    executes { ctx: CommandContext<CommandSource> ->
+                        val name = StringArgumentType.getString(ctx, "name")
+                        ctx.source.reply("${config.welcome}, $name!")
+                        SINGLE_SUCCESS
+                    }
+                }
+            }
+
+            // /demo stats
+            literal("stats") {
+                executes { src ->
+                    val count = readCounter()
+                    src.reply("消息计数：$count")
+                    SINGLE_SUCCESS
+                }
+            }
+        }
+
+        // 事件：群消息计数
+        on<GroupMessageEvent> { event ->
+            incrementCounter()
+            if (config.keyword in event.message.contentToString()) {
+                event.reply(config.welcome)
+            }
+        }
+
+        // 事件：私聊自动回复
+        on<PrivateMessageEvent> { event ->
+            event.reply("收到私聊：${event.message.textOnly()}")
+        }
+
+        // 定时任务：心跳
+        if (config.heartbeatSeconds > 0) {
+            val interval = config.heartbeatSeconds.seconds
+            context.scheduler.repeat(interval, interval) {
+                logger.info("heartbeat: counter={}", readCounter())
+            }
+        }
+    }
+
+    private suspend fun readCounter(): Long {
+        val bytes = context.storage.kv().get("demo:msg-count") ?: return 0L
+        return String(bytes).toLongOrNull() ?: 0L
+    }
+
+    private suspend fun incrementCounter() {
+        val current = readCounter()
+        context.storage.kv().put("demo:msg-count", (current + 1).toString().toByteArray())
+    }
+}
+
+data class DemoConfig(
+    val welcome: String = "你好",
+    val keyword: String = "你好",
+    val heartbeatSeconds: Int = 60,
+)
+
+interface DemoService {
+    fun getWelcome(): String
+}
+```
+
+对应 `xkbot-plugin.json`：
+
+```json
+{
+  "id": "demo",
+  "name": "Demo Plugin",
+  "version": "1.0.0",
+  "main": "com.example.demo.DemoPlugin",
+  "authors": ["developer"],
+  "depends": [],
+  "softDepends": [],
+  "loadOrder": 0,
+  "permissions": [
+    { "node": "demo.greet", "description": "允许使用 /demo greet", "default": true }
+  ]
+}
+```
+
+---
+
+## 12. 注意事项
+
+1. **不要在构造器或 init 块中访问 `context` / `logger` / `dataDir`**——此时 context 尚未注入，会抛 `IllegalStateException`。
+2. **`@Config` 字段必须是 `public lateinit var`**，类型必须是所有字段都有默认值的 data class。
+3. **`LiteralBuilder.executes` 接收 `(CommandSource) -> Int`**；**`ArgBuilder.executes` 接收 `(CommandContext<CommandSource>) -> Int`**——注意区别。
+4. **命令返回值**：`SINGLE_SUCCESS`（= 1）表示成功，0 或负数表示失败。
+5. **资源回收**：通过基类 helper 注册的资源自动管理；自己 `new` 的资源（如线程池、文件句柄）需要在 `onDisable` 中手动关闭。
+6. **跨插件依赖**：在 `xkbot-plugin.json` 的 `depends` 中声明硬依赖，框架会保证加载顺序。
+7. **协程安全**：所有 `suspend` 回调都在框架协程作用域内执行，可以安全使用 `delay` / `withContext` 等。
+8. **日志**：使用 `logger`（SLF4J），控制台自动彩色，文件日志纯文本。Logger 名称为 `Plugin.<id>`。
