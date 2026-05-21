@@ -15,6 +15,7 @@ import top.zoyn.xkbot.api.command.ExecuteResult
 import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
+import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
 import top.zoyn.xkbot.api.command.cooldown.CooldownNodeRegistry
 import top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec
 import top.zoyn.xkbot.api.command.cooldown.NodeCoolingHandler
@@ -189,6 +190,7 @@ public class BrigadierCommandRegistry(
     }
 
     private fun buildHelpCommand(): LiteralCommandNode<CommandSource> {
+        CommandDescriptionRegistry.register("help", "查看可用命令列表")
         val help = LiteralArgumentBuilder.literal<CommandSource>("help")
             .executes { ctx ->
                 val text = kotlinx.coroutines.runBlocking {

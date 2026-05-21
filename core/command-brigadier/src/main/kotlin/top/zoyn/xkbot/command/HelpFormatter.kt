@@ -35,38 +35,45 @@ public object HelpFormatter {
     /**
      * 渲染有权限的命令一览。
      *
-     * 格式：`/name - 描述`（无描述时只显示 `/name`）。
-     * [source] 用于权限过滤——只显示 source 有权限执行的命令。
+     * 格式：`/name (别名1, 别名2) - 描述`（无别名时不显示括号，无描述时不显示 `-`）。
+     * 别名命令不单独列出。[source] 用于权限过滤。
      */
     public suspend fun renderOverview(dispatcher: CommandDispatcher<CommandSource>, source: CommandSource): String {
         val descriptions = CommandDescriptionRegistry.all()
         val rows = dispatcher.root.children
             .filterIsInstance<LiteralCommandNode<CommandSource>>()
-            .filter { node ->
-                // 检查节点的 requirement（Brigadier 的 requires predicate）
-                node.canUse(source)
-            }
+            .filter { node -> node.canUse(source) }
+            .filter { node -> !CommandDescriptionRegistry.isAlias(node.name) }
             .sortedBy { it.name }
-            .map { node ->
-                val desc = descriptions[node.name]
-                if (desc != null) "/${node.name} - $desc" else "/${node.name}"
-            }
+            .map { node -> formatCommandLine(node.name, descriptions) }
         return if (rows.isEmpty()) "（无可用命令）" else rows.joinToString("\n")
     }
 
     /**
-     * 无权限过滤的总览（兼容旧调用，如控制台）。
+     * 无权限过滤的总览（兼容控制台等场景）。
      */
     public fun renderOverview(dispatcher: CommandDispatcher<CommandSource>): String {
         val descriptions = CommandDescriptionRegistry.all()
         val rows = dispatcher.root.children
             .filterIsInstance<LiteralCommandNode<CommandSource>>()
+            .filter { node -> !CommandDescriptionRegistry.isAlias(node.name) }
             .sortedBy { it.name }
-            .map { node ->
-                val desc = descriptions[node.name]
-                if (desc != null) "/${node.name} - $desc" else "/${node.name}"
-            }
+            .map { node -> formatCommandLine(node.name, descriptions) }
         return if (rows.isEmpty()) "（无可用命令）" else rows.joinToString("\n")
+    }
+
+    private fun formatCommandLine(name: String, descriptions: Map<String, String>): String {
+        val aliases = CommandDescriptionRegistry.aliasesOf(name)
+        val desc = descriptions[name]
+        return buildString {
+            append('/').append(name)
+            if (aliases.isNotEmpty()) {
+                append(" (").append(aliases.joinToString(", ")).append(')')
+            }
+            if (desc != null) {
+                append(" - ").append(desc)
+            }
+        }
     }
 
     private fun renderNode(

@@ -95,6 +95,7 @@ public abstract class XkBotPlugin {
             val aliasNode = top.zoyn.xkbot.api.command.dsl.commands(alias, block)
             val aliasHandle = context.commands.register(aliasNode)
             resourceScope.track(aliasHandle)
+            top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry.registerAlias(alias, name)
         }
         return node
     }

@@ -63,6 +63,7 @@ public class LpCommandHandler internal constructor(
      * 注册 `/lp` 顶层命令到 [commandRegistry]。返回的 [AutoCloseable] 关闭时解绑命令。
      */
     public fun registerOn(commandRegistry: CommandRegistry): AutoCloseable {
+        top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry.register("lp", "LuckPerms 权限管理")
         val rest = RequiredArgumentBuilder.argument<CommandSource, String>("rest", StringArgumentType.greedyString())
             .executes { ctx ->
                 val source = ctx.source
