@@ -331,6 +331,27 @@ on<PrivateMessageEvent> { event ->
 on<GroupMessageEvent>(EventPriority.HIGH) { event -> ... }
 ```
 
+### 事件过滤
+
+使用带 `filter` 参数的 `on` 重载，只有 filter 返回 true 时才执行 handler：
+
+```kotlin
+// 只监听特定群
+on<GroupMessageEvent>(filter = { it.groupId == 123456L }) { event ->
+    event.reply("只在这个群生效")
+}
+
+// 只监听包含图片的消息
+on<GroupMessageEvent>(filter = { it.message.segments.any { s -> s is MessageSegment.Image } }) { event ->
+    event.reply("收到图片")
+}
+
+// 组合优先级 + 过滤
+on<GroupMessageEvent>(priority = EventPriority.HIGH, filter = { it.senderId == 114514L }) { event ->
+    event.reply("VIP 用户专属")
+}
+```
+
 ### 事件类型
 
 | 事件 | 关键字段 |
@@ -1017,9 +1038,14 @@ data class Message(val segments: List<MessageSegment>) {
 | `Image` | `MessageSegment.Image(file, url?)` | 图片 |
 | `Reply` | `MessageSegment.Reply(messageId)` | 引用回复 |
 | `Face` | `MessageSegment.Face(id)` | 表情 |
+| `Record` | `MessageSegment.Record(file)` | 语音 |
 | `Forward` | `MessageSegment.Forward(id)` | 合并转发 |
 | `Json` | `MessageSegment.Json(data)` | JSON 卡片 |
-| `Custom` | `MessageSegment.Custom(type, data)` | 自定义 |
+| `Video` | `MessageSegment.Video(file, url?)` | 视频 |
+| `Poke` | `MessageSegment.Poke(pokeType, id)` | 戳一戳 |
+| `Music` | `MessageSegment.Music(musicType, id, url?, audio?, title?, image?)` | 音乐分享 |
+| `Xml` | `MessageSegment.Xml(data)` | XML 卡片 |
+| `Custom` | `MessageSegment.Custom(type, data)` | 自定义/未识别 |
 
 ### 构建消息
 

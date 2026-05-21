@@ -84,6 +84,11 @@ dependencies {
     xkbotRuntime(libs.logback.core)
     xkbotRuntime(libs.jansi)
 
+    // 控制台
+    xkbotRuntime(libs.jline.terminal)
+    xkbotRuntime(libs.jline.terminal.jansi)
+    xkbotRuntime(libs.jline.reader)
+
     // 命令行
     xkbotRuntime(libs.clikt)
 }

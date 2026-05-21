@@ -28,6 +28,10 @@ public data class Message(
      * - `Record` → `[语音]`
      * - `Forward` → `[合并转发]`
      * - `Json` → `[卡片消息]`
+     * - `Video` → `[视频]`
+     * - `Poke` → `[戳一戳]`
+     * - `Music` → `[音乐]`
+     * - `Xml` → `[XML卡片]`
      * - `Custom` → `[<type>]`
      */
     public fun contentToString(): String =
@@ -44,6 +48,10 @@ public data class Message(
                     is MessageSegment.Record -> append("[语音]")
                     is MessageSegment.Forward -> append("[合并转发]")
                     is MessageSegment.Json -> append("[卡片消息]")
+                    is MessageSegment.Video -> append("[视频]")
+                    is MessageSegment.Poke -> append("[戳一戳]")
+                    is MessageSegment.Music -> append("[音乐]")
+                    is MessageSegment.Xml -> append("[XML卡片]")
                     is MessageSegment.Custom -> append('[').append(segment.type).append(']')
                 }
             }
@@ -66,6 +74,22 @@ public data class Message(
                     is MessageSegment.Record -> append("[CQ:record,file=").append(segment.file).append(']')
                     is MessageSegment.Forward -> append("[CQ:forward,id=").append(segment.id).append(']')
                     is MessageSegment.Json -> append("[CQ:json,data=").append(segment.data).append(']')
+                    is MessageSegment.Video -> {
+                        append("[CQ:video,file=").append(segment.file)
+                        segment.url?.let { append(",url=").append(it) }
+                        append(']')
+                    }
+                    is MessageSegment.Poke -> append("[CQ:poke,type=").append(segment.pokeType).append(",id=").append(segment.id).append(']')
+                    is MessageSegment.Music -> {
+                        append("[CQ:music,type=").append(segment.musicType)
+                        if (segment.id.isNotEmpty()) append(",id=").append(segment.id)
+                        segment.url?.let { append(",url=").append(it) }
+                        segment.audio?.let { append(",audio=").append(it) }
+                        segment.title?.let { append(",title=").append(it) }
+                        segment.image?.let { append(",image=").append(it) }
+                        append(']')
+                    }
+                    is MessageSegment.Xml -> append("[CQ:xml,data=").append(segment.data).append(']')
                     is MessageSegment.Custom -> {
                         append("[CQ:").append(segment.type)
                         for ((k, v) in segment.data) append(',').append(k).append('=').append(v)
@@ -118,6 +142,15 @@ public data class Message(
                         append(']')
                     }
                     is MessageSegment.Json -> append("[Json]")
+                    is MessageSegment.Video -> {
+                        append("[Video:")
+                        val url = segment.url
+                        if (!url.isNullOrEmpty()) append(url) else append("file=").append(segment.file)
+                        append(']')
+                    }
+                    is MessageSegment.Poke -> append("[Poke:").append(segment.pokeType).append(',').append(segment.id).append(']')
+                    is MessageSegment.Music -> append("[Music:").append(segment.musicType).append(']')
+                    is MessageSegment.Xml -> append("[Xml]")
                     is MessageSegment.Custom -> {
                         append('[').append(segment.type)
                         if (segment.data.isNotEmpty()) {
@@ -173,6 +206,11 @@ public class MessageBuilder @PublishedApi internal constructor() {
     public fun record(file: String): MessageBuilder = apply { segments += MessageSegment.Record(file) }
     public fun forwardId(id: String): MessageBuilder = apply { segments += MessageSegment.Forward(id) }
     public fun json(data: String): MessageBuilder = apply { segments += MessageSegment.Json(data) }
+    public fun video(file: String, url: String? = null): MessageBuilder = apply { segments += MessageSegment.Video(file, url) }
+    public fun poke(pokeType: Int, id: Int): MessageBuilder = apply { segments += MessageSegment.Poke(pokeType, id) }
+    public fun music(musicType: String, id: String = "", url: String? = null, audio: String? = null, title: String? = null, image: String? = null): MessageBuilder =
+        apply { segments += MessageSegment.Music(musicType, id, url, audio, title, image) }
+    public fun xml(data: String): MessageBuilder = apply { segments += MessageSegment.Xml(data) }
     public fun segment(segment: MessageSegment): MessageBuilder = apply { segments += segment }
 
     public fun build(): Message = Message(segments.toList())

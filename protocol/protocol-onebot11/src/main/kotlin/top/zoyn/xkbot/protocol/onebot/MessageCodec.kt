@@ -40,6 +40,23 @@ public object MessageCodec {
         is MessageSegment.Record -> obj("record") { put("file", seg.file) }
         is MessageSegment.Forward -> obj("forward") { put("id", seg.id) }
         is MessageSegment.Json -> obj("json") { put("data", seg.data) }
+        is MessageSegment.Video -> obj("video") {
+            put("file", seg.file)
+            seg.url?.let { put("url", it) }
+        }
+        is MessageSegment.Poke -> obj("poke") {
+            put("type", seg.pokeType.toString())
+            put("id", seg.id.toString())
+        }
+        is MessageSegment.Music -> obj("music") {
+            put("type", seg.musicType)
+            if (seg.id.isNotEmpty()) put("id", seg.id)
+            seg.url?.let { put("url", it) }
+            seg.audio?.let { put("audio", it) }
+            seg.title?.let { put("title", it) }
+            seg.image?.let { put("image", it) }
+        }
+        is MessageSegment.Xml -> obj("xml") { put("data", seg.data) }
         is MessageSegment.Custom -> obj(seg.type) {
             seg.data.forEach { (k, v) -> put(k, v) }
         }
@@ -74,6 +91,20 @@ public object MessageCodec {
             "record" -> MessageSegment.Record(map["file"].orEmpty())
             "forward" -> MessageSegment.Forward(map["id"].orEmpty())
             "json" -> MessageSegment.Json(map["data"].orEmpty())
+            "video" -> MessageSegment.Video(map["file"].orEmpty(), map["url"])
+            "poke" -> MessageSegment.Poke(
+                pokeType = map["type"]?.toIntOrNull() ?: 0,
+                id = map["id"]?.toIntOrNull() ?: 0,
+            )
+            "music" -> MessageSegment.Music(
+                musicType = map["type"].orEmpty(),
+                id = map["id"].orEmpty(),
+                url = map["url"],
+                audio = map["audio"],
+                title = map["title"],
+                image = map["image"],
+            )
+            "xml" -> MessageSegment.Xml(map["data"].orEmpty())
             else -> MessageSegment.Custom(type, map.filterValues { it.isNotEmpty() })
         }
     }

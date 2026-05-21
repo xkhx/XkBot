@@ -17,6 +17,7 @@ import top.zoyn.xkbot.config.XkBotConfig
 import top.zoyn.xkbot.config.loadXkBotConfig
 import top.zoyn.xkbot.console.ConsoleBuiltinCommands
 import top.zoyn.xkbot.console.ConsoleCommandReader
+import top.zoyn.xkbot.console.JLineConsoleReader
 import top.zoyn.xkbot.cooldown.CooldownInstaller
 import top.zoyn.xkbot.core.runtime.RuntimeContext
 import top.zoyn.xkbot.permission.DefaultPermissionManager
@@ -59,7 +60,10 @@ public object BootstrapMain {
 
     @JvmStatic
     public fun start(args: Array<String>): Int {
-        installAnsiConsoleIfPresent()
+        // JLine 可用时由 JLine 管终端 ANSI，不需要 Jansi systemInstall
+        if (!isJLineAvailable()) {
+            installAnsiConsoleIfPresent()
+        }
         val configPath = parseConfigPath(args)
         val pluginsDir = parsePluginsDir(args)
         val config = loadXkBotConfig(configPath)
@@ -80,7 +84,9 @@ public object BootstrapMain {
             }
         } finally {
             stopComplete.countDown()
-            uninstallAnsiConsoleIfPresent()
+            if (!isJLineAvailable()) {
+                uninstallAnsiConsoleIfPresent()
+            }
         }
     }
 
@@ -142,6 +148,14 @@ public object BootstrapMain {
         }
     }
 
+    /** 检测 JLine3 是否在 classpath 上。 */
+    private fun isJLineAvailable(): Boolean = try {
+        Class.forName("org.jline.reader.LineReader")
+        true
+    } catch (_: ClassNotFoundException) {
+        false
+    }
+
     /** 单次运行实例。 */
     private class Runtime(
         private val config: XkBotConfig,
@@ -161,6 +175,7 @@ public object BootstrapMain {
         private var pluginManager: JarPluginManager? = null
         private var messageDispatcher: MessageDispatcher? = null
         private var consoleReader: ConsoleCommandReader? = null
+        private var jlineReader: JLineConsoleReader? = null
         private var pluginCommandHandle: AutoCloseable? = null
         private var lpCommandHandle: AutoCloseable? = null
 
@@ -326,7 +341,16 @@ public object BootstrapMain {
             consoleReader = ConsoleCommandReader(
                 registry = commandRegistry,
                 onExitRequested = { stop() },
-            ).also { it.start() }
+            )
+            // 优先使用 JLine（tab 补全 + 历史记录），不可用时 fallback 到原始 BufferedReader
+            if (isJLineAvailable()) {
+                jlineReader = JLineConsoleReader(
+                    registry = commandRegistry,
+                    onExitRequested = { stop() },
+                ).also { it.start() }
+            } else {
+                consoleReader!!.start()
+            }
 
             context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.ONLINE)
             logger.info("XkBot 启动完成")
@@ -334,6 +358,7 @@ public object BootstrapMain {
 
         suspend fun shutdown() {
             context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPING)
+            jlineReader?.stop()
             consoleReader?.stop()
             messageDispatcher?.stop()
             pluginCommandHandle?.runCatching { close() }

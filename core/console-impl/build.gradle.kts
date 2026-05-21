@@ -12,6 +12,9 @@ dependencies {
     implementation(libs.brigadier)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.slf4j.api)
+    implementation(libs.jline.terminal)
+    implementation(libs.jline.terminal.jansi)
+    implementation(libs.jline.reader)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

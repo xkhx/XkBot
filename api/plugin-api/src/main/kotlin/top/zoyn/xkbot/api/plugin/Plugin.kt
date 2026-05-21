@@ -128,6 +128,29 @@ public abstract class XkBotPlugin {
         return reg
     }
 
+    /**
+     * 带过滤条件的事件订阅。只有 [filter] 返回 true 时才执行 [handler]。
+     *
+     * ```kotlin
+     * on<GroupMessageEvent>(filter = { it.groupId == 123456L }) { event ->
+     *     event.reply("只在这个群生效")
+     * }
+     * ```
+     */
+    public inline fun <reified E : Event> on(
+        priority: EventPriority = EventPriority.NORMAL,
+        noinline filter: (E) -> Boolean,
+        noinline handler: suspend XkBotPlugin.(E) -> Unit,
+    ): ListenerRegistration {
+        val plugin = this
+        val reg = context.eventBus.subscribe<E>(priority) { event ->
+            if (filter(event)) handler(plugin, event)
+        }
+        val closeable = AutoCloseable { reg.unregister() }
+        resourceScope.track(closeable)
+        return reg
+    }
+
     // ---------- 冷却 DSL ----------
     //
     // 节点级 cooldown { user(...) / group(...) / global(...) / bot(...) / key {} } 在
