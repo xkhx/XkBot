@@ -266,12 +266,15 @@ public class BrigadierCommandRegistry(
             // 别名合并
             val aliasText = findAliasesForChild(menuPath, child)
             if (aliasText != null) sb.append(" (").append(aliasText).append(')')
-            // 如果子节点还有更深层级且自身没有 executes，追加 ... 提示
-            if (child.command == null && child.children.isNotEmpty()) {
+            // 子节点展示策略:
+            // - 有 literal 子节点 → 还有下级菜单，显示 ...
+            // - 只有 argument 子节点 → 内联显示参数 <name>
+            // - 无子节点 → 叶子命令，什么都不追加
+            val hasLiteralChildren = child.children.any { it is LiteralCommandNode<*> }
+            val hasArgChildren = child.children.any { it !is LiteralCommandNode<*> }
+            if (hasLiteralChildren) {
                 sb.append(" ...")
-            }
-            // 如果子节点有 argument 子节点且自身有 executes 或只有一层 argument，内联显示参数
-            else if (child.command != null || child.children.any { it !is LiteralCommandNode<*> }) {
+            } else if (hasArgChildren) {
                 appendInlineArgs(sb, child)
             }
             // 描述
