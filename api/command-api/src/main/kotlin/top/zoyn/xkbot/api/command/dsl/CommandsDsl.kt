@@ -16,6 +16,9 @@ import kotlinx.coroutines.runBlocking
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.ConsoleCommandSource
 import top.zoyn.xkbot.api.command.MessageCommandSource
+import top.zoyn.xkbot.api.command.QQUser
+import top.zoyn.xkbot.api.message.Message
+import top.zoyn.xkbot.api.message.MessageSegment
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownNodeRegistry
 import top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec
@@ -422,14 +425,29 @@ public fun long(min: Long = Long.MIN_VALUE, max: Long = Long.MAX_VALUE): Argumen
  * 在 [CommandContext] 上做属性委托读取参数: 
  * ```
  * executes { ctx ->
- *     val target: Long by ctx
+ *     val target: QQUser by ctx
+ *     val time: Duration by ctx
+ *     val img: MessageSegment.Image by ctx
  *     ...
  * }
  * ```
  *
- * 仅做最小实现: 通过反射 ctx.getArgument(propertyName, T::class.java)。
+ * 自动处理需要回查占位符的类型（QQUser / MessageSegment.Image / MessageSegment.Reply / Message）。
+ * 变量名必须与 argument 注册时的 name 一致。
  */
 public inline operator fun <reified T : Any> CommandContext<CommandSource>.getValue(
     thisRef: Any?,
     property: KProperty<*>,
-): T = this.getArgument(property.name, T::class.java)
+): T {
+    val name = property.name
+    val klass = T::class.java
+    // 需要回查占位符的类型走 resolver
+    @Suppress("UNCHECKED_CAST")
+    return when {
+        klass == QQUser::class.java -> userArg(name) as T
+        klass == MessageSegment.Image::class.java -> imageArg(name) as T
+        klass == MessageSegment.Reply::class.java -> replyArg(name) as T
+        klass == Message::class.java -> messageArg(name) as T
+        else -> getArgument(name, klass)
+    }
+}
