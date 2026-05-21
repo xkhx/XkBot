@@ -106,7 +106,8 @@ public class HikariStorageService(
             username = config.user
             password = config.password
             maximumPoolSize = config.pool.maxSize
-            idleTimeout = config.pool.idleTimeoutMillis
+            // 不设 idleTimeout / minimumIdle：HikariCP 默认 minimumIdle=maximumPoolSize（固定池），
+            // 对 Bot 场景连接数少（默认 10）固定池最合理，避免频繁创建/销毁连接。
             poolName = "xkbot-main"
             driverClassName = driverClassFor(config.driver)
         }
