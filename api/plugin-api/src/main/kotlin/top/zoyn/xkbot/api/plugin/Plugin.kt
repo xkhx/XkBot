@@ -90,13 +90,24 @@ public abstract class XkBotPlugin {
     /**
      * 订阅事件，自动登记到资源表。disable 时框架自动 unregister。
      *
+     * handler 的 receiver 是插件自身（`this`），因此可以直接调用基类的
+     * [hasPermission] 等便捷方法：
+     * ```kotlin
+     * on<GroupMessageEvent> { event ->
+     *     if (hasPermission(event, "myplugin.vip")) {
+     *         event.reply("VIP")
+     *     }
+     * }
+     * ```
+     *
      * 同样的，返回值仅供需要时手动 unregister 用，**通常忽略即可**。
      */
     public inline fun <reified E : Event> on(
         priority: EventPriority = EventPriority.NORMAL,
-        noinline handler: suspend (E) -> Unit,
+        noinline handler: suspend XkBotPlugin.(E) -> Unit,
     ): ListenerRegistration {
-        val reg = context.eventBus.subscribe<E>(priority, handler)
+        val plugin = this
+        val reg = context.eventBus.subscribe<E>(priority) { event -> handler(plugin, event) }
         val closeable = AutoCloseable { reg.unregister() }
         resourceScope.track(closeable)
         return reg
@@ -131,24 +142,23 @@ public abstract class XkBotPlugin {
     // ---------- 权限便捷 ----------
 
     /**
-     * 检查消息发送者是否拥有指定权限。
+     * 检查消息发送者是否拥有指定权限。Member extension on [MessageEvent]，
+     * 在 [on] handler 里可以直接 `event.hasPermission("node")`。
      *
-     * 用法：
      * ```kotlin
      * on<GroupMessageEvent> { event ->
-     *     if (hasPermission(event, "myplugin.vip")) {
+     *     if (event.hasPermission("myplugin.vip")) {
      *         event.reply("VIP 功能")
      *     }
      * }
      * ```
      */
-    public suspend fun hasPermission(
-        event: top.zoyn.xkbot.api.event.MessageEvent,
+    public suspend fun top.zoyn.xkbot.api.event.MessageEvent.hasPermission(
         node: String,
         ctx: top.zoyn.xkbot.api.permission.ContextSet = top.zoyn.xkbot.api.permission.ContextSet.EMPTY,
     ): Boolean {
         return context.permissionService.hasPermission(
-            top.zoyn.xkbot.api.permission.UserSubject(event.senderId),
+            top.zoyn.xkbot.api.permission.UserSubject(senderId),
             node,
             ctx,
         )
@@ -157,7 +167,6 @@ public abstract class XkBotPlugin {
     /**
      * 检查指定用户是否拥有权限。
      *
-     * 用法：
      * ```kotlin
      * if (hasPermission(userId, "myplugin.admin")) { ... }
      * ```
