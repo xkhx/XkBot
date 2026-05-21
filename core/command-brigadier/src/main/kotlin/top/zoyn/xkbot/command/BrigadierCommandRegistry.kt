@@ -50,6 +50,9 @@ public class BrigadierCommandRegistry(
 
     init {
         dispatcher.root.addChild(buildHelpCommand())
+        // 注册 help 的别名: 帮助
+        dispatcher.root.addChild(buildHelpAliasCommand("帮助"))
+        CommandDescriptionRegistry.registerAlias("帮助", "help")
     }
 
     override fun dispatcher(): CommandDispatcher<CommandSource> = dispatcher
@@ -226,6 +229,34 @@ public class BrigadierCommandRegistry(
             }
         help.then(nameArg)
         return help.build()
+    }
+
+    /** 构建 help 的别名命令（与 help 完全相同的行为）。 */
+    private fun buildHelpAliasCommand(alias: String): LiteralCommandNode<CommandSource> {
+        val node = LiteralArgumentBuilder.literal<CommandSource>(alias)
+            .executes { ctx ->
+                val text = kotlinx.coroutines.runBlocking {
+                    HelpFormatter.renderOverview(dispatcher, ctx.source)
+                }
+                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
+                Command.SINGLE_SUCCESS
+            }
+        val nameArg = RequiredArgumentBuilder.argument<CommandSource, String>("name", StringArgumentType.word())
+            .executes { ctx ->
+                val name = StringArgumentType.getString(ctx, "name")
+                val cmdNode = dispatcher.root.children.firstOrNull { it.name == name }
+                val text = if (cmdNode != null) {
+                    kotlinx.coroutines.runBlocking {
+                        buildCommandMenu(cmdNode, ctx.source, name)
+                    } ?: "/$name — 无子命令"
+                } else {
+                    "未找到命令: $name"
+                }
+                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
+                Command.SINGLE_SUCCESS
+            }
+        node.then(nameArg)
+        return node.build()
     }
 
     /**
