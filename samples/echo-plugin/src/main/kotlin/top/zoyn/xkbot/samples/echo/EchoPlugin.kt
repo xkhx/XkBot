@@ -43,6 +43,7 @@ public class EchoPlugin : XkBotPlugin() {
 
         // ---- 命令：/ping（带冷却 + 权限 + KV 计数 + 别名 /p） ----
         commands("ping", aliases = listOf("p")) {
+            description("测试延迟")
             requires { hasPermission("samples.echo.ping") }
             cooldown {
                 user(1.seconds)
@@ -59,6 +60,7 @@ public class EchoPlugin : XkBotPlugin() {
 
         // ---- 命令：/echo（子命令树） ----
         commands("echo") {
+            description("示例插件命令")
             // /echo — 显示插件信息
             executes { src ->
                 src.reply("Echo Sample Plugin v${description.version} | greeting=${config.greeting}")

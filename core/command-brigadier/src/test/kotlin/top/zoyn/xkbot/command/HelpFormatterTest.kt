@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
 
 class HelpFormatterTest {
 
@@ -43,11 +44,16 @@ class HelpFormatterTest {
     }
 
     @Test
-    fun renderOverviewMarksExecutables() {
-        val d = makeDispatcher()
-        val text = HelpFormatter.renderOverview(d)
-        assertTrue(text.contains("/ping [可执行]"), "ping 应标记为可执行: $text")
-        assertTrue(text.contains("/ban\n") || text.endsWith("/ban"), "ban 顶层不可执行: $text")
+    fun renderOverviewShowsDescriptions() {
+        CommandDescriptionRegistry.register("ping", "测试延迟")
+        try {
+            val d = makeDispatcher()
+            val text = HelpFormatter.renderOverview(d)
+            assertTrue(text.contains("/ping - 测试延迟"), "ping 应显示描述: $text")
+            assertTrue(text.contains("/ban"), "ban 应列出: $text")
+        } finally {
+            CommandDescriptionRegistry.unregister("ping")
+        }
     }
 
     @Test
@@ -63,6 +69,5 @@ class HelpFormatterTest {
         assertTrue(tree.startsWith("/ban"), "首行应是 /ban: $tree")
         assertTrue(tree.contains("<target>"), "应列出 target 参数: $tree")
         assertTrue(tree.contains("<duration>"), "应列出 duration 参数: $tree")
-        assertTrue(tree.contains("[可执行]"), "应有可执行叶子: $tree")
     }
 }

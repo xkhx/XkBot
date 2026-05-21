@@ -191,7 +191,9 @@ public class BrigadierCommandRegistry(
     private fun buildHelpCommand(): LiteralCommandNode<CommandSource> {
         val help = LiteralArgumentBuilder.literal<CommandSource>("help")
             .executes { ctx ->
-                val text = HelpFormatter.renderOverview(dispatcher)
+                val text = kotlinx.coroutines.runBlocking {
+                    HelpFormatter.renderOverview(dispatcher, ctx.source)
+                }
                 kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
                 Command.SINGLE_SUCCESS
             }

@@ -49,6 +49,8 @@ public fun commands(
     val lb = LiteralBuilder(builder).apply(block)
     val root = builder.build()
     lb.applyCooldownsTo(root)
+    // 注册描述（如果 DSL 里设置了）
+    lb.descriptionText?.let { CommandDescriptionRegistry.register(name, it) }
     return root
 }
 
@@ -76,6 +78,15 @@ public class LiteralBuilder(
     private val raw: LiteralArgumentBuilder<CommandSource>,
 ) {
     private val attachment = CooldownAttachment()
+
+    /** 命令描述文本，用于 /help 展示。 */
+    internal var descriptionText: String? = null
+        private set
+
+    /** 设置命令描述，在 /help 中显示为 `/name - description`。 */
+    public fun description(text: String) {
+        descriptionText = text
+    }
 
     public fun literal(name: String, block: LiteralBuilder.() -> Unit) {
         val child = LiteralArgumentBuilder.literal<CommandSource>(name)
