@@ -88,8 +88,8 @@ internal class LuckPermsRuntime private constructor(
         private const val OWN_ADAPTER_ANCHOR_RESOURCE: String =
             "top/zoyn/xkbot/permission/luckperms/lp/BotLuckPermsBootstrap.class"
 
-        /** 自家 config.yml 资源；与适配器同 jar / 同 classes root。 */
-        private const val OWN_CONFIG_RESOURCE: String = "config.yml"
+        /** 自家 config.conf 资源；与适配器同 jar / 同 classes root。 */
+        private const val OWN_CONFIG_RESOURCE: String = "config.conf"
 
         private const val OWN_BOOTSTRAP_FQN: String =
             "top.zoyn.xkbot.permission.luckperms.lp.BotLuckPermsBootstrap"
@@ -136,7 +136,7 @@ internal class LuckPermsRuntime private constructor(
                 )
             urls += ownAdapterRoot
 
-            // 自家 config.yml 一般与适配器在同一 root；如果分开（极端测试场景），单独追加
+            // 自家 config.conf 一般与适配器在同一 root；如果分开（极端测试场景），单独追加
             val ownConfigRoot = locateJarOrClassesRoot(parent, OWN_CONFIG_RESOURCE)
             if (ownConfigRoot != null && ownConfigRoot != ownAdapterRoot) {
                 urls += ownConfigRoot

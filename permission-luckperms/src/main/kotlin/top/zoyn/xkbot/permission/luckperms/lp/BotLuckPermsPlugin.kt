@@ -58,7 +58,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     override fun getBootstrap(): BotLuckPermsBootstrap = bootstrap
 
     /**
-     * 与 LP standalone 一致：去 ADVENTURE，加 CONFIGURATE_* / SNAKEYAML（YAML 配置文件需要）。
+     * 与 LP Sponge / LP-Mirai 一致：去 ADVENTURE，加 CONFIGURATE_* / HOCON_CONFIG（HOCON 配置文件需要）。
      * 这些 dep 在 M6b-2-A 已下载到 `data/luckperms/libs/`，DependencyManagerImpl 走 SHA-256
      * 缓存秒级返回。
      */
@@ -66,8 +66,8 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
         val deps: MutableSet<Dependency> = EnumSet.copyOf(super.getGlobalDependencies())
         deps.remove(Dependency.ADVENTURE)
         deps.add(Dependency.CONFIGURATE_CORE)
-        deps.add(Dependency.CONFIGURATE_YAML)
-        deps.add(Dependency.SNAKEYAML)
+        deps.add(Dependency.CONFIGURATE_HOCON)
+        deps.add(Dependency.HOCON_CONFIG)
         return deps
     }
 
@@ -78,7 +78,7 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     override fun provideConfigurationAdapter(): ConfigurationAdapter =
-        BotConfigAdapter(this, resolveConfig("config.yml"))
+        BotConfigAdapter(this, resolveConfig("config.conf"))
 
     override fun registerPlatformListeners() {
         connectionListener = BotDummyConnectionListener(this)
