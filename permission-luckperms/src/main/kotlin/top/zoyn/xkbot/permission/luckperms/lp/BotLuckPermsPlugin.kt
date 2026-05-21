@@ -201,6 +201,10 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
      */
     fun checkPermission(uniqueId: UUID, node: String, contexts: Map<String, String>, username: String?): String {
         val user: User = storage.loadUser(uniqueId, username).join()
+        // 确保 username→UUID 映射存入 players 表，让 /lp user <qq> 能按名字查到
+        if (username != null) {
+            storage.savePlayerData(uniqueId, username)
+        }
         val ctxBuilder = ImmutableContextSet.builder()
         for ((k, v) in contexts) ctxBuilder.add(k, v)
         val query: QueryOptions = QueryOptions.contextual(ctxBuilder.build())
