@@ -89,10 +89,19 @@ public class LpCommandHandler internal constructor(
      */
     internal suspend fun route(source: CommandSource, rest: String) {
         val args = tokenize(rest)
-        val replyBuffer = StringBuilder()
+        val isConsole = source is ConsoleCommandSource
+
+        // 控制台: replySink 立即逐行输出（支持 LP verbose 等异步推送）
+        // 群聊/私聊: 累积后一次性 reply（避免刷屏）
+        val replyBuffer = if (isConsole) null else StringBuilder()
         val replySink: (String) -> Unit = { line ->
-            if (replyBuffer.isNotEmpty()) replyBuffer.append('\n')
-            replyBuffer.append(line)
+            if (isConsole) {
+                val rendered = LegacyColorTranslator.translateToAnsi(line)
+                kotlinx.coroutines.runBlocking { source.reply(rendered) }
+            } else {
+                if (replyBuffer!!.isNotEmpty()) replyBuffer.append('\n')
+                replyBuffer.append(line)
+            }
         }
 
         // LP `Sender.hasPermission(node)` 反向桥到 framework PermissionService。
@@ -106,7 +115,6 @@ public class LpCommandHandler internal constructor(
 
         val uuid = mapper.uuidOf(source.subject)
         val name = displayNameOf(source)
-        val isConsole = source is ConsoleCommandSource
 
         // 反射构造 LP Sender + 调 routeCommand；切到 IO 线程避免阻塞 brigadier 调度协程
         try {
@@ -130,15 +138,12 @@ public class LpCommandHandler internal constructor(
             return
         }
 
-        val output = replyBuffer.toString()
-        if (output.isNotBlank()) {
-            // LP 输出带 §x legacy color code；控制台转 ANSI 彩色，群聊/私聊 strip 纯文本。
-            val rendered = if (source is ConsoleCommandSource) {
-                LegacyColorTranslator.translateToAnsi(output)
-            } else {
-                LegacyColorTranslator.stripLegacyColor(output)
+        // 控制台已即时输出，不需要再 reply；群聊/私聊走 buffer 一次性发送
+        if (!isConsole) {
+            val output = replyBuffer!!.toString()
+            if (output.isNotBlank()) {
+                source.reply(LegacyColorTranslator.stripLegacyColor(output))
             }
-            source.reply(rendered)
         }
     }
 
