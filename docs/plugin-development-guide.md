@@ -1,7 +1,7 @@
 # XkBot 插件开发指南
 
 > 本文档面向 AI 或开发者，提供编写 XkBot 插件所需的全部 API 参考。
-> 框架版本：1.1.0 | 运行环境：JDK 21+ | 语言：Kotlin
+> 框架版本：1.2.0 | 运行环境：JDK 21+ | 语言：Kotlin
 
 ---
 
@@ -843,7 +843,7 @@ class MyPlugin : XkBotPlugin() {
 
 ```kotlin
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.1.0")
+    compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")
     // Exposed（运行期由框架提供，编译期需要声明）
     compileOnly("org.jetbrains.exposed:exposed-core:1.0.0")
     compileOnly("org.jetbrains.exposed:exposed-jdbc:1.0.0")

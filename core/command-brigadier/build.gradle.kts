@@ -12,5 +12,6 @@ dependencies {
     implementation(libs.slf4j.api)
 
     testImplementation(libs.junit.jupiter)
+    testImplementation(project(":core:core-impl"))
     testRuntimeOnly(libs.junit.platform.launcher)
 }
