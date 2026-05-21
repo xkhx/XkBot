@@ -18,7 +18,10 @@
 -->
 <configuration>
 
-    <!-- 自定义 level 着色：INFO 绿 / WARN 黄 / ERROR 红 / 其它原色 -->
+    <!-- 抑制 logback 启动时的内部 status dump（全是 INFO 级别的初始化日志，对用户无用） -->
+    <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
+
+    <!-- 自定义 level 着色: INFO 绿 / WARN 黄 / ERROR 红 / 其它原色 -->
     <conversionRule conversionWord="levelcolor"
                     class="top.zoyn.xkbot.app.logging.LevelColorConverter"/>
 
