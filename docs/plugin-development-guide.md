@@ -1398,65 +1398,86 @@ interface DemoService {
 
 ## 14. 命令描述与菜单
 
-### 自动命令菜单
+### 自动命令菜单（分层）
 
-当用户输入一个有子命令但没有 `executes` 的命令时（如 `/plugin`），框架自动生成命令菜单：
+当用户输入一个有子命令但没有 `executes` 的命令时，框架自动生成**当前一级**的命令菜单：
 
 ```
-XkBot > plugin 命令菜单
-  /plugin list - 列出已加载插件
-  /plugin load <id> - 加载新插件
-  /plugin unload <id> - 卸载插件
-  /plugin reload <id> - 重载插件
+输入 /xi
+→ XkBot > xi 命令菜单
+    /xi group ... - 群管理
+    /xi user ... - 用户管理
+    /xi ban <target> - 封禁
+
+输入 /xi group
+→ XkBot > xi group 命令菜单
+    /xi group info (i) <target> - 查看群信息
+    /xi group set <key> <value> - 设置群配置
+    /xi group kick <target> - 踢出成员
 ```
 
-菜单只显示当前用户有权限的子命令。`/help <命令>` 也使用相同格式。
+规则：
+- 只显示当前节点的**直接子命令**，不展开更深层级
+- `...` 表示该子命令还有下级菜单，用户可以继续输入查看
+- 叶子命令直接内联显示参数（如 `<target>`）
+- 只显示当前用户有权限的子命令
+- `/help <命令>` 也使用相同格式
 
 ### 给子命令添加描述
 
 在 DSL 的任意层级 `literal()` 块中调用 `description("...")`：
 
 ```kotlin
-commands("mycommand") {
-    description("我的命令")  // 顶层描述，/help 中显示
-
-    literal("sub1") {
-        description("子命令1")  // 一级子命令描述
-        executes { ... }
-    }
+commands("xi") {
+    description("管理命令")  // 顶层描述，/help 中显示
 
     literal("group") {
-        literal("info") {
-            description("查看群信息")  // 多级子命令描述
+        description("群管理")  // 中间层描述，/xi 菜单中显示
+        literal("info", aliases = listOf("i")) {
+            description("查看群信息")  // 叶子描述，/xi group 菜单中显示
             argument("target", word()) {
-                executes { ... }
+                executes { ctx -> ... }
             }
         }
         literal("kick") {
             description("踢出成员")
             argument("target", word()) {
-                executes { ... }
+                executes { ctx -> ... }
             }
+        }
+    }
+
+    literal("ban") {
+        description("封禁")
+        argument("target", word()) {
+            executes { ctx -> ... }
         }
     }
 }
 ```
 
-输入 `/mycommand` 显示：
+### 子命令别名
 
+`literal()` 支持 `aliases` 参数，别名在菜单中合并显示：
+
+```kotlin
+literal("info", aliases = listOf("i", "detail")) {
+    description("查看信息")
+    executes { ... }
+}
+// /mycommand info、/mycommand i、/mycommand detail 都能触发
+// 菜单显示: /mycommand info (detail, i) - 查看信息
 ```
-XkBot > mycommand 命令菜单
-  /mycommand sub1 - 子命令1
-  /mycommand group info <target> - 查看群信息
-  /mycommand group kick <target> - 踢出成员
-```
 
-### 描述查找规则
+### 描述层级
 
-框架从 usage 路径的最深层级开始向上查找描述。例如 `/xi group info <target>`：
-- 先查 `xi/group/info` → 有则显示
-- 再查 `xi/group` → 有则显示
-- 都没有则不显示描述
+每一级都可以有自己的描述，分别在不同层级的菜单中展示：
+
+| 描述位置 | 展示场景 |
+|---------|---------|
+| `commands("xi") { description("管理命令") }` | `/help` 总览 |
+| `literal("group") { description("群管理") }` | `/xi` 菜单 |
+| `literal("info") { description("查看群信息") }` | `/xi group` 菜单 |
 
 ---
 
