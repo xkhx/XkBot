@@ -52,6 +52,7 @@ public object ConsoleBuiltinCommands {
         }
 
         return LiteralArgumentBuilder.literal<CommandSource>("plugin")
+            .requires { src -> runBlocking { src.hasPermission("xkbot.plugin") } }
             // /plugin list
             .then(
                 LiteralArgumentBuilder.literal<CommandSource>("list")

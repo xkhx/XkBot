@@ -72,6 +72,7 @@ public class LpCommandHandler internal constructor(
                 Command.SINGLE_SUCCESS
             }
         val lp = LiteralArgumentBuilder.literal<CommandSource>("lp")
+            .requires { src -> runBlocking { src.hasPermission("xkbot.lp") } }
             .executes { ctx ->
                 runBlocking { route(ctx.source, "") }
                 Command.SINGLE_SUCCESS
