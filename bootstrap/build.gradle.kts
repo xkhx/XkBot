@@ -86,7 +86,6 @@ dependencies {
 
     // 控制台
     xkbotRuntime(libs.jline.terminal)
-    xkbotRuntime(libs.jline.terminal.jansi)
     xkbotRuntime(libs.jline.reader)
 
     // 命令行

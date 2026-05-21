@@ -52,7 +52,6 @@ public class JLineConsoleReader(
     public fun start() {
         if (!running.compareAndSet(false, true)) return
         val term = TerminalBuilder.builder()
-            .jansi(true)
             .system(true)
             .build()
         terminal = term
