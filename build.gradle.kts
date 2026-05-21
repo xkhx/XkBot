@@ -154,3 +154,107 @@ tasks.register("assembleRuntime") {
         logger.lifecycle("或裸 jar 启动: java -jar build/runtime/xkbot-bootstrap-{}.jar", project.version)
     }
 }
+
+// ---------------------------------------------------------------------------
+// xkbotDistZip：把 build/runtime/ 打成一份「解压即用」的 zip。
+//
+// zip 内顶层目录 `xkbot-<version>/`，避免裸解压污染用户当前目录；包含 bootstrap jar、
+// framework/ 全部 jar、启动脚本、空 plugins/ 占位 + README。不含 data/ / libs/ / logs/
+// （前者是用户运行期数据；libs/ 由 bootstrap 首次启动联网下载）。
+// ---------------------------------------------------------------------------
+
+val distRoot = "xkbot-${project.version}"
+
+// 在 build/ 下真实生成 plugins/.keep 与 README.md，作为 zip 的稳定输入源。
+// 方便 Gradle 算 input hash 走增量构建，不依赖运行期临时文件。
+val prepareDistExtras by tasks.registering {
+    group = "xkbot"
+    description = "为 xkbotDistZip 准备 plugins/.keep 占位与 dist README"
+    val outDir = layout.buildDirectory.dir("dist-extras")
+    outputs.dir(outDir)
+    doLast {
+        val pluginsKeep = outDir.get().file("plugins/.keep").asFile
+        pluginsKeep.parentFile.mkdirs()
+        pluginsKeep.writeText("# 把插件 jar 放进这个目录；XkBot 启动时会自动加载\n")
+
+        val readme = outDir.get().file("README.md").asFile
+        readme.writeText(
+            """
+            # XkBot ${project.version}
+
+            ## 启动
+
+            **Linux / macOS**:
+            ```
+            ./run-xkbot.sh
+            ```
+
+            **Windows cmd**:
+            ```
+            run-xkbot.cmd
+            ```
+
+            **裸 jar**（任意支持 UTF-8 的终端）:
+            ```
+            java -jar xkbot-bootstrap-${project.version}.jar
+            ```
+
+            首次启动会联网下载约 60 个第三方依赖到 `libs/`，需要 30-60 秒。
+
+            ## 目录结构
+
+            - `xkbot-bootstrap-*.jar` — 启动入口
+            - `framework/` — 框架自家 jar（xkbot-*）+ LuckPerms 运行时（luckperms-*）
+            - `plugins/` — 把你的插件 jar 放这里
+            - 运行期会创建 `data/`（H2 数据库 / LP 存储）、`libs/`（依赖缓存）、`logs/`
+
+            ## 配置
+
+            首次启动后会在当前目录生成 `config.conf`，按需修改：
+
+            - `permission.provider = "luckperms"` 启用 LP；保持 `"noop"` 跑无权限模式
+            - `protocol.onebot.forward-ws.enabled = true` + `url` 接你的 OneBot 实现
+            - 详见 `config.conf` 内的注释
+
+            ## 排错
+
+            - 启动报错前先看 `logs/xkbot.log`
+            - LP 不生效 → 检查 `framework/` 下有没有 `luckperms-common-*.jar`
+            - 详细文档见上游仓库 `docs/`
+            """.trimIndent()
+        )
+    }
+}
+
+val xkbotDistZip by tasks.registering(Zip::class) {
+    group = "xkbot"
+    description = "把 build/runtime/ 打成解压即用的 xkbot-<version>.zip"
+    dependsOn("assembleRuntime", prepareDistExtras)
+
+    archiveBaseName.set("xkbot")
+    archiveVersion.set(project.version.toString())
+    destinationDirectory.set(layout.buildDirectory.dir("dist"))
+
+    // 整个 build/runtime/ 进 zip 顶层目录 xkbot-<version>/
+    from(runtimeRoot) {
+        into(distRoot)
+        // 不打包用户运行期产物
+        exclude("data/**", "logs/**", "libs/**", "plugins/**")
+        // .sh 保持可执行位（Windows zip 工具会丢，但 Linux unzip / Git Bash 会保留）
+        filesMatching("*.sh") {
+            permissions { unix("rwxr-xr-x") }
+        }
+    }
+
+    // plugins/.keep 占位 + README.md（来自 prepareDistExtras）
+    from(prepareDistExtras.map { it.outputs.files.singleFile }) {
+        into(distRoot)
+    }
+
+    doLast {
+        val zipFile = archiveFile.get().asFile
+        logger.lifecycle("dist zip 已生成: {} ({} KB)", zipFile.absolutePath, zipFile.length() / 1024)
+        logger.lifecycle("解压方式：unzip {}", zipFile.name)
+        logger.lifecycle("启动方式：cd {} && ./run-xkbot.sh   (或 Windows: run-xkbot.cmd)", distRoot)
+    }
+}
