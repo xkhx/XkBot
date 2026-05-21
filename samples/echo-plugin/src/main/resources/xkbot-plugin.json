@@ -1,7 +1,7 @@
 {
   "id": "echo",
   "name": "Echo Sample Plugin",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "main": "top.zoyn.xkbot.samples.echo.EchoPlugin",
   "authors": ["zoyn"],
   "depends": [],
@@ -10,8 +10,18 @@
   "permissions": [
     {
       "node": "samples.echo.ping",
-      "description": "允许使用 echo 插件的 /ping 命令",
+      "description": "允许使用 /ping 命令",
       "default": true
+    },
+    {
+      "node": "samples.echo.say",
+      "description": "允许使用 /echo say 命令",
+      "default": true
+    },
+    {
+      "node": "samples.echo.admin",
+      "description": "允许使用 /echo reload 等管理命令",
+      "default": false
     }
   ]
 }

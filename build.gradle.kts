@@ -125,10 +125,17 @@ val collectRuntimeScripts by tasks.registering(Copy::class) {
     }
 }
 
+val collectSamplePlugins by tasks.registering(Copy::class) {
+    group = "xkbot"
+    description = "把示例插件 jar 复制到 build/runtime/plugins/"
+    from(project(":samples:echo-plugin").tasks.named("jar"))
+    into(layout.buildDirectory.dir("runtime/plugins"))
+}
+
 tasks.register("assembleRuntime") {
     group = "xkbot"
     description = "归集 bootstrap + framework 产物，开发期可直接 java -jar 运行"
-    dependsOn(collectFrameworkJars, collectBootstrapJar, collectRuntimeScripts)
+    dependsOn(collectFrameworkJars, collectBootstrapJar, collectRuntimeScripts, collectSamplePlugins)
     doLast {
         val frameworkDir = frameworkOutDir.get().asFile
         val files = frameworkDir.listFiles()?.toList().orEmpty()
