@@ -117,6 +117,20 @@ public class LiteralBuilder(
         }
     }
 
+    public fun requires(predicate: suspend CommandSource.() -> Boolean) {
+        raw.requires { src -> runBlocking { predicate(src) } }
+    }
+
+    /** 限制该命令仅用户可见（控制台在 /help 和菜单中看不到）。 */
+    public fun requireUser() {
+        raw.requires { it is MessageCommandSource }
+    }
+
+    /** 限制该命令仅控制台可见（用户在 /help 和菜单中看不到）。 */
+    public fun requireConsole() {
+        raw.requires { it is ConsoleCommandSource }
+    }
+
     public fun <T : Any> argument(
         name: String,
         type: ArgumentType<T>,
@@ -127,10 +141,6 @@ public class LiteralBuilder(
         val node = child.build()
         sub.applyCooldownsTo(node)
         raw.then(node)
-    }
-
-    public fun requires(predicate: suspend CommandSource.() -> Boolean) {
-        raw.requires { src -> runBlocking { predicate(src) } }
     }
 
     /**
@@ -219,6 +229,16 @@ public class ArgBuilder<T : Any>(
 
     public fun requires(predicate: suspend CommandSource.() -> Boolean) {
         raw.requires { src -> runBlocking { predicate(src) } }
+    }
+
+    /** 限制该命令仅用户可见。 */
+    public fun requireUser() {
+        raw.requires { it is MessageCommandSource }
+    }
+
+    /** 限制该命令仅控制台可见。 */
+    public fun requireConsole() {
+        raw.requires { it is ConsoleCommandSource }
     }
 
     /**
