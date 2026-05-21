@@ -8,7 +8,9 @@ import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownBuilder
 import top.zoyn.xkbot.api.command.dsl.LiteralBuilder
+import top.zoyn.xkbot.api.config.Config
 import top.zoyn.xkbot.api.config.ConfigLoader
+import top.zoyn.xkbot.api.config.ConfigSerializer
 import top.zoyn.xkbot.api.event.Event
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.event.EventPriority
@@ -18,8 +20,13 @@ import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.reflect.KClass
+import kotlin.reflect.KMutableProperty1
+import kotlin.reflect.full.findAnnotation
+import kotlin.reflect.full.memberProperties
+import kotlin.reflect.jvm.javaField
 
 /**
  * XkBot 插件入口。jar 根路径 `xkbot-plugin.json` 的 `main` 必须继承该类。
@@ -221,6 +228,54 @@ public abstract class XkBotPlugin {
         )
     }
 
+    // ---------- 配置保存 ----------
+
+    /**
+     * 把当前 `@Config` 字段的值序列化为 HOCON 并写回对应文件。
+     *
+     * 用法: 修改 config 对象后调用 `saveConfig()` 持久化。
+     *
+     * ```kotlin
+     * config = config.copy(greeting = "新问候语")
+     * saveConfig()
+     * ```
+     *
+     * 如果指定了 [key]，只保存对应 `@Config(key = "...")` 的字段；
+     * 不指定则保存所有 `@Config` 字段。
+     */
+    public fun saveConfig(key: String? = null) {
+        val props = this::class.memberProperties
+        for (prop in props) {
+            val anno = prop.findAnnotation<Config>()
+                ?: prop.javaField?.getAnnotation(Config::class.java)
+                ?: continue
+            val configKey = anno.key
+            if (key != null && configKey != key && !(key.isEmpty() && configKey.isBlank())) continue
+
+            val fileName = if (configKey.isBlank()) "config.conf" else "${configKey}.conf"
+            val path = context.dataDirectory.resolve(fileName).toAbsolutePath().normalize()
+            val value = try {
+                prop.javaField?.let {
+                    it.isAccessible = true
+                    it.get(this)
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (value == null) {
+                logger.warn("saveConfig: 字段 {} 值为 null，跳过", prop.name)
+                continue
+            }
+            try {
+                val text = context.configSerializer.render(value)
+                Files.writeString(path, text)
+                logger.debug("saveConfig: 已保存 {} → {}", prop.name, path)
+            } catch (t: Throwable) {
+                logger.warn("saveConfig: 保存字段 {} 失败: {}", prop.name, t.message, t)
+            }
+        }
+    }
+
     // ---------- 生命周期 ----------
 
     /** 阶段 1: 自家数据准备 / 服务注册。默认空实现。 */
@@ -248,6 +303,7 @@ public interface PluginContext {
     public val permissionService: PermissionService
     public val permissionRegistry: PermissionRegistry
     public val configLoader: ConfigLoader
+    public val configSerializer: ConfigSerializer
     public val storage: StorageService
     public val scheduler: Scheduler
     public val services: ServiceRegistry

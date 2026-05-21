@@ -4,6 +4,7 @@ import org.slf4j.Logger
 import top.zoyn.xkbot.api.bot.BotClient
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.config.ConfigLoader
+import top.zoyn.xkbot.api.config.ConfigSerializer
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
@@ -26,6 +27,7 @@ public data class DefaultPluginContext(
     override val permissionService: PermissionService,
     override val permissionRegistry: PermissionRegistry,
     override val configLoader: ConfigLoader,
+    override val configSerializer: ConfigSerializer,
     override val storage: StorageService,
     override val scheduler: Scheduler,
     override val services: ServiceRegistry,

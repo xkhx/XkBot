@@ -333,6 +333,7 @@ public class JarPluginManager(
             permissionService = permissionService,
             permissionRegistry = permissionRegistry,
             configLoader = configLoader,
+            configSerializer = configSerializer,
             storage = storage,
             scheduler = scheduler,
             services = services,

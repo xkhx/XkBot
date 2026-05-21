@@ -10,6 +10,7 @@ import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.ExecuteResult
 import top.zoyn.xkbot.api.config.ConfigLoader
+import top.zoyn.xkbot.api.config.ConfigSerializer
 import top.zoyn.xkbot.api.config.ConfigSource
 import top.zoyn.xkbot.api.event.Event
 import top.zoyn.xkbot.api.event.EventBus
@@ -46,6 +47,7 @@ internal class StubPluginContext(
     override val permissionService: PermissionService = StubPermissionService
     override val permissionRegistry: PermissionRegistry = StubPermissionRegistry
     override val configLoader: ConfigLoader = StubConfigLoader
+    override val configSerializer: ConfigSerializer = StubConfigSerializer
     override val storage: StorageService = StubStorageService
     override val scheduler: Scheduler = StubScheduler
     override val services: ServiceRegistry = StubServiceRegistry()
@@ -85,6 +87,10 @@ private object StubPermissionRegistry : PermissionRegistry {
 private object StubConfigLoader : ConfigLoader {
     override fun <T : Any> load(klass: KClass<T>, source: ConfigSource): T =
         throw UnsupportedOperationException("stub")
+}
+
+private object StubConfigSerializer : ConfigSerializer {
+    override fun render(value: Any): String = "# stub"
 }
 
 private object StubStorageService : StorageService {
