@@ -130,7 +130,15 @@ public class LpCommandHandler internal constructor(
         }
 
         val output = replyBuffer.toString()
-        if (output.isNotBlank()) source.reply(output)
+        if (output.isNotBlank()) {
+            // LP 输出带 §x legacy color code；控制台转 ANSI 彩色，群聊/私聊 strip 纯文本。
+            val rendered = if (source is ConsoleCommandSource) {
+                LegacyColorTranslator.translateToAnsi(output)
+            } else {
+                LegacyColorTranslator.stripLegacyColor(output)
+            }
+            source.reply(rendered)
+        }
     }
 
     private fun displayNameOf(source: CommandSource): String = when (source) {

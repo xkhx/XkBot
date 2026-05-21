@@ -1,7 +1,7 @@
 package top.zoyn.xkbot.permission.luckperms.lp
 
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.luckperms.api.util.Tristate
 import org.slf4j.LoggerFactory
 import java.util.Locale
@@ -21,6 +21,11 @@ import java.util.UUID
  *   注入（lambda 跨 CL 共享，`String` / `UUID` 也跨 CL 共享）。M6b-4 `/lp` 命令路径会用到。
  *
  * **类加载约束**：本类由 lp-CL 加载（`Component` / `Tristate` 在 lp-CL）。
+ *
+ * **颜色输出**：[sendMessage] 使用 [LegacyComponentSerializer.legacySection] 把 Adventure
+ * Component 序列化为 `§x` legacy color code 字符串（与 LP standalone / Bukkit 一致）。
+ * framework 侧 [top.zoyn.xkbot.permission.luckperms.LpCommandHandler] 负责把 `§x` 转成
+ * ANSI 转义码（控制台）或 strip（群聊/私聊）。
  */
 internal class BotConsoleSender private constructor(
     private val name: String,
@@ -35,7 +40,8 @@ internal class BotConsoleSender private constructor(
     fun getUniqueId(): UUID = uniqueId
 
     fun sendMessage(component: Component) {
-        replySink(PlainTextComponentSerializer.plainText().serialize(component))
+        // 用 legacy section (§) 序列化，保留颜色信息；framework 侧按终端类型决定 ANSI / strip。
+        replySink(LegacyComponentSerializer.legacySection().serialize(component))
     }
 
     fun getPermissionValue(permission: String): Tristate =
@@ -72,7 +78,7 @@ internal class BotConsoleSender private constructor(
          * @param uniqueId 由 [top.zoyn.xkbot.permission.luckperms.LuckPermsSubjectMapper.uuidOf] 派生
          * @param name 显示名（昵称 / "QQ-User-<id>" 等）
          * @param isConsole 是否为控制台来源
-         * @param replySink LP `sendMessage(Component)` → 把渲染后纯文本送回 framework
+         * @param replySink LP `sendMessage(Component)` → 把渲染后 legacy color string 送回 framework
          * @param permissionCheckSink LP `hasPermission(node)` → 走 framework `PermissionService`
          */
         fun wrap(
