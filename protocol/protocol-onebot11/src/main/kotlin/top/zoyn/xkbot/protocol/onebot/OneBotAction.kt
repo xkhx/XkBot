@@ -165,3 +165,46 @@ public data class SetGroupAddRequest(
         if (reason != null) put("reason", reason)
     }
 }
+
+// ---------------------------------------------------------------------------
+// 合并转发
+// ---------------------------------------------------------------------------
+
+/** 发送群合并转发消息。 */
+public data class SendGroupForwardMsg(
+    val groupId: Long,
+    val nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>,
+) : OneBotAction<JsonElement> {
+    override val action: String = "send_group_forward_msg"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("messages", encodeForwardNodes(nodes))
+    }
+}
+
+/** 发送私聊合并转发消息。 */
+public data class SendPrivateForwardMsg(
+    val userId: Long,
+    val nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>,
+) : OneBotAction<JsonElement> {
+    override val action: String = "send_private_forward_msg"
+    override fun params(): JsonObject = buildJsonObject {
+        put("user_id", userId)
+        put("messages", encodeForwardNodes(nodes))
+    }
+}
+
+private fun encodeForwardNodes(nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>): kotlinx.serialization.json.JsonArray {
+    return kotlinx.serialization.json.buildJsonArray {
+        for (node in nodes) {
+            add(buildJsonObject {
+                put("type", "node")
+                put("data", buildJsonObject {
+                    put("user_id", node.userId.toString())
+                    put("nickname", node.nickname)
+                    put("content", MessageCodec.encodeArray(node.content))
+                })
+            })
+        }
+    }
+}

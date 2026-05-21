@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "frameworkVersion": "1.0.0",
+  "frameworkVersion": "1.1.0",
   "javaTarget": 21,
   "repositories": [
     "https://repo1.maven.org/maven2/",
@@ -8,6 +8,6 @@
     "https://libraries.minecraft.net/"
   ],
   "dependencies": "__DEPENDENCIES__",
-  "mainModule": "top.zoyn.xkbot:xkbot-app:1.0.0",
+  "mainModule": "top.zoyn.xkbot:xkbot-app:1.1.0",
   "mainClass": "top.zoyn.xkbot.app.BootstrapMain"
 }

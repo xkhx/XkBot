@@ -72,6 +72,16 @@ internal class OneBotBotClient(
         warnIfFailed(resp, "set_group_add_request flag=$flag subType=$subType approve=$approve")
     }
 
+    override suspend fun sendGroupForwardMsg(groupId: Long, nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>) {
+        val resp = sender.sendAction(SendGroupForwardMsg(groupId, nodes)) as? JsonObject
+        warnIfFailed(resp, "send_group_forward_msg group=$groupId nodes=${nodes.size}")
+    }
+
+    override suspend fun sendPrivateForwardMsg(userId: Long, nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>) {
+        val resp = sender.sendAction(SendPrivateForwardMsg(userId, nodes)) as? JsonObject
+        warnIfFailed(resp, "send_private_forward_msg user=$userId nodes=${nodes.size}")
+    }
+
     override suspend fun getLoginInfo(): BotLoginInfo {
         val resp = sender.sendAction(GetLoginInfo) as? JsonObject
             ?: throw IllegalStateException("OneBot get_login_info 响应非 JsonObject")

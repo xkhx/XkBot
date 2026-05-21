@@ -106,6 +106,26 @@ public interface BotClient {
         reason: String? = null,
     ): Unit =
         throw UnsupportedOperationException("当前 BotClient 不支持 handleGroupRequest")
+
+    // -- 合并转发 --
+
+    /**
+     * 发送群合并转发消息。
+     *
+     * @param groupId 目标群号
+     * @param nodes 转发节点列表，每个节点包含发送者信息和消息内容
+     */
+    public suspend fun sendGroupForwardMsg(groupId: Long, nodes: List<ForwardNode>): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 sendGroupForwardMsg")
+
+    /**
+     * 发送私聊合并转发消息。
+     *
+     * @param userId 目标用户
+     * @param nodes 转发节点列表
+     */
+    public suspend fun sendPrivateForwardMsg(userId: Long, nodes: List<ForwardNode>): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 sendPrivateForwardMsg")
 }
 
 /**
@@ -151,3 +171,18 @@ public data class GroupMemberInfo(
         }
     }
 }
+
+/**
+ * 合并转发消息的单个节点。
+ *
+ * 对应 OneBot v11 `send_group_forward_msg` / `send_private_forward_msg` 的 node 结构。
+ *
+ * @param userId 发送者 QQ（显示用，不需要是真实用户）
+ * @param nickname 发送者昵称（显示用）
+ * @param content 该节点的消息内容
+ */
+public data class ForwardNode(
+    public val userId: Long,
+    public val nickname: String,
+    public val content: Message,
+)
