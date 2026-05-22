@@ -497,12 +497,19 @@ public object BootstrapMain {
                 if (cmdStats.isEmpty()) {
                     append("│   暂无记录\n")
                 } else {
-                    for (entry in cmdStats.take(10)) {
+                    for (entry in cmdStats.take(5)) {
                         append("│   /${entry.command}: ${entry.count} 次\n")
                     }
-                    if (cmdStats.size > 10) {
-                        append("│   ... 及其他 ${cmdStats.size - 10} 个命令\n")
+                    if (cmdStats.size > 5) {
+                        append("│   ... 及其他 ${cmdStats.size - 5} 个命令\n")
                     }
+                }
+                append("├─── 框架性能 ───\n")
+                val latency = CommandStats.latencySnapshot()
+                if (latency != null) {
+                    append("│ 派发延迟: 均 ${"%.1f".format(latency.avgMs)}ms | P95 ${"%.1f".format(latency.p95Ms)}ms | 峰 ${"%.1f".format(latency.maxMs)}ms (${latency.sampleCount}次采样)\n")
+                } else {
+                    append("│ 派发延迟: 暂无数据\n")
                 }
                 append("├─── 内存 ───\n")
                 append("│ 堆:   ${formatMB(heap.used)} / ${formatMB(heap.max)}\n")

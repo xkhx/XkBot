@@ -71,6 +71,8 @@ public class BrigadierCommandRegistry(
     }
 
     override suspend fun execute(payload: String, source: CommandSource): ExecuteResult {
+        val startNanos = System.nanoTime()
+
         // --- Flag 预处理 ---
         // 从第一个 token 找到顶层命令节点，递归收集整棵子树声明的 flags
         val firstToken = payload.trimStart().split(' ', limit = 2).first()
@@ -114,6 +116,8 @@ public class BrigadierCommandRegistry(
         }
 
         return try {
+            // 记录框架开销耗时（flag提取 + parse + 冷却判定）
+            CommandStats.recordLatency(System.nanoTime() - startNanos)
             val result = dispatcher.execute(parse)
             // 记录命令执行统计（使用顶层命令名）
             CommandStats.record(firstToken)

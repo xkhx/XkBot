@@ -6,12 +6,17 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * 命令执行统计收集器。
  *
- * 线程安全，记录每个命令（顶层 literal 名）的调用次数和最后执行时间。
+ * 线程安全，记录每个命令（顶层 literal 名）的调用次数、最后执行时间和框架开销耗时。
  * 支持通过 [Persistence] 接口注入持久化能力，启动时加载、定期/关停时保存。
  */
 public object CommandStats {
 
     private val stats = ConcurrentHashMap<String, CommandStat>()
+
+    /** 框架开销耗时采样（全局，不区分命令）。滑动窗口保留最近 1000 次。 */
+    private val latencySamples = LongArray(1000)
+    private val sampleIndex = AtomicLong(0)
+    private val sampleCount = AtomicLong(0)
 
     @Volatile
     private var persistence: Persistence? = null
@@ -51,6 +56,41 @@ public object CommandStats {
         dirty = true
     }
 
+    /** 记录一次框架开销耗时（纳秒）。 */
+    public fun recordLatency(nanos: Long) {
+        val idx = (sampleIndex.getAndIncrement() % latencySamples.size).toInt()
+        latencySamples[idx] = nanos
+        sampleCount.incrementAndGet()
+    }
+
+    /**
+     * 获取框架开销耗时统计快照。
+     *
+     * @return (平均ms, P95ms, 最大ms)，无采样数据时返回 null
+     */
+    public fun latencySnapshot(): LatencySnapshot? {
+        val count = sampleCount.get().coerceAtMost(latencySamples.size.toLong()).toInt()
+        if (count == 0) return null
+        val samples = LongArray(count)
+        // 复制最近 count 个样本
+        val currentIdx = sampleIndex.get()
+        for (i in 0 until count) {
+            val idx = ((currentIdx - count + i) % latencySamples.size).toInt()
+                .let { if (it < 0) it + latencySamples.size else it }
+            samples[i] = latencySamples[idx]
+        }
+        samples.sort()
+        val avg = samples.average() / 1_000_000.0
+        val p95 = samples[(count * 0.95).toInt().coerceAtMost(count - 1)] / 1_000_000.0
+        val max = samples[count - 1] / 1_000_000.0
+        return LatencySnapshot(
+            avgMs = avg,
+            p95Ms = p95,
+            maxMs = max,
+            sampleCount = count,
+        )
+    }
+
     /** 获取所有统计数据的快照，按调用次数降序。 */
     public fun snapshot(): List<CommandStatEntry> =
         stats.entries
@@ -74,6 +114,8 @@ public object CommandStats {
     /** 清空统计。 */
     public fun clear() {
         stats.clear()
+        sampleCount.set(0)
+        sampleIndex.set(0)
         dirty = true
     }
 
@@ -93,4 +135,18 @@ public data class CommandStatEntry(
     val count: Long,
     /** 最后执行时间（毫秒时间戳）。 */
     val lastExecutedAt: Long,
+)
+
+/**
+ * 框架开销耗时统计快照。
+ */
+public data class LatencySnapshot(
+    /** 平均耗时（毫秒）。 */
+    val avgMs: Double,
+    /** P95 耗时（毫秒）。 */
+    val p95Ms: Double,
+    /** 最大耗时（毫秒）。 */
+    val maxMs: Double,
+    /** 采样数量。 */
+    val sampleCount: Int,
 )
