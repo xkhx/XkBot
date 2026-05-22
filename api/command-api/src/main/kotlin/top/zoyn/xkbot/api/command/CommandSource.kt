@@ -28,6 +28,14 @@ public sealed interface CommandSource {
     /** 用于 ArgumentType 回查的非文本段索引表；控制台为空。 */
     public val segmentRefs: List<MessageSegment>
 
+    /**
+     * 当前命令执行中提取到的 flag 参数。
+     *
+     * 由框架在 execute 预处理阶段写入，handler 中只读。
+     * key 为 flag 名（不含 `-` 前缀），value 为 flag 值（boolean flag 值为 `"true"`）。
+     */
+    public var flags: Map<String, String>
+
     /** 用于 `requires {}` 与权限校验的 subject；控制台默认 [ConsoleSubject]。 */
     public val subject: PermissionSubject
 
@@ -62,6 +70,7 @@ public class MessageCommandSource(
     override val subject: PermissionSubject,
     private val permissionService: PermissionService,
     override val segmentRefs: List<MessageSegment> = emptyList(),
+    override var flags: Map<String, String> = emptyMap(),
 ) : CommandSource {
     public val sender: Sender = Sender(event.senderId, event.senderNickname)
 
@@ -123,6 +132,8 @@ public class ConsoleCommandSource(
 ) : CommandSource {
 
     override val segmentRefs: List<MessageSegment> = emptyList()
+
+    override var flags: Map<String, String> = emptyMap()
 
     override val subject: PermissionSubject = ConsoleSubject
 

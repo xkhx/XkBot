@@ -1,6 +1,7 @@
 package top.zoyn.xkbot.api.command.dsl
 
 import com.mojang.brigadier.Command
+import com.mojang.brigadier.StringReader
 import com.mojang.brigadier.arguments.ArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.LongArgumentType
@@ -8,6 +9,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType
 import com.mojang.brigadier.suggestion.Suggestions
 import com.mojang.brigadier.suggestion.SuggestionsBuilder
 import com.mojang.brigadier.tree.CommandNode
@@ -54,6 +56,7 @@ public fun commands(
     val lb = LiteralBuilder(builder, pathPrefix = name).apply(block)
     val root = builder.build()
     lb.applyCooldownsTo(root)
+    lb.applyFlagsTo(root)
     // 注册描述（如果 DSL 里设置了）
     lb.descriptionText?.let { CommandDescriptionRegistry.register(name, it) }
     return root
@@ -84,6 +87,7 @@ public class LiteralBuilder(
     private val pathPrefix: String = "",
 ) {
     private val attachment = CooldownAttachment()
+    private val pendingFlags = mutableListOf<FlagDef>()
 
     /** 命令描述文本，用于 /help 展示。 */
     internal var descriptionText: String? = null
@@ -104,6 +108,7 @@ public class LiteralBuilder(
         val sub = LiteralBuilder(child, pathPrefix = childPath).apply(block)
         val node = child.build()
         sub.applyCooldownsTo(node)
+        sub.applyFlagsTo(node)
         // 注册子命令描述
         sub.descriptionText?.let { CommandDescriptionRegistry.register(childPath, it) }
         raw.then(node)
@@ -114,6 +119,7 @@ public class LiteralBuilder(
             val aliasSub = LiteralBuilder(aliasChild, pathPrefix = aliasPath).apply(block)
             val aliasNode = aliasChild.build()
             aliasSub.applyCooldownsTo(aliasNode)
+            aliasSub.applyFlagsTo(aliasNode)
             // 标记为别名
             CommandDescriptionRegistry.registerAlias(aliasPath, childPath)
             raw.then(aliasNode)
@@ -164,6 +170,32 @@ public class LiteralBuilder(
         attachment.shared += named
     }
 
+    /**
+     * 声明一个带值的可选 flag 参数。
+     *
+     * 用户可在命令任意位置使用 `-name value` 传入。
+     * 在 `executes {}` 中通过 `ctx.flag("name")` 读取。
+     *
+     * 示例:
+     * ```
+     * flag("g", "指定群号")
+     * ```
+     * 用户输入: `/xi group allow 猫猫 -g 123456`
+     */
+    public fun flag(name: String, description: String = "") {
+        pendingFlags += FlagDef(name, description, hasValue = true)
+    }
+
+    /**
+     * 声明一个 boolean flag（无值开关）。
+     *
+     * 用户使用 `-name` 即表示启用。
+     * 在 `executes {}` 中通过 `ctx.hasFlag("name")` 检查。
+     */
+    public fun booleanFlag(name: String, description: String = "") {
+        pendingFlags += FlagDef(name, description, hasValue = false)
+    }
+
     public fun executes(handler: suspend (source: CommandSource) -> Int) {
         raw.executes { ctx ->
             runBlocking { handler(ctx.source) }
@@ -200,6 +232,10 @@ public class LiteralBuilder(
 
     internal fun applyCooldownsTo(node: CommandNode<CommandSource>) {
         if (!attachment.isEmpty()) attachment.applyTo(node)
+    }
+
+    internal fun applyFlagsTo(node: CommandNode<CommandSource>) {
+        if (pendingFlags.isNotEmpty()) FlagRegistry.register(node, pendingFlags.toList())
     }
 }
 
@@ -407,8 +443,8 @@ public class NodeCooldownBuilder internal constructor() {
 /** [Command.SINGLE_SUCCESS] 别名，便于在 DSL 中收尾。 */
 public const val SINGLE_SUCCESS: Int = 1
 
-/** 字符串参数: 吃一个空格分隔的 token。 */
-public fun word(): ArgumentType<String> = StringArgumentType.word()
+/** 字符串参数: 吃一个空格分隔的 token（支持中文等 Unicode 字符）。 */
+public fun word(): ArgumentType<String> = UnicodeWordArgumentType
 
 /** 字符串参数: 吃带引号或剩余字符串。 */
 public fun greedyString(): ArgumentType<String> = StringArgumentType.greedyString()
@@ -450,3 +486,45 @@ public inline operator fun <reified T : Any> CommandContext<CommandSource>.getVa
         else -> getArgument(name, klass)
     }
 }
+
+/**
+ * 支持 Unicode 的 word 参数类型。
+ *
+ * 与 [StringArgumentType.word] 不同，本实现读取任何非空格字符作为一个 token，
+ * 因此中文、日文、韩文等 Unicode 字符均可正常解析。
+ */
+private object UnicodeWordArgumentType : ArgumentType<String> {
+
+    override fun parse(reader: StringReader): String {
+        val start = reader.cursor
+        while (reader.canRead() && reader.peek() != ' ') {
+            reader.skip()
+        }
+        if (reader.cursor == start) {
+            throw SimpleCommandExceptionType { "需要一个参数" }.createWithContext(reader)
+        }
+        return reader.string.substring(start, reader.cursor)
+    }
+
+    override fun getExamples(): Collection<String> = listOf("word", "你好")
+}
+
+// ---------------------------------------------------------------------------
+// Flag 读取扩展函数
+// ---------------------------------------------------------------------------
+
+/** 读取 flag 值，未提供时返回 null。 */
+public fun CommandContext<CommandSource>.flag(name: String): String? =
+    source.flags[name]
+
+/** 读取 flag 值并转为 Long，未提供或格式错误时返回 null。 */
+public fun CommandContext<CommandSource>.flagLong(name: String): Long? =
+    source.flags[name]?.toLongOrNull()
+
+/** 读取 flag 值并转为 Int，未提供或格式错误时返回 null。 */
+public fun CommandContext<CommandSource>.flagInt(name: String): Int? =
+    source.flags[name]?.toIntOrNull()
+
+/** 检查 boolean flag 是否存在。 */
+public fun CommandContext<CommandSource>.hasFlag(name: String): Boolean =
+    source.flags.containsKey(name)

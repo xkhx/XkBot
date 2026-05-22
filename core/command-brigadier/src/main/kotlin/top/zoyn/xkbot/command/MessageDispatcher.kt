@@ -10,6 +10,7 @@ import top.zoyn.xkbot.api.event.GroupMessageEvent
 import top.zoyn.xkbot.api.event.ListenerRegistration
 import top.zoyn.xkbot.api.event.MessageEvent
 import top.zoyn.xkbot.api.event.subscribe
+import top.zoyn.xkbot.api.message.MessageSegment
 import top.zoyn.xkbot.api.permission.GroupMemberSubject
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.permission.UserSubject
@@ -52,11 +53,16 @@ public class MessageDispatcher(
         registration = null
     }
 
-    private fun String.trimCommandPrefixPadding(): String {
+    private fun String.trimCommandPrefixPadding(segmentRefs: List<MessageSegment>): String {
         var value = trimStart()
+        // 只跳过开头的 Reply 占位符
         while (value.startsWith(MessagePayloadEncoding.PLACEHOLDER_SENTINEL)) {
             val end = value.indexOf(MessagePayloadEncoding.PLACEHOLDER_SENTINEL, startIndex = 1)
             if (end <= 0) break
+            val idxStr = value.substring(1, end)
+            val idx = idxStr.toIntOrNull() ?: break
+            val seg = segmentRefs.getOrNull(idx) ?: break
+            if (seg !is MessageSegment.Reply) break
             value = value.substring(end + 1).trimStart()
         }
         return value
@@ -64,7 +70,7 @@ public class MessageDispatcher(
 
     private suspend fun onMessage(event: MessageEvent) {
         val (rawWithPlaceholders, segmentRefs) = MessagePayloadEncoding.encodeWithPlaceholders(event.message)
-        val raw = rawWithPlaceholders.trimCommandPrefixPadding()
+        val raw = rawWithPlaceholders.trimCommandPrefixPadding(segmentRefs)
         val matched = prefixes.firstOrNull { raw.startsWith(it) } ?: return
         val payload = raw.removePrefix(matched).trim()
         if (payload.isEmpty()) return

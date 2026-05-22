@@ -17,6 +17,8 @@ import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
 import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
+import top.zoyn.xkbot.api.command.dsl.FlagDef
+import top.zoyn.xkbot.api.command.dsl.FlagRegistry
 import top.zoyn.xkbot.api.command.cooldown.CooldownNodeRegistry
 import top.zoyn.xkbot.api.command.cooldown.CooldownRuleSpec
 import top.zoyn.xkbot.api.command.cooldown.NodeCoolingHandler
@@ -61,14 +63,27 @@ public class BrigadierCommandRegistry(
         dispatcher.root.addChild(node)
         val name = node.name
         return AutoCloseable {
-            // 先清节点冷却索引（递归整棵子树），再从 dispatcher 摘除
+            // 先清节点冷却索引和 flag 注册（递归整棵子树），再从 dispatcher 摘除
             clearCooldownsRecursively(node)
+            clearFlagsRecursively(node)
             removeChild(name)
         }
     }
 
     override suspend fun execute(payload: String, source: CommandSource): ExecuteResult {
-        val parse = dispatcher.parse(payload, source)
+        // --- Flag 预处理 ---
+        // 从第一个 token 找到顶层命令节点，递归收集整棵子树声明的 flags
+        val firstToken = payload.trimStart().split(' ', limit = 2).first()
+        val rootCmd = dispatcher.root.getChild(firstToken)
+        val declaredFlags = if (rootCmd != null) FlagRegistry.collectAll(rootCmd) else emptySet()
+        val (cleanPayload, extractedFlags) = if (declaredFlags.isNotEmpty()) {
+            extractFlags(payload, declaredFlags)
+        } else {
+            payload to emptyMap()
+        }
+        source.flags = extractedFlags
+
+        val parse = dispatcher.parse(cleanPayload, source)
         val nodes = parse.context.nodes
         if (nodes.isEmpty()) return ExecuteResult.NotMatched
 
@@ -101,11 +116,18 @@ public class BrigadierCommandRegistry(
         return try {
             ExecuteResult.Executed(dispatcher.execute(parse))
         } catch (ex: CommandSyntaxException) {
-            // 如果最深匹配节点有子节点（用户输入了父命令但没给子命令/参数），
-            // 自动生成命令菜单回复，而不是返回冷冰冰的语法错误。
-            val deepestNode = nodes.lastOrNull()?.node
-            if (deepestNode != null && deepestNode.children.isNotEmpty()) {
-                val menu = buildCommandMenu(deepestNode, source, payload)
+            // 语法错误时尝试生成命令菜单帮助。
+            // 优先从最深节点开始，向上找到第一个有子节点的节点来生成菜单。
+            val menuNode = nodes.map { it.node }.lastOrNull { it.children.isNotEmpty() }
+            if (menuNode != null) {
+                // 从 parse 结果重建有效路径（只取到 menuNode 为止的 literal 节点）
+                val menuPath = nodes
+                    .map { it.node }
+                    .takeWhile { it !== menuNode }
+                    .plus(menuNode)
+                    .filterIsInstance<LiteralCommandNode<CommandSource>>()
+                    .joinToString(" ") { it.name }
+                val menu = buildCommandMenu(menuNode, source, menuPath)
                 if (menu != null) {
                     source.reply(menu)
                     return ExecuteResult.Executed(1)
@@ -203,6 +225,14 @@ public class BrigadierCommandRegistry(
         }
     }
 
+    private fun clearFlagsRecursively(node: CommandNode<CommandSource>) {
+        FlagRegistry.clear(node)
+        for (child in node.children) {
+            @Suppress("UNCHECKED_CAST")
+            clearFlagsRecursively(child as CommandNode<CommandSource>)
+        }
+    }
+
     private fun buildHelpCommand(): LiteralCommandNode<CommandSource> {
         CommandDescriptionRegistry.register("help", "查看可用命令列表")
         val help = LiteralArgumentBuilder.literal<CommandSource>("help")
@@ -260,17 +290,17 @@ public class BrigadierCommandRegistry(
     }
 
     /**
-     * 为有子命令但没有 executes 的节点生成**分层**命令菜单。
+     * 为有子命令但没有 executes 的节点生成**树形**命令菜单。
      *
      * 只展示当前节点的直接子命令（一级），不展开更深层级。
      * 如果子节点还有更深的子节点且自身没有 executes，追加 `...` 提示。
      *
      * 格式: 
      * ```
-     * XkBot > xi group 命令菜单
-     *   /xi group info (i) <target> - 查看群信息
-     *   /xi group set ...
-     *   /xi group kick <target> - 踢出成员
+     * ── /xi group 命令菜单 ──
+     * ├─ info (i) <target> — 查看群信息
+     * ├─ set ...
+     * ╰─ kick <target> — 踢出成员
      * ```
      *
      * 只展示当前 source 有权限的子命令。全部无权限时返回 null。
@@ -288,9 +318,11 @@ public class BrigadierCommandRegistry(
         if (children.isEmpty()) return null
 
         val sb = StringBuilder()
-        sb.append("XkBot > ").append(menuPath).append(" 命令菜单")
-        for (child in children) {
-            sb.append('\n').append("  /").append(menuPath).append(' ')
+        sb.append("── /").append(menuPath).append(" 命令菜单 ──")
+        for ((index, child) in children.withIndex()) {
+            val isLast = index == children.size - 1
+            val prefix = if (isLast) "╰─ " else "├─ "
+            sb.append('\n').append(prefix)
             // 节点标签
             val childLabel = if (child is LiteralCommandNode<*>) child.name else "<${child.name}>"
             sb.append(childLabel)
@@ -311,7 +343,16 @@ public class BrigadierCommandRegistry(
             // 描述
             val path = "$menuPath/${child.name}"
             val desc = CommandDescriptionRegistry.get(path)
-            if (desc != null) sb.append(" - ").append(desc)
+            if (desc != null) sb.append(" — ").append(desc)
+            // Flag 展示
+            val childFlags = FlagRegistry.flagsOf(child)
+            if (childFlags.isNotEmpty()) {
+                for (f in childFlags) {
+                    sb.append(" [-").append(f.name)
+                    if (f.hasValue) sb.append(" <").append(f.description.ifEmpty { f.name }).append('>')
+                    sb.append(']')
+                }
+            }
         }
         return sb.toString()
     }
@@ -354,5 +395,50 @@ public class BrigadierCommandRegistry(
         literals.isAccessible = true
         @Suppress("UNCHECKED_CAST")
         (literals.get(dispatcher.root) as MutableMap<String, *>).remove(name)
+    }
+
+    /**
+     * 从 payload 末尾提取已声明的 flag 参数。
+     *
+     * Flag 只在 payload 尾部匹配，多个 flag 可连续出现在末尾。
+     * 带值 flag: `-name value`
+     * Boolean flag: `-name`
+     *
+     * 返回 (清理后的 payload, 提取到的 flags map)。
+     */
+    private fun extractFlags(
+        payload: String,
+        declared: Set<FlagDef>,
+    ): Pair<String, Map<String, String>> {
+        val flags = mutableMapOf<String, String>()
+        var result = payload.trimEnd()
+        // 从末尾反复提取 flag，直到没有更多匹配
+        var changed = true
+        while (changed) {
+            changed = false
+            for (def in declared) {
+                if (def.name in flags) continue
+                if (def.hasValue) {
+                    // 末尾匹配: ... -name value$
+                    val regex = Regex("""\s+-${Regex.escape(def.name)}\s+(\S+)$""")
+                    val match = regex.find(result)
+                    if (match != null) {
+                        flags[def.name] = match.groupValues[1]
+                        result = result.removeRange(match.range).trimEnd()
+                        changed = true
+                    }
+                } else {
+                    // 末尾匹配: ... -name$
+                    val regex = Regex("""\s+-${Regex.escape(def.name)}$""")
+                    val match = regex.find(result)
+                    if (match != null) {
+                        flags[def.name] = "true"
+                        result = result.removeRange(match.range).trimEnd()
+                        changed = true
+                    }
+                }
+            }
+        }
+        return result to flags
     }
 }

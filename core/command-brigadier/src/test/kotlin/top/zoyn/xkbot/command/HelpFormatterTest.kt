@@ -49,7 +49,7 @@ class HelpFormatterTest {
         try {
             val d = makeDispatcher()
             val text = HelpFormatter.renderOverview(d)
-            assertTrue(text.contains("/ping - 测试延迟"), "ping 应显示描述: $text")
+            assertTrue(text.contains("/ping — 测试延迟"), "ping 应显示描述: $text")
             assertTrue(text.contains("/ban"), "ban 应列出: $text")
         } finally {
             CommandDescriptionRegistry.unregister("ping")

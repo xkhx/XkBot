@@ -37,22 +37,29 @@ public object HelpFormatter {
      *
      * 格式: 
      * ```
-     * XkBot > 命令菜单
-     *   /name (别名1, 别名2) - 描述
-     *   /name2 - 描述
+     * ── 命令菜单 ──
+     * ├─ /name (别名1, 别名2) — 描述
+     * ├─ /name2 — 描述
+     * ╰─ /name3 — 描述
      * ```
      *
      * 别名命令不单独列出。[source] 用于权限过滤。
      */
     public suspend fun renderOverview(dispatcher: CommandDispatcher<CommandSource>, source: CommandSource): String {
         val descriptions = CommandDescriptionRegistry.all()
-        val rows = dispatcher.root.children
+        val nodes = dispatcher.root.children
             .filterIsInstance<LiteralCommandNode<CommandSource>>()
             .filter { node -> node.canUse(source) }
             .filter { node -> !CommandDescriptionRegistry.isAlias(node.name) }
             .sortedBy { it.name }
-            .map { node -> "  " + formatCommandLine(node.name, descriptions) }
-        return if (rows.isEmpty()) "（无可用命令）" else "XkBot > 命令菜单\n" + rows.joinToString("\n")
+        if (nodes.isEmpty()) return "（无可用命令）"
+        val sb = StringBuilder("── 命令菜单 ──")
+        for ((index, node) in nodes.withIndex()) {
+            val isLast = index == nodes.size - 1
+            val prefix = if (isLast) "\n╰─ " else "\n├─ "
+            sb.append(prefix).append(formatCommandLine(node.name, descriptions))
+        }
+        return sb.toString()
     }
 
     /**
@@ -60,12 +67,18 @@ public object HelpFormatter {
      */
     public fun renderOverview(dispatcher: CommandDispatcher<CommandSource>): String {
         val descriptions = CommandDescriptionRegistry.all()
-        val rows = dispatcher.root.children
+        val nodes = dispatcher.root.children
             .filterIsInstance<LiteralCommandNode<CommandSource>>()
             .filter { node -> !CommandDescriptionRegistry.isAlias(node.name) }
             .sortedBy { it.name }
-            .map { node -> "  " + formatCommandLine(node.name, descriptions) }
-        return if (rows.isEmpty()) "（无可用命令）" else "XkBot > 命令菜单\n" + rows.joinToString("\n")
+        if (nodes.isEmpty()) return "（无可用命令）"
+        val sb = StringBuilder("── 命令菜单 ──")
+        for ((index, node) in nodes.withIndex()) {
+            val isLast = index == nodes.size - 1
+            val prefix = if (isLast) "\n╰─ " else "\n├─ "
+            sb.append(prefix).append(formatCommandLine(node.name, descriptions))
+        }
+        return sb.toString()
     }
 
     private fun formatCommandLine(name: String, descriptions: Map<String, String>): String {
@@ -77,7 +90,7 @@ public object HelpFormatter {
                 append(" (").append(aliases.joinToString(", ")).append(')')
             }
             if (desc != null) {
-                append(" - ").append(desc)
+                append(" — ").append(desc)
             }
         }
     }
