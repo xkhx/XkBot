@@ -114,7 +114,10 @@ public class BrigadierCommandRegistry(
         }
 
         return try {
-            ExecuteResult.Executed(dispatcher.execute(parse))
+            val result = dispatcher.execute(parse)
+            // 记录命令执行统计（使用顶层命令名）
+            CommandStats.record(firstToken)
+            ExecuteResult.Executed(result)
         } catch (ex: CommandSyntaxException) {
             // 语法错误时尝试生成命令菜单帮助。
             // 优先从最深节点开始，向上找到第一个有子节点的节点来生成菜单。

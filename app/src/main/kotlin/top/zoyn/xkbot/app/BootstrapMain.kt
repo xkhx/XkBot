@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
 import top.zoyn.xkbot.api.permission.PermissionManager
 import top.zoyn.xkbot.command.BrigadierCommandRegistry
+import top.zoyn.xkbot.command.CommandStats
 import top.zoyn.xkbot.command.MessageDispatcher
 import top.zoyn.xkbot.config.ConfigWatchService
 import top.zoyn.xkbot.config.CooldownOverrideMapper
@@ -196,6 +197,14 @@ public object BootstrapMain {
             if (cooldownOverrides.isNotEmpty()) {
                 logger.info("已加载 {} 条 xkbot.cooldowns 覆盖: {}", cooldownOverrides.size, cooldownOverrides.keys)
             }
+
+            // 2.6 命令统计: 注入 KV 持久化并加载历史数据
+            CommandStats.init(KvCommandStatsPersistence(storage.kv()))
+            // 每 5 分钟刷盘一次
+            context.scheduler.repeat(
+                initialDelay = kotlin.time.Duration.parse("5m"),
+                period = kotlin.time.Duration.parse("5m"),
+            ) { CommandStats.flush() }
 
             // 3. 权限: 注册 LP 占位 + ServiceLoader 发现 + 激活
             permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())
@@ -390,6 +399,8 @@ public object BootstrapMain {
             oneBotAdapter?.stop()
             // 等所有未刷盘的冷却快照写入完成；超时不再等
             CooldownInstaller.shutdown()
+            // 命令统计刷盘
+            CommandStats.flush()
             storage.close()
             context.close()
             context.moveTo(top.zoyn.xkbot.api.lifecycle.LifecycleState.STOPPED)
@@ -468,6 +479,10 @@ public object BootstrapMain {
                 return "%.1fM".format(bytes / 1048576.0)
             }
 
+            // 命令统计
+            val cmdStats = CommandStats.snapshot()
+            val totalCmds = CommandStats.totalCount()
+
             return buildString {
                 append("╭─── XkBot v${VERSION} ───╮\n")
                 append("│ 启动: $startTimeStr\n")
@@ -478,6 +493,17 @@ public object BootstrapMain {
                 append(onebotInfo.lines().joinToString("\n") { "│ $it" }).append('\n')
                 append("├─── 插件 (${plugins.size}) ───\n")
                 append(pluginInfo.lines().joinToString("\n") { "│ $it" }).append('\n')
+                append("├─── 命令统计 (共 ${totalCmds} 次) ───\n")
+                if (cmdStats.isEmpty()) {
+                    append("│   暂无记录\n")
+                } else {
+                    for (entry in cmdStats.take(10)) {
+                        append("│   /${entry.command}: ${entry.count} 次\n")
+                    }
+                    if (cmdStats.size > 10) {
+                        append("│   ... 及其他 ${cmdStats.size - 10} 个命令\n")
+                    }
+                }
                 append("├─── 内存 ───\n")
                 append("│ 堆:   ${formatMB(heap.used)} / ${formatMB(heap.max)}\n")
                 append("│ 非堆: ${formatMB(nonHeap.used)} / ${formatMB(nonHeap.max)}\n")
