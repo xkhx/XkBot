@@ -59,14 +59,26 @@ public class BrigadierCommandRegistry(
 
     override fun dispatcher(): CommandDispatcher<CommandSource> = dispatcher
 
+    /**
+     * 保护 dispatcher 节点树的写操作（register / removeChild）与并发执行不出现 CME。
+     *
+     * Brigadier 的 parse/execute 内部不加锁，但读多写少的场景下加锁能避免 register/卸载
+     * 期间的并发修改异常。
+     */
+    private val mutationLock = Any()
+
     override fun register(node: LiteralCommandNode<CommandSource>): AutoCloseable {
-        dispatcher.root.addChild(node)
+        synchronized(mutationLock) {
+            dispatcher.root.addChild(node)
+        }
         val name = node.name
         return AutoCloseable {
-            // 先清节点冷却索引和 flag 注册（递归整棵子树），再从 dispatcher 摘除
-            clearCooldownsRecursively(node)
-            clearFlagsRecursively(node)
-            removeChild(name)
+            synchronized(mutationLock) {
+                // 先清节点冷却索引和 flag 注册（递归整棵子树），再从 dispatcher 摘除
+                clearCooldownsRecursively(node)
+                clearFlagsRecursively(node)
+                removeChild(name)
+            }
         }
     }
 
@@ -77,13 +89,13 @@ public class BrigadierCommandRegistry(
         // 从第一个 token 找到顶层命令节点，递归收集整棵子树声明的 flags
         val firstToken = payload.trimStart().split(' ', limit = 2).first()
         val rootCmd = dispatcher.root.getChild(firstToken)
-        val declaredFlags = if (rootCmd != null) FlagRegistry.collectAll(rootCmd) else emptySet()
+        val declaredFlags = if (rootCmd != null) FlagRegistry.collectAll(rootCmd) else emptyMap()
         val (cleanPayload, extractedFlags) = if (declaredFlags.isNotEmpty()) {
-            extractFlags(payload, declaredFlags)
+            extractFlags(payload, declaredFlags.values)
         } else {
             payload to emptyMap()
         }
-        source.flags = extractedFlags
+        source.setFlags(extractedFlags)
 
         val parse = dispatcher.parse(cleanPayload, source)
         val nodes = parse.context.nodes
@@ -119,8 +131,9 @@ public class BrigadierCommandRegistry(
             // 记录框架开销耗时（flag提取 + parse + 冷却判定）
             CommandStats.recordLatency(System.nanoTime() - startNanos)
             val result = dispatcher.execute(parse)
-            // 记录命令执行统计（使用顶层命令名）
-            CommandStats.record(firstToken)
+            // 记录命令执行统计：别名解析为主命令名，避免主命令和别名分别统计
+            val primaryName = CommandDescriptionRegistry.resolveAlias(firstToken) ?: firstToken
+            CommandStats.record(primaryName)
             ExecuteResult.Executed(result)
         } catch (ex: CommandSyntaxException) {
             // 语法错误时尝试生成命令菜单帮助。
@@ -391,17 +404,24 @@ public class BrigadierCommandRegistry(
         return aliases.joinToString(", ") { it.substringAfterLast('/') }
     }
 
+    /**
+     * 从 dispatcher.root 摘除指定名字的子节点。
+     *
+     * Brigadier `CommandNode` 没有公开 remove 接口，需要反射访问其内部的三个 Map：
+     * `children`（按 name 索引所有子节点）、`literals`（仅 literal 节点）、`arguments`（仅 argument 节点）。
+     * 三者都需要清理，否则可能在节点重新注册或子树查询时出现幽灵引用。
+     *
+     * 注意: Brigadier 升级时这些字段名可能变化；如果反射失败说明 brigadier 版本不兼容。
+     * 调用方必须持有 [mutationLock]。
+     */
     private fun removeChild(name: String) {
-        val rootField = dispatcher.root.javaClass.superclass.getDeclaredField("children")
-        rootField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val children = rootField.get(dispatcher.root) as MutableMap<String, *>
-        children.remove(name)
-
-        val literals = dispatcher.root.javaClass.superclass.getDeclaredField("literals")
-        literals.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        (literals.get(dispatcher.root) as MutableMap<String, *>).remove(name)
+        val nodeClass = dispatcher.root.javaClass.superclass
+        for (fieldName in arrayOf("children", "literals", "arguments")) {
+            val field = nodeClass.getDeclaredField(fieldName)
+            field.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            (field.get(dispatcher.root) as MutableMap<String, *>).remove(name)
+        }
     }
 
     /**
@@ -415,7 +435,7 @@ public class BrigadierCommandRegistry(
      */
     private fun extractFlags(
         payload: String,
-        declared: Set<FlagDef>,
+        declared: Collection<FlagDef>,
     ): Pair<String, Map<String, String>> {
         val flags = mutableMapOf<String, String>()
         var result = payload.trimEnd()

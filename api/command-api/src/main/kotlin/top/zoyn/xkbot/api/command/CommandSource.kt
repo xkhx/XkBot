@@ -31,10 +31,19 @@ public sealed interface CommandSource {
     /**
      * 当前命令执行中提取到的 flag 参数。
      *
-     * 由框架在 execute 预处理阶段写入，handler 中只读。
+     * 由框架在 execute 预处理阶段写入，handler 中**只读**。
      * key 为 flag 名（不含 `-` 前缀），value 为 flag 值（boolean flag 值为 `"true"`）。
+     *
+     * 通过 [setFlags] 写入；该方法仅供框架内部使用，handler 中不应调用。
      */
-    public var flags: Map<String, String>
+    public val flags: Map<String, String>
+
+    /**
+     * 设置 flag 参数。**仅供框架内部调用**——业务代码不应使用此方法。
+     *
+     * Kotlin 的 `internal` 是模块级的，无法跨模块限定 setter 可见性，所以暴露为 public。
+     */
+    public fun setFlags(flags: Map<String, String>)
 
     /** 用于 `requires {}` 与权限校验的 subject；控制台默认 [ConsoleSubject]。 */
     public val subject: PermissionSubject
@@ -70,9 +79,16 @@ public class MessageCommandSource(
     override val subject: PermissionSubject,
     private val permissionService: PermissionService,
     override val segmentRefs: List<MessageSegment> = emptyList(),
-    override var flags: Map<String, String> = emptyMap(),
+    initialFlags: Map<String, String> = emptyMap(),
 ) : CommandSource {
     public val sender: Sender = Sender(event.senderId, event.senderNickname)
+
+    private var _flags: Map<String, String> = initialFlags
+    override val flags: Map<String, String> get() = _flags
+
+    override fun setFlags(flags: Map<String, String>) {
+        _flags = flags
+    }
 
     /**
      * 派生上下文: 
@@ -133,7 +149,12 @@ public class ConsoleCommandSource(
 
     override val segmentRefs: List<MessageSegment> = emptyList()
 
-    override var flags: Map<String, String> = emptyMap()
+    private var _flags: Map<String, String> = emptyMap()
+    override val flags: Map<String, String> get() = _flags
+
+    override fun setFlags(flags: Map<String, String>) {
+        _flags = flags
+    }
 
     override val subject: PermissionSubject = ConsoleSubject
 

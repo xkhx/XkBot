@@ -81,7 +81,10 @@ public object CommandStats {
         }
         samples.sort()
         val avg = samples.average() / 1_000_000.0
-        val p95 = samples[(count * 0.95).toInt().coerceAtMost(count - 1)] / 1_000_000.0
+        // P95: 排序后 95% 分位的索引，使用 nearest-rank 方法
+        val p95Index = ((count - 1) * 0.95).let { kotlin.math.round(it).toInt() }
+            .coerceIn(0, count - 1)
+        val p95 = samples[p95Index] / 1_000_000.0
         val max = samples[count - 1] / 1_000_000.0
         return LatencySnapshot(
             avgMs = avg,
@@ -103,12 +106,17 @@ public object CommandStats {
     /** 如果有变更则刷盘。适合定时调用。 */
     public suspend fun flush() {
         if (!dirty) return
-        dirty = false
         val p = persistence ?: return
         val data = stats.entries.associate { (name, stat) ->
             name to (stat.count.get() to stat.lastExecutedAt.get())
         }
-        p.save(data)
+        try {
+            p.save(data)
+            dirty = false
+        } catch (t: Throwable) {
+            // save 失败，保持 dirty=true 让下次 flush 重试
+            throw t
+        }
     }
 
     /** 清空统计。 */
@@ -117,6 +125,36 @@ public object CommandStats {
         sampleCount.set(0)
         sampleIndex.set(0)
         dirty = true
+    }
+
+    /**
+     * 合并别名条目到主命令。
+     *
+     * 用 [aliasResolver] 把每个 stats key 解析为主命令名；如果是别名（resolver 返回非 null），
+     * 把它的计数累加到主命令下并删除别名条目。
+     *
+     * 适合在插件加载完成、所有别名已注册后调用一次，把历史 KV 中残留的别名条目合并掉。
+     *
+     * @return 合并的别名数量
+     */
+    public fun mergeAliases(aliasResolver: (String) -> String?): Int {
+        var merged = 0
+        val keysToRemove = mutableListOf<String>()
+        for ((name, stat) in stats) {
+            val primary = aliasResolver(name) ?: continue
+            if (primary == name) continue
+            // 累加到主命令
+            val primaryStat = stats.computeIfAbsent(primary) { CommandStat() }
+            primaryStat.count.addAndGet(stat.count.get())
+            // lastExecutedAt 取较新的
+            val aliasLastAt = stat.lastExecutedAt.get()
+            primaryStat.lastExecutedAt.updateAndGet { existing -> maxOf(existing, aliasLastAt) }
+            keysToRemove += name
+            merged++
+        }
+        for (key in keysToRemove) stats.remove(key)
+        if (merged > 0) dirty = true
+        return merged
     }
 
     private class CommandStat {

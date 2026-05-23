@@ -32,6 +32,13 @@ internal class KvCommandStatsPersistence(
     }
 
     override suspend fun save(data: Map<String, Pair<Long, Long>>) {
+        // 先删除已不存在的 key，再写入当前所有 key
+        // 这样 CommandStats.clear() 后下次 flush 才能真正清空 KV
+        val existingKeys = kv.list(PREFIX)
+        val currentKeys = data.keys.map { "$PREFIX$it" }.toSet()
+        for (key in existingKeys) {
+            if (key !in currentKeys) kv.remove(key)
+        }
         for ((name, pair) in data) {
             val value = "${pair.first}:${pair.second}".toByteArray(Charsets.UTF_8)
             kv.put("$PREFIX$name", value)

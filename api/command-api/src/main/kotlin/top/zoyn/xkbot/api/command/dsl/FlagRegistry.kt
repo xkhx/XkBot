@@ -45,17 +45,22 @@ public object FlagRegistry {
     }
 
     /**
-     * 递归收集 [node] 及其所有后代节点上声明的 flags，去重（按 name）。
+     * 递归收集 [node] 及其所有后代节点上声明的 flags，按 name 去重。
+     *
+     * 返回 `Map<flag name, FlagDef>`；若父子节点声明了同名 flag，子节点（更深处）的
+     * 定义会覆盖父节点的定义。
      */
-    public fun collectAll(node: CommandNode<*>): Set<FlagDef> {
-        val result = mutableSetOf<FlagDef>()
+    public fun collectAll(node: CommandNode<*>): Map<String, FlagDef> {
+        val result = LinkedHashMap<String, FlagDef>()
         collectRecursive(node, result)
         return result
     }
 
-    private fun collectRecursive(node: CommandNode<*>, acc: MutableSet<FlagDef>) {
+    private fun collectRecursive(node: CommandNode<*>, acc: MutableMap<String, FlagDef>) {
         val flags = registry[node]
-        if (flags != null) acc.addAll(flags)
+        if (flags != null) {
+            for (def in flags) acc[def.name] = def
+        }
         for (child in node.children) {
             collectRecursive(child, acc)
         }

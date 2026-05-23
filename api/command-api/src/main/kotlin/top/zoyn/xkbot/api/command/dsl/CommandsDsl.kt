@@ -173,7 +173,7 @@ public class LiteralBuilder(
     /**
      * 声明一个带值的可选 flag 参数。
      *
-     * 用户可在命令任意位置使用 `-name value` 传入。
+     * 用户使用 `-name value` 传入，**仅支持出现在命令末尾**。
      * 在 `executes {}` 中通过 `ctx.flag("name")` 读取。
      *
      * 示例:
@@ -181,6 +181,11 @@ public class LiteralBuilder(
      * flag("g", "指定群号")
      * ```
      * 用户输入: `/xi group allow 猫猫 -g 123456`
+     *
+     * 多个 flag 可连续出现在末尾，顺序任意:
+     * ```
+     * /xi group allow 猫猫 -g 123456 -f
+     * ```
      */
     public fun flag(name: String, description: String = "") {
         pendingFlags += FlagDef(name, description, hasValue = true)
@@ -189,7 +194,7 @@ public class LiteralBuilder(
     /**
      * 声明一个 boolean flag（无值开关）。
      *
-     * 用户使用 `-name` 即表示启用。
+     * 用户使用 `-name` 即表示启用，**仅支持出现在命令末尾**。
      * 在 `executes {}` 中通过 `ctx.hasFlag("name")` 检查。
      */
     public fun booleanFlag(name: String, description: String = "") {

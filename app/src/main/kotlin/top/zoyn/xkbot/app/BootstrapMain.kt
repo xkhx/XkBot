@@ -340,6 +340,14 @@ public object BootstrapMain {
                 it.enableAll()
             }
 
+            // 6.5 插件加载完成后合并命令统计中的别名条目（消除历史残留）
+            val mergedCount = CommandStats.mergeAliases { name ->
+                top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry.resolveAlias(name)
+            }
+            if (mergedCount > 0) {
+                logger.info("命令统计: 合并了 {} 条别名条目到主命令", mergedCount)
+            }
+
             // 7. 控制台命令: 注册 plugin 内置命令，启动 stdin reader
             pluginCommandHandle = commandRegistry.register(
                 ConsoleBuiltinCommands.plugin(

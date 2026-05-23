@@ -43,6 +43,9 @@ public object CommandDescriptionRegistry {
     /** 判断某个名字是否是别名（不是主命令）。 */
     public fun isAlias(name: String): Boolean = aliases.containsKey(name)
 
+    /** 把别名解析为主命令名；若 [name] 不是别名则返回 null。 */
+    public fun resolveAlias(name: String): String? = aliases[name]
+
     public fun unregister(name: String) {
         descriptions.remove(name)
         // 同时移除该命令下的所有子路径描述

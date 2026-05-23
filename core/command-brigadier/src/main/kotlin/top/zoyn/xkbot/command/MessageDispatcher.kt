@@ -102,22 +102,28 @@ public class MessageDispatcher(
         }
     }
 
-    /** 将 Brigadier 英文错误信息翻译为中文。 */
+    /**
+     * 将 Brigadier 英文错误信息翻译为中文。
+     *
+     * 把所有规则都跑一遍替换（而不是匹配到第一个就返回），这样
+     * `Could not parse command: Invalid integer 'xx'` 这种嵌套消息
+     * 会先被里层规则替换为 `Could not parse command: 无效的整数 'xx'`，
+     * 再被外层兜底替换为 `命令解析失败: 无效的整数 'xx'`。
+     */
     private fun translateError(message: String): String {
+        var result = message
         for ((pattern, replacement) in ERROR_TRANSLATIONS) {
-            val result = pattern.replace(message, replacement)
-            if (result != message) return result
+            result = pattern.replace(result, replacement)
         }
-        return message
+        return result
     }
 
     private companion object {
-        /** 错误翻译规则：正则 → 替换模板。 */
+        /** 错误翻译规则：正则 → 替换模板。具体规则在前，兜底规则在后。 */
         private val ERROR_TRANSLATIONS: List<Pair<Regex, String>> = listOf(
             Regex("Unknown command") to "未知命令",
             Regex("Incorrect argument for command") to "命令参数错误",
             Regex("Expected whitespace to end one argument, but found trailing data") to "参数过多，存在多余的输入",
-            Regex("Could not parse command: (.+)") to "命令解析失败: $1",
             Regex("Invalid integer '(.+?)'") to "无效的整数 '$1'",
             Regex("Expected integer") to "需要输入整数",
             Regex("Invalid long '(.+?)'") to "无效的数字 '$1'",
@@ -141,6 +147,8 @@ public class MessageDispatcher(
             Regex("Invalid escape sequence '(.+?)' in quoted string") to "无效的转义字符 '$1'",
             Regex("Expected '(.+?)'") to "需要 '$1'",
             Regex("Expected literal (.+)") to "未知的子命令: $1",
+            // 兜底规则: 必须放在最后，否则会吞掉前面的具体错误
+            Regex("Could not parse command: (.+)") to "命令解析失败: $1",
         )
     }
 }
