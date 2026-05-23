@@ -136,27 +136,51 @@ public class BrigadierCommandRegistry(
             CommandStats.record(primaryName)
             ExecuteResult.Executed(result)
         } catch (ex: CommandSyntaxException) {
-            // 语法错误时尝试生成命令菜单帮助。
-            // 优先从最深节点开始，向上找到第一个有子节点的节点来生成菜单。
-            val menuNode = nodes.map { it.node }.lastOrNull { it.children.isNotEmpty() }
-            if (menuNode != null) {
-                // 从 parse 结果重建有效路径（只取到 menuNode 为止的 literal 节点）
-                val menuPath = nodes
-                    .map { it.node }
-                    .takeWhile { it !== menuNode }
-                    .plus(menuNode)
-                    .filterIsInstance<LiteralCommandNode<CommandSource>>()
-                    .joinToString(" ") { it.name }
-                val menu = buildCommandMenu(menuNode, source, menuPath)
-                if (menu != null) {
-                    source.reply(menu)
-                    return ExecuteResult.Executed(1)
+            // 菜单 vs 错误的判断：
+            // - reader 已读完 → 用户输入完整但 parse 没到叶子（缺子命令/参数）→ 显示菜单
+            // - reader 还有未读字符 → 有具体错误（参数类型错/值越界/多余参数/未知子命令）
+            //   → 不显示菜单，让 MessageDispatcher 翻译错误后回复用户
+            val readerExhausted = !parse.reader.canRead()
+            if (readerExhausted) {
+                val menuNode = findMenuNode(nodes)
+                if (menuNode != null) {
+                    val menuPath = buildMenuPath(nodes, menuNode)
+                    val menu = buildCommandMenu(menuNode, source, menuPath)
+                    if (menu != null) {
+                        source.reply(menu)
+                        return ExecuteResult.Executed(1)
+                    }
                 }
             }
             ExecuteResult.Failed(ex)
         } catch (ex: Throwable) {
             ExecuteResult.Failed(ex)
         }
+    }
+
+    /**
+     * 在 parse 结果的节点链中找到合适的菜单节点：从最深处向上找第一个有子节点的节点。
+     */
+    private fun findMenuNode(
+        nodes: List<com.mojang.brigadier.context.ParsedCommandNode<CommandSource>>,
+    ): CommandNode<CommandSource>? =
+        nodes.map { it.node }.lastOrNull { it.children.isNotEmpty() }
+
+    /**
+     * 重建从 root 到 menuNode 的命令路径字符串（仅取 literal 节点）。
+     */
+    private fun buildMenuPath(
+        nodes: List<com.mojang.brigadier.context.ParsedCommandNode<CommandSource>>,
+        menuNode: CommandNode<CommandSource>,
+    ): String {
+        val pathNodes = mutableListOf<CommandNode<CommandSource>>()
+        for (parsed in nodes) {
+            pathNodes += parsed.node
+            if (parsed.node === menuNode) break
+        }
+        return pathNodes
+            .filterIsInstance<LiteralCommandNode<CommandSource>>()
+            .joinToString(" ") { it.name }
     }
 
     private suspend fun publishPass(
