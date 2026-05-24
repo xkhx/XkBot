@@ -3,6 +3,7 @@
   "frameworkVersion": "1.2.0",
   "javaTarget": 21,
   "repositories": [
+    "https://maven.aliyun.com/repository/public/",
     "https://repo1.maven.org/maven2/",
     "https://nexus.lucko.me/repository/maven-public/",
     "https://libraries.minecraft.net/"

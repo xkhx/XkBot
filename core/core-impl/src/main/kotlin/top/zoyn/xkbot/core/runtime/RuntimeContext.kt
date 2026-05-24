@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.event.PluginErrorEvent
@@ -16,7 +17,6 @@ import top.zoyn.xkbot.core.bus.SharedFlowEventBus
 import top.zoyn.xkbot.core.scheduler.CoroutineScheduler
 import top.zoyn.xkbot.core.service.SimpleServiceRegistry
 import top.zoyn.xkbot.api.plugin.ServiceRegistry
-import kotlinx.coroutines.runBlocking
 
 /**
  * 框架运行时容器。
@@ -28,13 +28,22 @@ public class RuntimeContext public constructor() : AutoCloseable {
     private val logger = LoggerFactory.getLogger(RuntimeContext::class.java)
 
     private val supervisor = SupervisorJob()
+
+    /**
+     * 协程作用域兜底异常处理器。
+     *
+     * 用 [scope].launch 异步发布事件，避免 runBlocking 阻塞调度器线程；
+     * 监听器内若再抛异常仅记日志，不会重新进入本 handler 形成级联。
+     */
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         logger.error("协程作用域捕获到未处理异常", throwable)
-        runBlocking {
+        // 用 launch 异步发布，不阻塞当前线程
+        scope.launch {
             try {
                 eventBus.publish(PluginErrorEvent(pluginId = "<runtime>", cause = throwable))
-            } catch (ignored: Throwable) {
-                // 防止级联抛错
+            } catch (e: Throwable) {
+                // 监听器内再抛异常时不让级联进入本 handler
+                logger.warn("发布 PluginErrorEvent 失败: {}", e.message)
             }
         }
     }

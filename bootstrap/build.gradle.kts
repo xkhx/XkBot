@@ -36,7 +36,7 @@ dependencies {
 
     // Ktor 全套（CIO 客户端 + WebSocket + 反向 ws 服务端占位）
     xkbotRuntime(libs.ktor.client.core)
-    xkbotRuntime(libs.ktor.client.cio)
+    xkbotRuntime(libs.ktor.client.okhttp)
     xkbotRuntime(libs.ktor.client.websockets)
     xkbotRuntime(libs.ktor.server.core)
     xkbotRuntime(libs.ktor.server.cio)

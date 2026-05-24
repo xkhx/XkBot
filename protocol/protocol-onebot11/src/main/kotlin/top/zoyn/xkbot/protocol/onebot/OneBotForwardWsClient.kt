@@ -1,7 +1,7 @@
 package top.zoyn.xkbot.protocol.onebot
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
@@ -59,7 +59,7 @@ internal class OneBotForwardWsClient(
     private val logger = LoggerFactory.getLogger(OneBotForwardWsClient::class.java)
     private val supervisor = SupervisorJob(parentScope?.coroutineContext?.get(Job))
     private val scope = (parentScope ?: CoroutineScope(supervisor + Dispatchers.IO))
-    private val httpClient: HttpClient = HttpClient(CIO) { install(WebSockets) }
+    private val httpClient: HttpClient = HttpClient(OkHttp) { install(WebSockets) }
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     private val seq = AtomicLong()

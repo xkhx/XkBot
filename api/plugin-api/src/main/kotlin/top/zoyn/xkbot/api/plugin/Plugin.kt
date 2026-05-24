@@ -255,9 +255,14 @@ public abstract class XkBotPlugin {
             val fileName = if (configKey.isBlank()) "config.conf" else "${configKey}.conf"
             val path = context.dataDirectory.resolve(fileName).toAbsolutePath().normalize()
             val value = try {
-                prop.javaField?.let {
-                    it.isAccessible = true
-                    it.get(this)
+                prop.javaField?.let { field ->
+                    val original = field.isAccessible
+                    try {
+                        field.isAccessible = true
+                        field.get(this)
+                    } finally {
+                        field.isAccessible = original
+                    }
                 }
             } catch (_: Throwable) {
                 null

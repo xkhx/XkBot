@@ -229,10 +229,40 @@ public class JarPluginManager(
         entry.permissionNodes.forEach { node -> permissionRegistry.unregister(node) }
         // 清理命令描述注册表
         entry.commandNames.forEach { name -> CommandDescriptionRegistry.unregister(name) }
+        // 持有 ClassLoader 的弱引用，用于泄漏检测
+        val classLoaderRef = java.lang.ref.WeakReference(entry.classLoader)
+        val pluginId = entry.description.id
         try {
             entry.classLoader.close()
         } catch (_: Throwable) {
             // ignore
+        }
+        // 异步检测 ClassLoader 是否真的被 GC（泄漏时会出现 lambda/listener 未清理的情况）
+        scheduleClassLoaderLeakCheck(pluginId, classLoaderRef)
+    }
+
+    /**
+     * 调度一次 ClassLoader 泄漏检测：5 秒后触发 GC，检查 PluginClassLoader 是否仍被强引用。
+     *
+     * 泄漏的常见原因：插件在 onEnable 中通过 scheduler / eventBus / services 注册的 lambda
+     * 没有通过 [PluginResourceScope.track] 包装，导致 disableOne 后这些 lambda 仍持有插件
+     * 实例的强引用，进而拖住 PluginClassLoader 与所有 loaded class，反复 reload 会 Metaspace OOM。
+     */
+    private fun scheduleClassLoaderLeakCheck(
+        pluginId: String,
+        ref: java.lang.ref.WeakReference<PluginClassLoader>,
+    ) {
+        scheduler.schedule(kotlin.time.Duration.parse("5s")) {
+            System.gc()
+            // 给 GC 一点时间
+            kotlinx.coroutines.delay(500)
+            if (ref.get() != null) {
+                logger.warn(
+                    "插件 {} 卸载后 PluginClassLoader 仍未被 GC，可能存在内存泄漏。" +
+                        "请检查插件是否在 onEnable 中注册了未通过 PluginResourceScope.track 包装的 lambda。",
+                    pluginId,
+                )
+            }
         }
     }
 

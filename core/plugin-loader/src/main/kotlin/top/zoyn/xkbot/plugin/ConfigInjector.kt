@@ -105,6 +105,9 @@ public object ConfigInjector {
     /**
      * 写入字段: 优先走 backing field（可绕过 private setter / 内部类访问限制），
      * 找不到 field 时退回 setter.call。
+     *
+     * 反射可见性副作用必须还原，避免 SecurityManager 场景或多线程下其他代码读到
+     * `isAccessible=true` 的状态。
      */
     private fun writeProperty(
         instance: XkBotPlugin,
@@ -113,8 +116,13 @@ public object ConfigInjector {
     ) {
         val field = prop.javaField
         if (field != null) {
-            field.isAccessible = true
-            field.set(instance, value)
+            val original = field.isAccessible
+            try {
+                field.isAccessible = true
+                field.set(instance, value)
+            } finally {
+                field.isAccessible = original
+            }
             return
         }
         prop.setter.call(instance, value)
