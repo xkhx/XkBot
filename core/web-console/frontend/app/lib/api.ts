@@ -34,6 +34,36 @@ export interface LogEvent {
   thread?: string
 }
 
+export interface PluginDto {
+  id: string
+  name: string
+  version: string
+  description: string
+  authors: string[]
+  depends: string[]
+  softDepends: string[]
+  permissions: string[]
+}
+
+export interface CommandStatItem {
+  command: string
+  count: number
+  lastExecutedAtMs: number
+}
+
+export interface LatencyStats {
+  avgMs: number
+  p95Ms: number
+  maxMs: number
+  sampleCount: number
+}
+
+export interface CommandStatsDto {
+  totalCount: number
+  items: CommandStatItem[]
+  latency: LatencyStats | null
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
     ...init,
@@ -54,6 +84,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function fetchStatus(): Promise<StatusDto> {
   return request<StatusDto>("/api/status")
+}
+
+export async function fetchPlugins(): Promise<PluginDto[]> {
+  return request<PluginDto[]>("/api/plugins")
+}
+
+export async function fetchCommandStats(): Promise<CommandStatsDto> {
+  return request<CommandStatsDto>("/api/stats")
 }
 
 export async function fetchRecentLogs(limit = 200): Promise<LogEvent[]> {

@@ -361,6 +361,42 @@ public object BootstrapMain {
                     },
                     pluginsCountProvider = { pluginManager?.loadedDescriptions()?.size ?: 0 },
                 )
+                val pluginService = top.zoyn.xkbot.web.service.PluginService {
+                    pluginManager?.loadedDescriptions()?.map { d ->
+                        top.zoyn.xkbot.web.service.PluginDto(
+                            id = d.id,
+                            name = d.name,
+                            version = d.version,
+                            description = d.description,
+                            authors = d.authors,
+                            depends = d.depends,
+                            softDepends = d.softDepends,
+                            permissions = d.permissions.map { it.node },
+                        )
+                    }.orEmpty()
+                }
+                val statsService = top.zoyn.xkbot.web.service.CommandStatsService {
+                    val items = CommandStats.snapshot().map {
+                        top.zoyn.xkbot.web.service.CommandStatItem(
+                            command = it.command,
+                            count = it.count,
+                            lastExecutedAtMs = it.lastExecutedAt,
+                        )
+                    }
+                    val latency = CommandStats.latencySnapshot()?.let {
+                        top.zoyn.xkbot.web.service.LatencyStats(
+                            avgMs = it.avgMs,
+                            p95Ms = it.p95Ms,
+                            maxMs = it.maxMs,
+                            sampleCount = it.sampleCount,
+                        )
+                    }
+                    top.zoyn.xkbot.web.service.CommandStatsDto(
+                        totalCount = CommandStats.totalCount(),
+                        items = items,
+                        latency = latency,
+                    )
+                }
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
                     port = config.webConsole.port,
@@ -368,6 +404,8 @@ public object BootstrapMain {
                     allowRemote = config.webConsole.allowRemote,
                     enableLogStream = config.webConsole.enableLogStream,
                     statusService = statusService,
+                    pluginService = pluginService,
+                    commandStatsService = statsService,
                 ).also { it.start() }
             }
 

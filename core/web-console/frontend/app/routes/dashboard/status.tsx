@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react"
-import { useOutletContext } from "react-router"
-import { Bot, Layers, Server, Timer } from "lucide-react"
+import { useOutletContext, useNavigate } from "react-router"
+import { Bot, Gauge, Layers, Server, Terminal, Timer } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
 import { Separator } from "~/components/ui/separator"
 import { formatUptime } from "~/lib/format"
-import type { StatusDto } from "~/lib/api"
+import {
+  fetchCommandStats,
+  UnauthorizedError,
+  type CommandStatsDto,
+  type StatusDto,
+} from "~/lib/api"
 
 export function meta() {
   return [{ title: "状态 — XkBot" }]
@@ -19,6 +24,7 @@ interface OutletCtx {
 
 export default function StatusPage() {
   const { status, statusError } = useOutletContext<OutletCtx>()
+  const navigate = useNavigate()
 
   // 本地秒级 ticker，让运行时间不显得卡顿
   const [now, setNow] = useState(() => Date.now())
@@ -38,6 +44,29 @@ export default function StatusPage() {
   }, [status?.uptimeMs])
 
   const liveUptime = baseUptime + (now - baseTimestamp)
+
+  // 命令统计 5 秒一拉
+  const [stats, setStats] = useState<CommandStatsDto | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const s = await fetchCommandStats()
+        if (!cancelled) setStats(s)
+      } catch (err) {
+        if (cancelled) return
+        if (err instanceof UnauthorizedError) {
+          navigate("/", { replace: true })
+        }
+      }
+    }
+    load()
+    const id = setInterval(load, 5000)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [navigate])
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
@@ -123,6 +152,87 @@ export default function StatusPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* 命令统计 + 框架延迟 */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Card className="md:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <div className="flex items-center gap-2">
+              <Terminal className="text-muted-foreground size-4" />
+              <CardTitle className="text-sm font-medium">命令统计</CardTitle>
+            </div>
+            <Badge variant="secondary" className="font-mono text-[10px]">
+              共 {stats?.totalCount ?? 0} 次
+            </Badge>
+          </CardHeader>
+          <Separator />
+          <CardContent className="p-0">
+            {!stats || stats.items.length === 0 ? (
+              <div className="text-muted-foreground flex items-center justify-center py-8 text-sm">
+                暂无记录
+              </div>
+            ) : (
+              <ul>
+                {stats.items.slice(0, 5).map((item, i) => (
+                  <li
+                    key={item.command}
+                    className={
+                      i > 0
+                        ? "border-border flex items-center justify-between border-t px-5 py-2.5"
+                        : "flex items-center justify-between px-5 py-2.5"
+                    }
+                  >
+                    <span className="text-foreground/90 font-mono text-sm">
+                      /{item.command}
+                    </span>
+                    <span className="text-muted-foreground font-mono text-xs tabular-nums">
+                      {item.count}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="space-y-0">
+            <div className="flex items-center gap-2">
+              <Gauge className="text-muted-foreground size-4" />
+              <CardTitle className="text-sm font-medium">派发延迟</CardTitle>
+            </div>
+          </CardHeader>
+          <Separator />
+          <CardContent className="space-y-2.5 px-5 py-4">
+            {stats?.latency ? (
+              <>
+                <LatencyRow label="平均" value={stats.latency.avgMs} />
+                <LatencyRow label="P95" value={stats.latency.p95Ms} />
+                <LatencyRow label="峰值" value={stats.latency.maxMs} />
+                <p className="text-muted-foreground/70 pt-1 text-[10px]">
+                  最近 {stats.latency.sampleCount} 次采样
+                </p>
+              </>
+            ) : (
+              <p className="text-muted-foreground py-6 text-center text-sm">
+                暂无数据
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function LatencyRow({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-baseline justify-between">
+      <span className="text-muted-foreground text-xs">{label}</span>
+      <span className="text-foreground font-mono text-sm tabular-nums">
+        {value.toFixed(1)}
+        <span className="text-muted-foreground/70 ml-0.5 text-[10px]">ms</span>
+      </span>
     </div>
   )
 }

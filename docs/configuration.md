@@ -81,6 +81,21 @@ XkBot 作为服务端，等待 OneBot 实现端连接。
 
 ---
 
+## Web 控制台（web-console）
+
+浏览器管理界面配置。详细说明见 [web-console.md](web-console.md)。
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `web-console.enabled` | Boolean | `false` | 是否启用 Web 控制台 |
+| `web-console.host` | String | `"127.0.0.1"` | 监听地址 |
+| `web-console.port` | Int | `8090` | 监听端口 |
+| `web-console.admin-token` | String | `"change-me"` | 访问令牌（生产务必修改）|
+| `web-console.allow-remote` | Boolean | `false` | 是否允许远程访问；`false` 时若 host 设为 `0.0.0.0` 强制改回 `127.0.0.1` |
+| `web-console.enable-log-stream` | Boolean | `true` | 是否启用 WebSocket 实时日志推送 |
+
+---
+
 ## 冷却（cooldowns）
 
 命名冷却规则覆盖配置。用于在配置文件中覆盖代码里通过 `CooldownRuleSpec` 声明的冷却参数。
@@ -146,6 +161,15 @@ xkbot {
         access-token = ""
       }
     }
+  }
+
+  web-console {
+    enabled = false
+    host = "127.0.0.1"
+    port = 8090
+    admin-token = "change-me"
+    allow-remote = false
+    enable-log-stream = true
   }
 
   cooldowns {

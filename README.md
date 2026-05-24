@@ -12,6 +12,7 @@
 - **存储系统** — HikariCP + Exposed ORM + Flyway 迁移，插件 schema 隔离
 - **事件系统** — 优先级排序，异常隔离，丰富的框架事件
 - **协议层** — OneBot v11 正向/反向 WebSocket，消息段完整支持
+- **Web 控制台** — 浏览器管理界面，支持状态查看、实时日志、插件列表（可选启用）
 
 ## 环境要求
 
@@ -53,6 +54,7 @@ docs/                 文档
 - [权限系统](docs/permission-system.md)
 - [事件系统](docs/event-system.md)
 - [存储系统](docs/storage-system.md)
+- [Web 控制台](docs/web-console.md)
 - [LuckPerms 安装](docs/luckperms-setup.md)
 - [变更记录](docs/CHANGELOG.md)
 
@@ -62,7 +64,8 @@ docs/                 文档
 - Brigadier (命令解析)
 - Hoplite (配置加载)
 - HikariCP + Exposed + Flyway (存储)
-- Ktor (WebSocket)
+- Ktor (WebSocket / Web 控制台后端)
+- React 19 + Tailwind 4 + shadcn/ui (Web 控制台前端)
 - LuckPerms v5.5 (权限)
 - JLine (控制台)
 - Logback + Jansi (日志)

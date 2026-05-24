@@ -20,8 +20,12 @@ import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.web.auth.TokenAuth
 import top.zoyn.xkbot.web.route.logRoutes
+import top.zoyn.xkbot.web.route.pluginRoutes
+import top.zoyn.xkbot.web.route.statsRoutes
 import top.zoyn.xkbot.web.route.statusRoutes
+import top.zoyn.xkbot.web.service.CommandStatsService
 import top.zoyn.xkbot.web.service.LogStreamService
+import top.zoyn.xkbot.web.service.PluginService
 import top.zoyn.xkbot.web.service.StatusService
 
 /**
@@ -41,6 +45,8 @@ public class WebConsoleServer(
     private val allowRemote: Boolean,
     private val enableLogStream: Boolean,
     private val statusService: StatusService,
+    private val pluginService: PluginService,
+    private val commandStatsService: CommandStatsService,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -55,19 +61,27 @@ public class WebConsoleServer(
 
         engine = embeddedServer(CIO, host = effectiveHost, port = port) {
             install(ContentNegotiation) {
-                json(Json { ignoreUnknownKeys = true })
+                json(Json {
+                    ignoreUnknownKeys = true
+                    // 始终输出默认值字段（如空 list），避免前端访问 undefined 报错
+                    encodeDefaults = true
+                })
             }
             install(WebSockets) {
                 contentConverter = io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter(Json)
             }
             install(StatusPages) {
                 exception<Throwable> { call, cause ->
+                    // 关停期间会触发大量协程取消异常，是预期行为，静默
+                    if (cause is kotlinx.coroutines.CancellationException) return@exception
                     logger.warn("Web 控制台请求异常: {}", cause.message, cause)
                     call.respond(HttpStatusCode.InternalServerError, mapOf("error" to (cause.message ?: "internal error")))
                 }
             }
             routing {
                 statusRoutes(auth, statusService)
+                pluginRoutes(auth, pluginService)
+                statsRoutes(auth, commandStatsService)
                 if (enableLogStream) {
                     logRoutes(auth, logStream)
                 }

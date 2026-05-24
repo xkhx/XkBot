@@ -15,6 +15,8 @@ public data class PluginDescription(
     /** 主类全限定名，必须继承 [XkBotPlugin]。 */
     public val main: String,
     public val authors: List<String> = emptyList(),
+    /** 插件描述，用于 /help 和 Web 控制台展示。 */
+    public val description: String = "",
     /** 硬依赖插件 id 列表，缺一即无法启用。 */
     public val depends: List<String> = emptyList(),
     /** 软依赖插件 id 列表，仅决定加载顺序。 */

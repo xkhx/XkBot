@@ -42,6 +42,7 @@ tasks.jar {
   "id": "my-plugin",
   "name": "My Plugin",
   "version": "1.1.0",
+  "description": "插件功能描述（可选，会显示在 /help 和 Web 控制台）",
   "main": "com.example.myplugin.MyPlugin",
   "authors": ["your-name"],
   "depends": [],
@@ -61,6 +62,21 @@ tasks.jar {
   ]
 }
 ```
+
+字段说明：
+
+| 字段 | 必填 | 类型 | 说明 |
+|------|------|------|------|
+| `id` | ✓ | String | 插件唯一标识，建议小写 + 短横线 |
+| `name` | ✓ | String | 显示名 |
+| `version` | ✓ | String | 版本号，建议遵循 SemVer |
+| `description` | | String | 插件描述（可选） |
+| `main` | ✓ | String | 主类全限定名，必须继承 `XkBotPlugin` |
+| `authors` | | String[] | 作者列表 |
+| `depends` | | String[] | 硬依赖插件 id；缺失时本插件无法启用 |
+| `softDepends` | | String[] | 软依赖插件 id；仅决定加载顺序 |
+| `loadOrder` | | Int | 加载权重，越小越早，默认 0 |
+| `permissions` | | Array | 权限节点声明，详见 [权限系统](permission-system.md) |
 
 ### 最小插件
 
