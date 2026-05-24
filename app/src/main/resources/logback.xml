@@ -86,9 +86,16 @@
         </encoder>
     </appender>
 
+    <!--
+      Web 控制台日志收集器: 把所有日志事件镜像到内存环形缓冲（最近 200 条），
+      Web 前端通过 WebSocket /ws/logs 实时拉取。
+    -->
+    <appender name="MEMORY" class="top.zoyn.xkbot.web.service.MemoryLogAppender"/>
+
     <root level="INFO">
         <appender-ref ref="STDOUT"/>
         <appender-ref ref="FILE"/>
+        <appender-ref ref="MEMORY"/>
     </root>
 
     <!--
@@ -98,6 +105,7 @@
     <logger name="Chat" level="INFO" additivity="false">
         <appender-ref ref="STDOUT"/>
         <appender-ref ref="CHAT_FILE"/>
+        <appender-ref ref="MEMORY"/>
     </logger>
 
     <!--
@@ -107,6 +115,7 @@
     <logger name="LuckPerms" level="INFO" additivity="false">
         <appender-ref ref="STDOUT"/>
         <appender-ref ref="LUCKPERMS_FILE"/>
+        <appender-ref ref="MEMORY"/>
     </logger>
 
     <logger name="top.zoyn.xkbot" level="INFO"/>

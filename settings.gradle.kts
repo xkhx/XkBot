@@ -47,6 +47,7 @@ include(
     "core:cooldown-impl",
     "core:plugin-loader",
     "core:storage-impl",
+    "core:web-console",
 )
 
 // 权限：LuckPerms 适配器（独立模块）

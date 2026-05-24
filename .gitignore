@@ -6,6 +6,7 @@ docs/PLAN-revision-001.md
 docs/IMPLEMENTATION-TASK-revision-001.md
 docs/LOGGING-FORMAT-IMPLEMENTATION-TASK.md
 docs/LUCKPERMS-LOGGING-INTEGRATION-TASK.md
+docs/WEB-CONSOLE-IMPLEMENTATION-PLAN.md
 
 # Gradle / IDE
 .gradle/
@@ -16,6 +17,10 @@ out/
 .idea/
 .vscode/
 gradle.zip
+
+# Node / Vite (web-console frontend)
+node_modules/
+.vite/
 
 # 运行时数据（统一锚定到仓库根，避免误伤源码包目录如
 # permission-luckperms/src/.../luckperms/）

@@ -39,6 +39,7 @@ val frameworkProjectPaths = listOf(
     ":core:cooldown-impl",
     ":core:plugin-loader",
     ":core:storage-impl",
+    ":core:web-console",
     ":permission-luckperms",
     ":protocol:protocol-common",
     ":protocol:protocol-onebot11",

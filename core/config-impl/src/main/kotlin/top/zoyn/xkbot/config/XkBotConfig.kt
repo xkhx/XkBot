@@ -11,6 +11,7 @@ public data class XkBotConfig(
     val command: CommandConfig = CommandConfig(),
     val serialization: SerializationConfig = SerializationConfig(),
     val protocol: ProtocolConfig = ProtocolConfig(),
+    val webConsole: WebConsoleConfig = WebConsoleConfig(),
     /**
      * 命名冷却规则覆盖: 
      * `<规则名> -> { window=..., capacity=..., persistent=..., strategy=... }`。
@@ -78,6 +79,20 @@ public data class ReverseWsConfig(
     val port: Int = 8080,
     val path: String = "/onebot",
     val accessToken: String = "",
+)
+
+/**
+ * Web 控制台配置。
+ *
+ * 默认关闭、仅监听本地。生产部署如需开放公网请放在 HTTPS 反向代理后并设置强 token。
+ */
+public data class WebConsoleConfig(
+    val enabled: Boolean = false,
+    val host: String = "127.0.0.1",
+    val port: Int = 8090,
+    val adminToken: String = "change-me",
+    val allowRemote: Boolean = false,
+    val enableLogStream: Boolean = true,
 )
 
 /**

@@ -1,0 +1,134 @@
+import { useEffect, useState } from "react"
+import { useNavigate } from "react-router"
+import { Loader2, Terminal } from "lucide-react"
+
+import { Button } from "~/components/ui/button"
+import { Input } from "~/components/ui/input"
+import { Label } from "~/components/ui/label"
+import { getToken, setToken, clearToken } from "~/lib/auth"
+import { verifyToken, UnauthorizedError } from "~/lib/api"
+
+export function meta() {
+  return [{ title: "登录 — XkBot" }]
+}
+
+export default function Login() {
+  const [token, setLocalToken] = useState("")
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const navigate = useNavigate()
+
+  // 已登录则直接跳转
+  useEffect(() => {
+    const existing = getToken()
+    if (!existing) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const ok = await verifyToken()
+        if (cancelled) return
+        if (ok) navigate("/dashboard", { replace: true })
+        else clearToken()
+      } catch {
+        // 网络错误等：让用户在登录页重试
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [navigate])
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!token.trim()) {
+      setError("请输入 Token")
+      return
+    }
+    setPending(true)
+    setError(null)
+    setToken(token.trim())
+    try {
+      const ok = await verifyToken()
+      if (!ok) {
+        clearToken()
+        setError("Token 无效")
+        setPending(false)
+        return
+      }
+      navigate("/dashboard", { replace: true })
+    } catch (err) {
+      clearToken()
+      setError(
+        err instanceof UnauthorizedError
+          ? "Token 无效"
+          : `连接失败: ${(err as Error).message}`,
+      )
+      setPending(false)
+    }
+  }
+
+  return (
+    <div className="bg-background relative flex min-h-svh items-center justify-center px-6">
+      {/* 背景装饰：极淡的同心圆光晕 + 1px 网格 */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div className="absolute top-1/2 left-1/2 size-[640px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle_at_center,oklch(0.3_0_0/0.6),transparent_70%)] dark:bg-[radial-gradient(circle_at_center,oklch(0.4_0_0/0.4),transparent_70%)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,oklch(0_0_0/0.04)_1px,transparent_1px),linear-gradient(to_bottom,oklch(0_0_0/0.04)_1px,transparent_1px)] bg-[size:40px_40px] dark:bg-[linear-gradient(to_right,oklch(1_0_0/0.04)_1px,transparent_1px),linear-gradient(to_bottom,oklch(1_0_0/0.04)_1px,transparent_1px)]" />
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="bg-card relative w-full max-w-sm rounded-2xl border p-8 shadow-2xl shadow-black/5 dark:shadow-black/30"
+      >
+        <div className="mb-8 flex flex-col items-center gap-3">
+          <div className="bg-primary text-primary-foreground flex size-10 items-center justify-center rounded-xl">
+            <Terminal className="size-5" />
+          </div>
+          <div className="text-center">
+            <h1 className="text-foreground text-xl font-semibold tracking-tight">
+              XkBot
+            </h1>
+            <p className="text-muted-foreground mt-1 text-sm">管理控制台</p>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="token">访问 Token</Label>
+            <Input
+              id="token"
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              placeholder="config.conf 中配置的 admin-token"
+              value={token}
+              onChange={(e) => {
+                setLocalToken(e.target.value)
+                setError(null)
+              }}
+              disabled={pending}
+              aria-invalid={error ? true : undefined}
+            />
+          </div>
+
+          {error && (
+            <p className="text-destructive text-xs" role="alert">
+              {error}
+            </p>
+          )}
+
+          <Button type="submit" size="lg" disabled={pending} className="w-full">
+            {pending && <Loader2 className="size-4 animate-spin" />}
+            {pending ? "验证中…" : "进入控制台"}
+          </Button>
+        </div>
+
+        <p className="text-muted-foreground mt-6 text-center text-xs">
+          Token 仅保存在本地浏览器
+        </p>
+      </form>
+    </div>
+  )
+}

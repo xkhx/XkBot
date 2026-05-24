@@ -1,0 +1,152 @@
+package top.zoyn.xkbot.web
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.cio.CIO
+import io.ktor.server.cio.CIOApplicationEngine
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.path
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.http.ContentType
+import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.web.auth.TokenAuth
+import top.zoyn.xkbot.web.route.logRoutes
+import top.zoyn.xkbot.web.route.statusRoutes
+import top.zoyn.xkbot.web.service.LogStreamService
+import top.zoyn.xkbot.web.service.StatusService
+
+/**
+ * Web 控制台服务器。
+ *
+ * 设计要点:
+ * - 默认本地监听，启动时若配置 `host=0.0.0.0` 但 `allowRemote=false` 会强制改回 `127.0.0.1`
+ * - 默认 token 警告: `change-me` 不阻止启动但日志 warn
+ * - 实时日志依赖 [LogStreamService.instance]（由 logback `MemoryLogAppender` 注入）
+ *
+ * 生命周期由调用方（BootstrapMain）持有；[start] 非阻塞，[close] 等待 1 秒优雅关闭。
+ */
+public class WebConsoleServer(
+    private val host: String,
+    private val port: Int,
+    private val adminToken: String,
+    private val allowRemote: Boolean,
+    private val enableLogStream: Boolean,
+    private val statusService: StatusService,
+) : AutoCloseable {
+
+    private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
+    private var engine: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+
+    public fun start() {
+        val effectiveHost = resolveHost()
+        warnIfWeakToken()
+
+        val auth = TokenAuth(adminToken)
+        val logStream = LogStreamService.instance
+
+        engine = embeddedServer(CIO, host = effectiveHost, port = port) {
+            install(ContentNegotiation) {
+                json(Json { ignoreUnknownKeys = true })
+            }
+            install(WebSockets) {
+                contentConverter = io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter(Json)
+            }
+            install(StatusPages) {
+                exception<Throwable> { call, cause ->
+                    logger.warn("Web 控制台请求异常: {}", cause.message, cause)
+                    call.respond(HttpStatusCode.InternalServerError, mapOf("error" to (cause.message ?: "internal error")))
+                }
+            }
+            routing {
+                statusRoutes(auth, statusService)
+                if (enableLogStream) {
+                    logRoutes(auth, logStream)
+                }
+
+                // 静态资源 + SPA fallback 合并处理：
+                // - 带扩展名（如 /assets/foo.js、/favicon.ico）→ 从 classpath:web/ 读对应文件，找不到 404
+                // - 不带扩展名（如 /、/dashboard、/dashboard/logs）→ 返回 index.html，让前端路由接管
+                get("/") { serveSpa(call, "/") }
+                get("/{...}") { serveSpa(call, call.request.path()) }
+            }
+        }
+
+        engine!!.start(wait = false)
+        logger.info("Web 控制台已启动: http://{}:{}", effectiveHost, port)
+    }
+
+    override fun close() {
+        engine?.stop(gracePeriodMillis = 500, timeoutMillis = 2000)
+        engine = null
+        logger.info("Web 控制台已停止")
+    }
+
+    private fun resolveHost(): String {
+        if (host == "0.0.0.0" && !allowRemote) {
+            logger.warn("Web 控制台 host 配置为 0.0.0.0 但 allowRemote=false，强制改回 127.0.0.1")
+            return "127.0.0.1"
+        }
+        return host
+    }
+
+    private fun warnIfWeakToken() {
+        if (adminToken == "change-me") {
+            logger.warn("Web 控制台 adminToken 仍是默认值 'change-me'，生产环境请务必修改")
+        }
+        if (allowRemote && adminToken.length < 16) {
+            logger.warn("Web 控制台允许远程访问但 token 长度不足 16，存在被暴力破解风险")
+        }
+    }
+
+    private fun guessContentType(filename: String): ContentType {
+        val ext = filename.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "html", "htm" -> ContentType.Text.Html
+            "js", "mjs" -> ContentType.Application.JavaScript
+            "css" -> ContentType.Text.CSS
+            "json" -> ContentType.Application.Json
+            "svg" -> ContentType.Image.SVG
+            "png" -> ContentType.Image.PNG
+            "jpg", "jpeg" -> ContentType.Image.JPEG
+            "gif" -> ContentType.Image.GIF
+            "ico" -> ContentType.Image.XIcon
+            "woff" -> ContentType("font", "woff")
+            "woff2" -> ContentType("font", "woff2")
+            "ttf" -> ContentType("font", "ttf")
+            "otf" -> ContentType("font", "otf")
+            "txt" -> ContentType.Text.Plain
+            "wasm" -> ContentType.Application.OctetStream
+            else -> ContentType.Application.OctetStream
+        }
+    }
+
+    /** 静态资源 + SPA fallback 处理。 */
+    private suspend fun serveSpa(
+        call: io.ktor.server.application.ApplicationCall,
+        path: String,
+    ) {
+        if (path.startsWith("/api/") || path.startsWith("/ws/")) {
+            call.respond(HttpStatusCode.NotFound)
+            return
+        }
+        val lastSegment = path.substringAfterLast('/')
+        val isFile = lastSegment.contains('.')
+        val resourcePath = if (isFile) "web${path}" else "web/index.html"
+        val bytes = javaClass.classLoader.getResourceAsStream(resourcePath)?.readBytes()
+        if (bytes == null) {
+            call.respond(HttpStatusCode.NotFound)
+            return
+        }
+        val contentType = if (isFile) guessContentType(lastSegment) else ContentType.Text.Html
+        call.respondBytes(bytes, contentType)
+    }
+}

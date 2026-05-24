@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":core:cooldown-impl"))
     implementation(project(":core:plugin-loader"))
     implementation(project(":core:storage-impl"))
+    implementation(project(":core:web-console"))
     implementation(project(":permission-luckperms"))
     implementation(project(":protocol:protocol-common"))
     implementation(project(":protocol:protocol-onebot11"))

@@ -180,6 +180,7 @@ public object BootstrapMain {
         private var pluginCommandHandle: AutoCloseable? = null
         private var statusCommandHandle: AutoCloseable? = null
         private var lpCommandHandle: AutoCloseable? = null
+        private var webConsoleServer: top.zoyn.xkbot.web.WebConsoleServer? = null
         private val startTime = System.currentTimeMillis()
 
         suspend fun start() {
@@ -348,6 +349,28 @@ public object BootstrapMain {
                 logger.info("命令统计: 合并了 {} 条别名条目到主命令", mergedCount)
             }
 
+            // 6.6 启动 Web 控制台（可选）
+            if (config.webConsole.enabled) {
+                val statusService = top.zoyn.xkbot.web.service.StatusService(
+                    versionProvider = { VERSION },
+                    startTimeProvider = { startTime },
+                    botsProvider = {
+                        context.bots.all().map {
+                            top.zoyn.xkbot.web.service.BotInfo(id = it.id, platform = it.platform)
+                        }
+                    },
+                    pluginsCountProvider = { pluginManager?.loadedDescriptions()?.size ?: 0 },
+                )
+                webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
+                    host = config.webConsole.host,
+                    port = config.webConsole.port,
+                    adminToken = config.webConsole.adminToken,
+                    allowRemote = config.webConsole.allowRemote,
+                    enableLogStream = config.webConsole.enableLogStream,
+                    statusService = statusService,
+                ).also { it.start() }
+            }
+
             // 7. 控制台命令: 注册 plugin 内置命令，启动 stdin reader
             pluginCommandHandle = commandRegistry.register(
                 ConsoleBuiltinCommands.plugin(
@@ -399,6 +422,7 @@ public object BootstrapMain {
             jlineReader?.stop()
             consoleReader?.stop()
             messageDispatcher?.stop()
+            webConsoleServer?.runCatching { close() }
             pluginCommandHandle?.runCatching { close() }
             statusCommandHandle?.runCatching { close() }
             lpCommandHandle?.runCatching { close() }
