@@ -19,10 +19,12 @@ import io.ktor.http.ContentType
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.web.auth.TokenAuth
+import top.zoyn.xkbot.web.route.botRoutes
 import top.zoyn.xkbot.web.route.logRoutes
 import top.zoyn.xkbot.web.route.pluginRoutes
 import top.zoyn.xkbot.web.route.statsRoutes
 import top.zoyn.xkbot.web.route.statusRoutes
+import top.zoyn.xkbot.web.service.BotConnectionService
 import top.zoyn.xkbot.web.service.CommandStatsService
 import top.zoyn.xkbot.web.service.LogStreamService
 import top.zoyn.xkbot.web.service.PluginService
@@ -47,6 +49,7 @@ public class WebConsoleServer(
     private val statusService: StatusService,
     private val pluginService: PluginService,
     private val commandStatsService: CommandStatsService,
+    private val botConnectionService: BotConnectionService,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -82,6 +85,7 @@ public class WebConsoleServer(
                 statusRoutes(auth, statusService)
                 pluginRoutes(auth, pluginService)
                 statsRoutes(auth, commandStatsService)
+                botRoutes(auth, botConnectionService)
                 if (enableLogStream) {
                     logRoutes(auth, logStream)
                 }

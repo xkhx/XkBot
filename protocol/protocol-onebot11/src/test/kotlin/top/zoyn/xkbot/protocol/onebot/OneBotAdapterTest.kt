@@ -143,6 +143,10 @@ class OneBotAdapterTest {
         // replay=16 让 emit 即使发生在 adapter.observe 协程订阅前也不丢
         private val flow = MutableSharedFlow<BotPresence>(replay = 16, extraBufferCapacity = 0)
         override val botFlow: Flow<BotPresence> = flow.asSharedFlow()
+        override val connectionType: ConnectionType = ConnectionType.FORWARD
+        override val isConnected: Boolean = false
+        override val botId: Long? = null
+        override val lastHeartbeatAtMs: Long = 0L
         override suspend fun start() = Unit
         override fun close() = Unit
 

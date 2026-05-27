@@ -42,7 +42,7 @@ tasks.jar {
   "id": "my-plugin",
   "name": "My Plugin",
   "version": "1.1.0",
-  "description": "插件功能描述（可选，会显示在 /help 和 Web 控制台）",
+  "description": "插件功能描述（可选，仅 Web 控制台展示）",
   "main": "com.example.myplugin.MyPlugin",
   "authors": ["your-name"],
   "depends": [],
@@ -70,7 +70,7 @@ tasks.jar {
 | `id` | ✓ | String | 插件唯一标识，建议小写 + 短横线 |
 | `name` | ✓ | String | 显示名 |
 | `version` | ✓ | String | 版本号，建议遵循 SemVer |
-| `description` | | String | 插件描述（可选） |
+| `description` | | String | 插件描述（可选），仅 Web 控制台展示 |
 | `main` | ✓ | String | 主类全限定名，必须继承 `XkBotPlugin` |
 | `authors` | | String[] | 作者列表 |
 | `depends` | | String[] | 硬依赖插件 id；缺失时本插件无法启用 |

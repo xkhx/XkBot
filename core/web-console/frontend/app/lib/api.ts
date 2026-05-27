@@ -16,6 +16,11 @@ export class UnauthorizedError extends Error {
 export interface BotInfo {
   id: number
   platform: string
+  sessionLabel: string
+  connectionType: string
+  connected: boolean
+  lastHeartbeatAgoMs: number | null
+  canReconnect: boolean
 }
 
 export interface StatusDto {
@@ -64,6 +69,11 @@ export interface CommandStatsDto {
   latency: LatencyStats | null
 }
 
+export interface PluginActionResult {
+  ok: boolean
+  message: string
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
     ...init,
@@ -88,6 +98,40 @@ export async function fetchStatus(): Promise<StatusDto> {
 
 export async function fetchPlugins(): Promise<PluginDto[]> {
   return request<PluginDto[]>("/api/plugins")
+}
+
+export async function fetchBots(): Promise<BotInfo[]> {
+  return request<BotInfo[]>("/api/bots")
+}
+
+export async function reconnectBot(
+  sessionLabel: string,
+): Promise<PluginActionResult> {
+  return request<PluginActionResult>(
+    `/api/bots/${encodeURIComponent(sessionLabel)}/reconnect`,
+    { method: "POST" },
+  )
+}
+
+export async function loadPlugin(id: string): Promise<PluginActionResult> {
+  return request<PluginActionResult>(
+    `/api/plugins/${encodeURIComponent(id)}/load`,
+    { method: "POST" },
+  )
+}
+
+export async function unloadPlugin(id: string): Promise<PluginActionResult> {
+  return request<PluginActionResult>(
+    `/api/plugins/${encodeURIComponent(id)}/unload`,
+    { method: "POST" },
+  )
+}
+
+export async function reloadPlugin(id: string): Promise<PluginActionResult> {
+  return request<PluginActionResult>(
+    `/api/plugins/${encodeURIComponent(id)}/reload`,
+    { method: "POST" },
+  )
 }
 
 export async function fetchCommandStats(): Promise<CommandStatsDto> {

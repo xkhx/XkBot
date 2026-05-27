@@ -1,0 +1,39 @@
+package top.zoyn.xkbot.protocol.onebot
+
+/**
+ * OneBot 物理连接的对外只读快照。
+ *
+ * 给 Web 控制台 / 诊断脚本读取，避免直接暴露 [OneBotConnection] 内部接口。
+ *
+ * @property sessionLabel 唯一标识，例如 `forward:ws://...` / `reverse:127.0.0.1:8080:/onebot`
+ * @property connectionType 物理类型：FORWARD（主动连接）/ REVERSE（监听）
+ * @property isConnected 当前是否已建立物理连接（不一定握手完成）
+ * @property botId 最近一次握手成功的 selfId；从未握手为 null
+ * @property lastHeartbeatAtMs 最近一次收到 OneBot heartbeat 元事件的 epochMillis；从未收到为 0
+ * @property canReconnect 是否支持主动重连（仅正向 WS）
+ */
+public data class OneBotConnectionInfo(
+    val sessionLabel: String,
+    val connectionType: ConnectionType,
+    val isConnected: Boolean,
+    val botId: Long?,
+    val lastHeartbeatAtMs: Long,
+    val canReconnect: Boolean,
+)
+
+/**
+ * [OneBotAdapter.reconnect] 的结果。
+ */
+public sealed interface ReconnectResult {
+    /** 已发出重连指令；不保证后续连接握手成功。 */
+    public data object Success : ReconnectResult
+
+    /** 找不到 sessionLabel 对应的连接。 */
+    public data object NotFound : ReconnectResult
+
+    /** 连接类型不支持主动重连（如反向 WS 服务端）。 */
+    public data object NotSupported : ReconnectResult
+
+    /** 重连过程中发生异常。 */
+    public data class Failed(public val cause: Throwable) : ReconnectResult
+}

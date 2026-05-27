@@ -7,8 +7,10 @@ import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
+import io.ktor.websocket.close
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +70,14 @@ internal class OneBotForwardWsClient(
     /** 握手完成后填充；连接断开后清空。 */
     private val currentBot = MutableStateFlow<Bot?>(null)
 
+    /** 最近一次握手过的 selfId，断开后保留供诊断（与 [currentBot] 不同：currentBot 在断开后置 null）。 */
+    @Volatile
+    private var lastBotId: Long? = null
+
+    /** 最近一次收到 heartbeat 元事件的 epochMillis；从未收到为 0。 */
+    @Volatile
+    private var heartbeatAtMs: Long = 0L
+
     // replay=4 让握手早于 OneBotAdapter 订阅时事件不丢；下游 register/unregister 操作是幂等的，
     // 后订阅者拿到陈旧 Connected/Disconnected 没问题
     private val botPresenceFlow = MutableSharedFlow<BotPresence>(replay = 4, extraBufferCapacity = 8)
@@ -81,6 +91,23 @@ internal class OneBotForwardWsClient(
 
     override val sessionLabel: String = "forward:$url"
     override val botFlow: Flow<BotPresence> = botPresenceFlow.asSharedFlow()
+    override val connectionType: ConnectionType = ConnectionType.FORWARD
+
+    override val isConnected: Boolean
+        get() = currentSession != null
+
+    override val botId: Long?
+        get() = lastBotId
+
+    override val lastHeartbeatAtMs: Long
+        get() = heartbeatAtMs
+
+    override suspend fun reconnect(): Boolean {
+        logger.info("[{}] Web 控制台触发重连，关闭当前 session 让重试循环拾起", sessionLabel)
+        // 把当前 session 关掉；runWithRetry 的 try/catch 会捕获 Exception 然后走 backoff 重试
+        currentSession?.close(CloseReason(CloseReason.Codes.NORMAL, "manual reconnect"))
+        return true
+    }
 
     override suspend fun start() {
         if (!running.compareAndSet(expect = false, update = true)) return
@@ -172,6 +199,7 @@ internal class OneBotForwardWsClient(
                     scope = scope,
                     logger = logger,
                     json = json,
+                    onHeartbeat = { heartbeatAtMs = System.currentTimeMillis() },
                 )
                 val close = closeReason.await()
                 logger.info(
@@ -196,6 +224,7 @@ internal class OneBotForwardWsClient(
             ?: error("get_login_info 响应缺少 user_id")
         val bot: Bot = OneBotBot(selfId, client)
         currentBot.value = bot
+        lastBotId = selfId
         botPresenceFlow.tryEmit(BotPresence.Connected(bot, sessionLabel))
         logger.info("[{}] 握手完成 selfId={}", sessionLabel, selfId)
     }

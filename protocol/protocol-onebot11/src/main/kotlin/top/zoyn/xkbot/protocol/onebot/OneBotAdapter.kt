@@ -99,6 +99,43 @@ public class OneBotAdapter(
 
     override fun bots(): Flow<Bot> = botFlow.asSharedFlow()
 
+    /**
+     * 列出当前所有连接（正向 + 反向）。
+     *
+     * 主要给 Web 控制台用：通过 [OneBotConnectionInfo] 暴露 sessionLabel / connectionType /
+     * isConnected / botId / lastHeartbeatAtMs / canReconnect 等只读信息。
+     */
+    public fun connectionInfos(): List<OneBotConnectionInfo> = connections.map { conn ->
+        OneBotConnectionInfo(
+            sessionLabel = conn.sessionLabel,
+            connectionType = conn.connectionType,
+            isConnected = conn.isConnected,
+            botId = conn.botId,
+            lastHeartbeatAtMs = conn.lastHeartbeatAtMs,
+            canReconnect = conn.connectionType == ConnectionType.FORWARD,
+        )
+    }
+
+    /**
+     * 根据 sessionLabel 主动重连。
+     *
+     * 反向 WS 服务端不支持重连（物理连接由对端发起），返回 [ReconnectResult.NotSupported]。
+     */
+    public suspend fun reconnect(sessionLabel: String): ReconnectResult {
+        val conn = connections.find { it.sessionLabel == sessionLabel }
+            ?: return ReconnectResult.NotFound
+        if (conn.connectionType != ConnectionType.FORWARD) {
+            return ReconnectResult.NotSupported
+        }
+        return try {
+            val ok = conn.reconnect()
+            if (ok) ReconnectResult.Success else ReconnectResult.NotSupported
+        } catch (t: Throwable) {
+            logger.warn("重连 {} 失败: {}", sessionLabel, t.message, t)
+            ReconnectResult.Failed(t)
+        }
+    }
+
     private suspend fun observePresence(conn: OneBotConnection) {
         conn.botFlow.collect { presence ->
             when (presence) {

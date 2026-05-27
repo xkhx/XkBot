@@ -351,30 +351,82 @@ public object BootstrapMain {
 
             // 6.6 启动 Web 控制台（可选）
             if (config.webConsole.enabled) {
+                val botInfoProvider: () -> List<top.zoyn.xkbot.web.service.BotInfo> = {
+                    buildBotInfos(oneBotAdapter, context.bots.all())
+                }
                 val statusService = top.zoyn.xkbot.web.service.StatusService(
                     versionProvider = { VERSION },
                     startTimeProvider = { startTime },
-                    botsProvider = {
-                        context.bots.all().map {
-                            top.zoyn.xkbot.web.service.BotInfo(id = it.id, platform = it.platform)
-                        }
-                    },
+                    botsProvider = botInfoProvider,
                     pluginsCountProvider = { pluginManager?.loadedDescriptions()?.size ?: 0 },
                 )
-                val pluginService = top.zoyn.xkbot.web.service.PluginService {
-                    pluginManager?.loadedDescriptions()?.map { d ->
-                        top.zoyn.xkbot.web.service.PluginDto(
-                            id = d.id,
-                            name = d.name,
-                            version = d.version,
-                            description = d.description,
-                            authors = d.authors,
-                            depends = d.depends,
-                            softDepends = d.softDepends,
-                            permissions = d.permissions.map { it.node },
-                        )
-                    }.orEmpty()
-                }
+                val botConnectionService = top.zoyn.xkbot.web.service.BotConnectionService(
+                    listProvider = botInfoProvider,
+                    reconnectAction = { label ->
+                        val adapter = oneBotAdapter
+                        if (adapter == null) {
+                            top.zoyn.xkbot.web.service.BotReconnectResult(false, "OneBot 适配器未启用")
+                        } else {
+                            val r = adapter.reconnect(label)
+                            top.zoyn.xkbot.web.service.BotReconnectResult(
+                                ok = r is top.zoyn.xkbot.protocol.onebot.ReconnectResult.Success,
+                                message = formatReconnectResult(label, r),
+                            )
+                        }
+                    },
+                )
+                val pluginService = top.zoyn.xkbot.web.service.PluginService(
+                    provider = {
+                        pluginManager?.loadedDescriptions()?.map { d ->
+                            top.zoyn.xkbot.web.service.PluginDto(
+                                id = d.id,
+                                name = d.name,
+                                version = d.version,
+                                description = d.description,
+                                authors = d.authors,
+                                depends = d.depends,
+                                softDepends = d.softDepends,
+                                permissions = d.permissions.map { it.node },
+                            )
+                        }.orEmpty()
+                    },
+                    onLoad = { id ->
+                        val pm = pluginManager
+                        if (pm == null) {
+                            top.zoyn.xkbot.web.service.PluginActionResult(false, "插件管理器未就绪")
+                        } else {
+                            val r = pm.loadPlugin(id)
+                            top.zoyn.xkbot.web.service.PluginActionResult(
+                                ok = r is PluginLoadResult.Success,
+                                message = formatLoadResult(id, r),
+                            )
+                        }
+                    },
+                    onUnload = { id ->
+                        val pm = pluginManager
+                        if (pm == null) {
+                            top.zoyn.xkbot.web.service.PluginActionResult(false, "插件管理器未就绪")
+                        } else {
+                            val r = pm.unloadPlugin(id)
+                            top.zoyn.xkbot.web.service.PluginActionResult(
+                                ok = r is PluginUnloadResult.Success,
+                                message = formatUnloadResult(id, r),
+                            )
+                        }
+                    },
+                    onReload = { id ->
+                        val pm = pluginManager
+                        if (pm == null) {
+                            top.zoyn.xkbot.web.service.PluginActionResult(false, "插件管理器未就绪")
+                        } else {
+                            val r = pm.reloadPlugin(id)
+                            top.zoyn.xkbot.web.service.PluginActionResult(
+                                ok = r is PluginReloadResult.Success,
+                                message = formatReloadResult(id, r),
+                            )
+                        }
+                    },
+                )
                 val statsService = top.zoyn.xkbot.web.service.CommandStatsService {
                     val items = CommandStats.snapshot().map {
                         top.zoyn.xkbot.web.service.CommandStatItem(
@@ -406,6 +458,7 @@ public object BootstrapMain {
                     statusService = statusService,
                     pluginService = pluginService,
                     commandStatsService = statsService,
+                    botConnectionService = botConnectionService,
                 ).also { it.start() }
             }
 
@@ -506,6 +559,58 @@ public object BootstrapMain {
             is PluginReloadResult.Success -> "插件 $id 重载成功"
             is PluginReloadResult.UnloadFailed -> "插件 $id 重载失败（卸载阶段）: ${formatUnloadResult(id, result.reason)}"
             is PluginReloadResult.LoadFailed -> "插件 $id 重载失败（加载阶段）: ${formatLoadResult(id, result.reason)}"
+        }
+
+        private fun formatReconnectResult(
+            label: String,
+            result: top.zoyn.xkbot.protocol.onebot.ReconnectResult,
+        ): String = when (result) {
+            is top.zoyn.xkbot.protocol.onebot.ReconnectResult.Success -> "已发出重连指令: $label"
+            is top.zoyn.xkbot.protocol.onebot.ReconnectResult.NotFound -> "找不到连接 $label"
+            is top.zoyn.xkbot.protocol.onebot.ReconnectResult.NotSupported ->
+                "连接 $label 不支持主动重连（反向 WS 由对端发起）"
+            is top.zoyn.xkbot.protocol.onebot.ReconnectResult.Failed ->
+                "重连 $label 失败: ${result.cause.message}"
+        }
+
+        /**
+         * 把 [top.zoyn.xkbot.protocol.onebot.OneBotAdapter.connectionInfos] 与 [BotRegistry.all]
+         * 关联，输出供 Web 控制台使用的 [top.zoyn.xkbot.web.service.BotInfo] 列表。
+         *
+         * 关联策略：用 `botId` 做 key 把已注册 [Bot.platform] 拼回去；找不到时 platform 用空字符串
+         * （连接尚未握手 / 已断开仍保留时常见）。
+         */
+        private fun buildBotInfos(
+            adapter: top.zoyn.xkbot.protocol.onebot.OneBotAdapter?,
+            registeredBots: List<top.zoyn.xkbot.api.bot.Bot>,
+        ): List<top.zoyn.xkbot.web.service.BotInfo> {
+            val infos = adapter?.connectionInfos().orEmpty()
+            if (infos.isEmpty()) {
+                // OneBot 适配器禁用时退回旧行为：仅展示已注册的 bot，不带连接维度
+                return registeredBots.map {
+                    top.zoyn.xkbot.web.service.BotInfo(
+                        id = it.id,
+                        platform = it.platform,
+                        connected = true,
+                    )
+                }
+            }
+            val platformById = registeredBots.associate { it.id to it.platform }
+            val now = System.currentTimeMillis()
+            return infos.map { info ->
+                val botId = info.botId ?: 0L
+                val platform = platformById[botId].orEmpty()
+                val ago = if (info.lastHeartbeatAtMs > 0L) now - info.lastHeartbeatAtMs else null
+                top.zoyn.xkbot.web.service.BotInfo(
+                    id = botId,
+                    platform = platform,
+                    sessionLabel = info.sessionLabel,
+                    connectionType = info.connectionType.name.lowercase(),
+                    connected = info.isConnected,
+                    lastHeartbeatAgoMs = ago,
+                    canReconnect = info.canReconnect,
+                )
+            }
         }
 
         private fun buildStatusText(): String {

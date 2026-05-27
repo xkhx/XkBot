@@ -1,13 +1,28 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
-import { Loader2, Package, Puzzle, ShieldCheck } from "lucide-react"
+import {
+  Loader2,
+  Package,
+  Plus,
+  Puzzle,
+  RotateCw,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react"
 
 import { Card, CardContent } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
+import { Button } from "~/components/ui/button"
+import { Input } from "~/components/ui/input"
 import { Separator } from "~/components/ui/separator"
+import { cn } from "~/lib/utils"
 import {
   fetchPlugins,
+  loadPlugin,
+  reloadPlugin,
+  unloadPlugin,
   UnauthorizedError,
+  type PluginActionResult,
   type PluginDto,
 } from "~/lib/api"
 
@@ -15,38 +30,100 @@ export function meta() {
   return [{ title: "插件 — XkBot" }]
 }
 
+interface Banner {
+  ok: boolean
+  message: string
+  /** 单调递增的 token，让相同消息也能触发新的渲染 / 自动消失计时。 */
+  token: number
+}
+
 export default function PluginsPage() {
   const navigate = useNavigate()
   const [plugins, setPlugins] = useState<PluginDto[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [banner, setBanner] = useState<Banner | null>(null)
+  /** 正在执行的操作映射：key=id，value="reload"/"unload"/"load" */
+  const [busy, setBusy] = useState<Record<string, string>>({})
+  const [loadId, setLoadId] = useState("")
+  const tokenRef = useRef(0)
+
+  async function refresh() {
+    try {
+      const list = await fetchPlugins()
+      setPlugins(list)
+      setError(null)
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      setError((err as Error).message)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
+    let id: ReturnType<typeof setInterval> | null = null
 
-    async function load() {
-      try {
-        const list = await fetchPlugins()
-        if (!cancelled) {
-          setPlugins(list)
-          setError(null)
-        }
-      } catch (err) {
-        if (cancelled) return
-        if (err instanceof UnauthorizedError) {
-          navigate("/", { replace: true })
-          return
-        }
-        setError((err as Error).message)
-      }
+    async function tick() {
+      if (cancelled) return
+      await refresh()
     }
 
-    load()
-    const id = setInterval(load, 10_000)
+    tick()
+    id = setInterval(tick, 10_000)
     return () => {
       cancelled = true
-      clearInterval(id)
+      if (id) clearInterval(id)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate])
+
+  // banner 5 秒自动消失
+  useEffect(() => {
+    if (!banner) return
+    const t = setTimeout(() => {
+      setBanner((cur) => (cur && cur.token === banner.token ? null : cur))
+    }, 5000)
+    return () => clearTimeout(t)
+  }, [banner])
+
+  function showBanner(result: PluginActionResult) {
+    tokenRef.current += 1
+    setBanner({ ok: result.ok, message: result.message, token: tokenRef.current })
+  }
+
+  async function runAction(
+    id: string,
+    action: "load" | "unload" | "reload",
+    fn: () => Promise<PluginActionResult>,
+  ) {
+    if (busy[id]) return
+    setBusy((b) => ({ ...b, [id]: action }))
+    try {
+      const result = await fn()
+      showBanner(result)
+      await refresh()
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      showBanner({ ok: false, message: (err as Error).message })
+    } finally {
+      setBusy((b) => {
+        const { [id]: _omit, ...rest } = b
+        return rest
+      })
+    }
+  }
+
+  async function handleManualLoad() {
+    const id = loadId.trim()
+    if (!id) return
+    await runAction(id, "load", () => loadPlugin(id))
+    setLoadId("")
+  }
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
@@ -62,6 +139,47 @@ export default function PluginsPage() {
               : "加载中…"}
         </p>
       </header>
+
+      {/* 操作反馈 banner */}
+      {banner && (
+        <div
+          className={cn(
+            "rounded-md border px-3 py-2 text-sm",
+            banner.ok
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-destructive/30 bg-destructive/10 text-destructive",
+          )}
+          role="status"
+        >
+          {banner.message}
+        </div>
+      )}
+
+      {/* 手动加载新插件 */}
+      <Card>
+        <CardContent className="flex items-center gap-2 p-4">
+          <Plus className="text-muted-foreground size-4" />
+          <Input
+            value={loadId}
+            onChange={(e) => setLoadId(e.target.value)}
+            placeholder="输入插件 id 加载（jar 已在 plugins/ 目录）"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleManualLoad()
+            }}
+            className="h-8 flex-1"
+          />
+          <Button
+            size="sm"
+            onClick={handleManualLoad}
+            disabled={!loadId.trim() || !!busy[loadId.trim()]}
+          >
+            {busy[loadId.trim()] === "load" ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : null}
+            加载
+          </Button>
+        </CardContent>
+      </Card>
 
       {plugins === null ? (
         <Card>
@@ -84,14 +202,24 @@ export default function PluginsPage() {
             </div>
             <p className="text-foreground text-sm font-medium">暂无已加载插件</p>
             <p className="text-muted-foreground text-xs">
-              把插件 jar 放到 plugins/ 目录后重启或 /plugin load
+              把插件 jar 放到 plugins/ 目录后用上面的输入框加载，或重启进程
             </p>
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-3">
           {plugins.map((p) => (
-            <PluginCard key={p.id} plugin={p} />
+            <PluginCard
+              key={p.id}
+              plugin={p}
+              busy={busy[p.id]}
+              onReload={() =>
+                runAction(p.id, "reload", () => reloadPlugin(p.id))
+              }
+              onUnload={() =>
+                runAction(p.id, "unload", () => unloadPlugin(p.id))
+              }
+            />
           ))}
         </div>
       )}
@@ -99,7 +227,17 @@ export default function PluginsPage() {
   )
 }
 
-function PluginCard({ plugin }: { plugin: PluginDto }) {
+function PluginCard({
+  plugin,
+  busy,
+  onReload,
+  onUnload,
+}: {
+  plugin: PluginDto
+  busy?: string
+  onReload: () => void
+  onUnload: () => void
+}) {
   const authors = plugin.authors ?? []
   const depends = plugin.depends ?? []
   const softDepends = plugin.softDepends ?? []
@@ -128,9 +266,39 @@ function PluginCard({ plugin }: { plugin: PluginDto }) {
               </p>
             )}
           </div>
-          <Badge variant="secondary" className="font-mono text-[10px]">
-            v{plugin.version}
-          </Badge>
+          <div className="flex shrink-0 items-center gap-2">
+            <Badge variant="secondary" className="font-mono text-[10px]">
+              v{plugin.version}
+            </Badge>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              onClick={onReload}
+              disabled={!!busy}
+              title="重载插件"
+              aria-label="重载插件"
+            >
+              {busy === "reload" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RotateCw className="size-3.5" />
+              )}
+            </Button>
+            <Button
+              variant="destructive"
+              size="icon-sm"
+              onClick={onUnload}
+              disabled={!!busy}
+              title="卸载插件"
+              aria-label="卸载插件"
+            >
+              {busy === "unload" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="size-3.5" />
+              )}
+            </Button>
+          </div>
         </div>
 
         {(depends.length > 0 ||

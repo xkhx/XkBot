@@ -29,6 +29,42 @@ internal interface OneBotConnection : AutoCloseable {
 
     /** 启动连接。重复调用安全: 第二次起直接 ignore。 */
     suspend fun start()
+
+    // ------------------------------------------------------------------
+    // Web 控制台诊断信息（V1：read-only 状态查询 + 重连）
+    // ------------------------------------------------------------------
+
+    /** 连接物理类型（正向 / 反向）。反向 WS 服务端聚合所有入站连接，类型仍为 [ConnectionType.REVERSE]。 */
+    val connectionType: ConnectionType
+
+    /** 当前是否已建立物理连接（不一定握手完成）。 */
+    val isConnected: Boolean
+
+    /** 最近一次握手得到的 selfId；从未握手返回 null。断开后保留最后一次值，便于诊断。 */
+    val botId: Long?
+
+    /** 最近一次收到 heartbeat 元事件的 epochMillis；从未收到返回 0。 */
+    val lastHeartbeatAtMs: Long
+
+    /**
+     * 主动重连。
+     *
+     * - 正向 WS: 关闭当前 session，让重试循环立刻拾起（attempt 不重置但 backoff 重新计时）
+     * - 反向 WS 服务端: 不支持，由对端发起，返回 false
+     * - 反向 WS 入站连接: 关闭当前 session，由对端的客户端自动重连（OneBot 标准行为）
+     *
+     * @return true 表示已发出重连指令；false 表示该连接类型不支持主动重连。
+     */
+    suspend fun reconnect(): Boolean = false
+}
+
+/** 连接物理类型。 */
+public enum class ConnectionType {
+    /** 主动连接上游的正向 WebSocket 客户端。 */
+    FORWARD,
+
+    /** 监听端口等待上游连入的反向 WebSocket 服务端 / 入站会话。 */
+    REVERSE,
 }
 
 /** [OneBotConnection.botFlow] 上的事件。 */
@@ -55,3 +91,4 @@ internal sealed interface BotPresence {
 internal fun interface OneBotActionSender {
     suspend fun sendAction(action: OneBotAction<*>): JsonElement
 }
+

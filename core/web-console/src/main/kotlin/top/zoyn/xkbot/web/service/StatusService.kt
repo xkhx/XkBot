@@ -14,10 +14,26 @@ public data class StatusDto(
     val pluginsCount: Int,
 )
 
+/**
+ * Bot 实例信息（高层视图）。每条记录对应一个独立的 OneBot 物理连接。
+ *
+ * @property id 当前握手得到的 selfId；从未握手返回 0。
+ * @property platform 平台标识（onebot11 等）。
+ * @property sessionLabel 物理连接唯一标签，例如 `forward:ws://...` / `reverse:127.0.0.1:8080:/onebot`。
+ * @property connectionType `forward` / `reverse`。
+ * @property connected 物理连接是否就绪。
+ * @property lastHeartbeatAgoMs 距离最近一次 heartbeat 多少毫秒；从未收到为 null。
+ * @property canReconnect Web 控制台是否可触发主动重连（仅正向 WS 为 true）。
+ */
 @Serializable
 public data class BotInfo(
     val id: Long,
     val platform: String,
+    val sessionLabel: String = "",
+    val connectionType: String = "",
+    val connected: Boolean = false,
+    val lastHeartbeatAgoMs: Long? = null,
+    val canReconnect: Boolean = false,
 )
 
 /**
@@ -39,4 +55,6 @@ public class StatusService(
         bots = botsProvider(),
         pluginsCount = pluginsCountProvider(),
     )
+
+    public fun bots(): List<BotInfo> = botsProvider()
 }
