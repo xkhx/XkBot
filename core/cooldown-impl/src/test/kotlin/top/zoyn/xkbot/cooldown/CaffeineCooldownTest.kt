@@ -120,4 +120,57 @@ class CaffeineCooldownTest {
         }
         assertTrue(ex2.message?.contains("FIXED_WINDOW") == true, "msg=${ex2.message}")
     }
+
+    @Test
+    fun `activeEntries 列出所有剩余时间大于 0 的桶`() = runBlocking {
+        val seq = AtomicInteger(1)
+        val spec = CooldownSpec(
+            name = "active-test",
+            window = 60.seconds,
+            capacity = 1,
+            strategy = CooldownStrategy.FIXED_WINDOW,
+            persistent = false,
+            // 每次拿一个不同 user 维度，造出多个 active 桶
+            keyExtractor = { _ -> UserKey(seq.getAndIncrement().toLong()) },
+            coolingHandler = null,
+        )
+        val cd = CaffeineCooldown(spec)
+
+        // 没 commit 之前没有 active 桶
+        assertTrue(cd.activeEntries().isEmpty(), "未 commit 时应无 active entries")
+
+        // commit 三个不同 key
+        cd.commit(source())
+        cd.commit(source())
+        cd.commit(source())
+
+        val entries = cd.activeEntries()
+        assertEquals(3, entries.size, "应有 3 条 active entries，实际 ${entries.size}")
+        // keyEncoded 形如 u:1 / u:2 / u:3，全都剩余时间 > 0
+        entries.forEach { e ->
+            assertTrue(e.keyEncoded.startsWith("u:"), "keyEncoded 应是 u:* 形式: ${e.keyEncoded}")
+            assertTrue(e.remainMillis > 0, "剩余时间应 > 0: ${e.remainMillis}")
+        }
+    }
+
+    @Test
+    fun `activeEntries 过滤掉剩余时间为 0 的桶`() = runBlocking {
+        val spec = CooldownSpec(
+            name = "expired",
+            // 1ms 窗口让桶立刻过期
+            window = 1.toDuration(),
+            capacity = 1,
+            strategy = CooldownStrategy.FIXED_WINDOW,
+            persistent = false,
+            keyExtractor = { CooldownKey.string("k1") },
+            coolingHandler = null,
+        )
+        val cd = CaffeineCooldown(spec)
+        cd.commit(source())
+        // 等到桶过期
+        Thread.sleep(20)
+        assertTrue(cd.activeEntries().isEmpty(), "桶过期后应被过滤掉")
+    }
 }
+
+private fun Int.toDuration() = kotlin.time.Duration.parse("${this}ms")

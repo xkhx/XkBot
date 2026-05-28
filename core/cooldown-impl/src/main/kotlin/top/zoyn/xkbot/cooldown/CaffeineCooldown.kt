@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownAcquireResult
+import top.zoyn.xkbot.api.command.cooldown.CooldownEntry
 import top.zoyn.xkbot.api.command.cooldown.CooldownSpec
 import top.zoyn.xkbot.api.command.cooldown.CooldownStrategy
 import top.zoyn.xkbot.cooldown.strategies.CooldownBucket
@@ -89,6 +90,20 @@ internal class CaffeineCooldown(
 
     override fun resetAll() {
         cache.invalidateAll()
+    }
+
+    /**
+     * 列出所有剩余时间 > 0 的 active 桶快照。
+     *
+     * 直接读 Caffeine 的 `asMap()`：复杂度 O(n)，桶数被 `maximumSize=10_000` 兜底，
+     * 不会成瓶颈。Caffeine 的过期清理是惰性的，遍历时仍可能拿到刚好过期的桶，靠
+     * `remainMs > 0` 过滤掉即可。
+     */
+    override fun activeEntries(now: Long): List<CooldownEntry> {
+        return cache.asMap().entries.mapNotNull { (key, bucket) ->
+            val remain = bucket.remainMs(now)
+            if (remain <= 0) null else CooldownEntry(keyEncoded = key, remainMillis = remain)
+        }
     }
 
     /** 手动注入桶；仅给 [CooldownInstaller] 启动回填用。 */

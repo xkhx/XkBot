@@ -6,5 +6,8 @@ export default [
     index("routes/dashboard/status.tsx"),
     route("logs", "routes/dashboard/logs.tsx"),
     route("plugins", "routes/dashboard/plugins.tsx"),
+    route("groups", "routes/dashboard/groups.tsx"),
+    route("cooldowns", "routes/dashboard/cooldowns.tsx"),
+    route("config", "routes/dashboard/config.tsx"),
   ]),
 ] satisfies RouteConfig

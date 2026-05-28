@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.BotClient
 import top.zoyn.xkbot.api.bot.BotLoginInfo
+import top.zoyn.xkbot.api.bot.GroupInfo
 import top.zoyn.xkbot.api.bot.GroupMemberInfo
 import top.zoyn.xkbot.api.bot.MessageDetail
 import top.zoyn.xkbot.api.bot.MessageReceipt
@@ -119,6 +120,16 @@ internal class OneBotBotClient(
         return data.mapNotNull { it as? JsonObject }.map(::parseGroupMemberInfo)
     }
 
+    override suspend fun getGroupList(): List<GroupInfo> {
+        val resp = sender.sendAction(GetGroupList) as? JsonObject
+        if (!isOk(resp)) {
+            warnIfFailed(resp, "get_group_list")
+            return emptyList()
+        }
+        val data = resp?.get("data") as? JsonArray ?: return emptyList()
+        return data.mapNotNull { it as? JsonObject }.map(::parseGroupInfo)
+    }
+
     override suspend fun getMessage(messageId: String): MessageDetail? {
         val resp = sender.sendAction(GetMsg(messageId)) as? JsonObject
         if (!isOk(resp)) {
@@ -150,6 +161,13 @@ internal class OneBotBotClient(
         joinTime = (data["join_time"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
         lastSentTime = (data["last_sent_time"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
         titleSpecial = (data["title"] as? JsonPrimitive)?.content.orEmpty(),
+    )
+
+    private fun parseGroupInfo(data: JsonObject): GroupInfo = GroupInfo(
+        groupId = (data["group_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+        groupName = (data["group_name"] as? JsonPrimitive)?.content.orEmpty(),
+        memberCount = (data["member_count"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+        maxMemberCount = (data["max_member_count"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
     )
 
     private fun isOk(resp: JsonObject?): Boolean {

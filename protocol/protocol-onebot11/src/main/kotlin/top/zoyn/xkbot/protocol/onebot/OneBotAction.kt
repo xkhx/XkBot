@@ -132,6 +132,12 @@ public data class GetGroupMemberList(
     }
 }
 
+/** 查询当前 Bot 加入的所有群。 */
+public data object GetGroupList : OneBotAction<JsonElement> {
+    override val action: String = "get_group_list"
+    override fun params(): JsonObject = buildJsonObject {}
+}
+
 /** 根据 message_id 查询消息详情。 */
 public data class GetMsg(
     val messageId: String,

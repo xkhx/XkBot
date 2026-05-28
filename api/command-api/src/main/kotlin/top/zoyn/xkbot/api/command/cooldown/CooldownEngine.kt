@@ -111,6 +111,23 @@ public object CooldownEngine {
     }
 
     /**
+     * 列出当前所有"已被构造过"的内联规则及其活跃桶快照。
+     *
+     * 给 Web 控制台 / 诊断脚本只读展示用。注意：
+     * - 只覆盖**节点级 / 内联**规则（[cooldownFor] 缓存的桶）；外部 [cooldown] DSL
+     *   构造的具名共享 [Cooldown] 实例**不**进 [specCooldowns]，本方法看不到它们。
+     *   要全量观测需要再走具名注册中心，本阶段不做
+     * - `activeEntries` 为空的规则会被过滤，避免列出 1000 条只剩名字的规则
+     * - 排序按规则名字典序，便于前端稳定渲染
+     */
+    public fun inspect(now: Long = System.currentTimeMillis()): List<CooldownInspection> {
+        return specCooldowns.entries
+            .map { (name, cd) -> CooldownInspection(name, cd.activeEntries(now)) }
+            .filter { it.activeEntries.isNotEmpty() }
+            .sortedBy { it.name }
+    }
+
+    /**
      * 清空指定规则名的桶缓存。配置层调 [applyOverrides] 后，对受影响的规则名调本方法
      * 让下一次访问按新合并的 spec 重新构造桶。
      */
@@ -215,3 +232,13 @@ public sealed interface PredictResult {
     /** 至少一桶拒绝；[handle] 是剩余时间最长的桶，[remainMillis] 是它的剩余毫秒数。 */
     public data class Cooling(public val handle: RuleHandle, public val remainMillis: Long) : PredictResult
 }
+
+/**
+ * [CooldownEngine.inspect] 的单条结果：一条规则名 + 该规则当前所有 active 桶快照。
+ *
+ * 只读对外暴露，无法用来触发任何状态变更。
+ */
+public data class CooldownInspection(
+    public val name: String,
+    public val activeEntries: List<CooldownEntry>,
+)

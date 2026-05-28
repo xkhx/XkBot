@@ -71,7 +71,29 @@ public interface Cooldown {
 
     /** 仅测试 / 调试用: 清空所有桶。 */
     public fun resetAll()
+
+    /**
+     * 列出当前所有 active 桶（剩余时间 > 0）的只读快照，给 Web 控制台 / 诊断脚本展示用。
+     *
+     * 默认实现返回空列表，让 [FallbackInMemoryCooldown] / 测试 stub / 第三方实现都不必
+     * 强制 override。完整实现见 `core/cooldown-impl/CaffeineCooldown`。
+     *
+     * @param now 时间基准；通常调用方传 [System.currentTimeMillis] 即可
+     */
+    public fun activeEntries(now: Long = System.currentTimeMillis()): List<CooldownEntry> = emptyList()
 }
+
+/**
+ * 单个 active 冷却桶的只读快照。
+ *
+ * @property keyEncoded `CooldownKeyEncoder.encode` 输出的稳定字符串，例如 `u:123` /
+ *  `g:456` / `b:789` / `*` / `s:custom`。前端用作展示与分组依据，**不**是稳定的对外协议
+ * @property remainMillis 剩余等待毫秒数，> 0
+ */
+public data class CooldownEntry(
+    public val keyEncoded: String,
+    public val remainMillis: Long,
+)
 
 /** 构造一个 [Cooldown]。底层实现由 [CooldownFactory] 决定。 */
 public fun cooldown(name: String, block: CooldownBuilder.() -> Unit): Cooldown {

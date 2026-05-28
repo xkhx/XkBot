@@ -74,6 +74,95 @@ export interface PluginActionResult {
   message: string
 }
 
+// ----- 配置（只读） -----
+
+export interface ConfigDto {
+  database: {
+    driver: string
+    url: string
+    user: string
+    password: string
+    pool: { maxSize: number; idleTimeoutMillis: number }
+  }
+  permission: {
+    provider: string
+    luckperms: { storageMethod: string; autoDownloadDeps: boolean }
+    insufficientMessage: string
+  }
+  command: { prefixes: string[] }
+  serialization: { binary: string }
+  protocol: {
+    onebot: {
+      forwardWs: {
+        enabled: boolean
+        url: string
+        accessToken: string
+        botId: number
+      }
+      reverseWs: {
+        enabled: boolean
+        host: string
+        port: number
+        path: string
+        accessToken: string
+      }
+    }
+  }
+  webConsole: {
+    enabled: boolean
+    host: string
+    port: number
+    adminToken: string
+    allowRemote: boolean
+    enableLogStream: boolean
+  }
+  cooldowns: Record<
+    string,
+    {
+      window: string
+      capacity: number
+      persistent: boolean | null
+      strategy: string
+    }
+  >
+}
+
+/** 已脱敏字段路径（与后端 ConfigSensitiveFields 保持一致）。 */
+export const SENSITIVE_CONFIG_PATHS: ReadonlySet<string> = new Set([
+  "database.password",
+  "protocol.onebot.forwardWs.accessToken",
+  "protocol.onebot.reverseWs.accessToken",
+  "webConsole.adminToken",
+])
+
+// ----- 冷却 -----
+
+export interface CooldownEntryDto {
+  keyEncoded: string
+  remainMillis: number
+}
+
+export interface CooldownRuleDto {
+  name: string
+  activeEntries: CooldownEntryDto[]
+}
+
+// ----- 群列表 -----
+
+export interface GroupDto {
+  botId: number
+  groupId: number
+  groupName: string
+  memberCount: number
+  maxMemberCount: number
+}
+
+export interface GroupListResult {
+  ok: boolean
+  message: string
+  groups: GroupDto[]
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
     ...init,
@@ -140,6 +229,22 @@ export async function fetchCommandStats(): Promise<CommandStatsDto> {
 
 export async function fetchRecentLogs(limit = 200): Promise<LogEvent[]> {
   return request<LogEvent[]>(`/api/logs/recent?limit=${limit}`)
+}
+
+export async function fetchConfig(): Promise<ConfigDto> {
+  return request<ConfigDto>("/api/config")
+}
+
+export async function fetchCooldowns(): Promise<CooldownRuleDto[]> {
+  return request<CooldownRuleDto[]>("/api/cooldowns")
+}
+
+export async function fetchGroupBots(): Promise<number[]> {
+  return request<number[]>("/api/groups/bots")
+}
+
+export async function fetchGroups(botId: number): Promise<GroupListResult> {
+  return request<GroupListResult>(`/api/groups?bot=${botId}`)
 }
 
 /**

@@ -449,6 +449,54 @@ public object BootstrapMain {
                         latency = latency,
                     )
                 }
+                val configService = top.zoyn.xkbot.web.service.ConfigService { ConfigDtoMapper.toConfigDto(config) }
+                val cooldownService = top.zoyn.xkbot.web.service.CooldownService {
+                    CooldownEngine.inspect().map { rule ->
+                        top.zoyn.xkbot.web.service.CooldownRuleDto(
+                            name = rule.name,
+                            activeEntries = rule.activeEntries.map { e ->
+                                top.zoyn.xkbot.web.service.CooldownEntryDto(
+                                    keyEncoded = e.keyEncoded,
+                                    remainMillis = e.remainMillis,
+                                )
+                            },
+                        )
+                    }
+                }
+                val groupService = top.zoyn.xkbot.web.service.GroupService(
+                    botsProvider = { context.bots.all().map { it.id } },
+                    listAction = { botId ->
+                        val bot = context.bots.all().find { it.id == botId }
+                        if (bot == null) {
+                            top.zoyn.xkbot.web.service.GroupListResult(false, "找不到 Bot $botId")
+                        } else {
+                            try {
+                                val list = bot.client.getGroupList()
+                                top.zoyn.xkbot.web.service.GroupListResult(
+                                    ok = true,
+                                    groups = list.map { g ->
+                                        top.zoyn.xkbot.web.service.GroupDto(
+                                            botId = botId,
+                                            groupId = g.groupId,
+                                            groupName = g.groupName,
+                                            memberCount = g.memberCount,
+                                            maxMemberCount = g.maxMemberCount,
+                                        )
+                                    },
+                                )
+                            } catch (e: UnsupportedOperationException) {
+                                top.zoyn.xkbot.web.service.GroupListResult(
+                                    false, "当前 Bot 协议不支持 getGroupList: ${e.message}"
+                                )
+                            } catch (t: Throwable) {
+                                logger.warn("Web 控制台查询群列表失败 botId={}", botId, t)
+                                top.zoyn.xkbot.web.service.GroupListResult(
+                                    false, "查询失败: ${t.message ?: t::class.simpleName}"
+                                )
+                            }
+                        }
+                    },
+                )
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
                     port = config.webConsole.port,
@@ -459,6 +507,9 @@ public object BootstrapMain {
                     pluginService = pluginService,
                     commandStatsService = statsService,
                     botConnectionService = botConnectionService,
+                    configService = configService,
+                    cooldownService = cooldownService,
+                    groupService = groupService,
                 ).also { it.start() }
             }
 

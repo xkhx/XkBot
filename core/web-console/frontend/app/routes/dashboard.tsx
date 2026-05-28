@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react"
 import { NavLink, Outlet, useNavigate } from "react-router"
-import { Activity, ChevronsUpDown, FileText, LogOut, Puzzle, Terminal } from "lucide-react"
+import {
+  Activity,
+  ChevronsUpDown,
+  FileText,
+  LogOut,
+  Puzzle,
+  Settings,
+  Terminal,
+  Timer,
+  Users,
+} from "lucide-react"
 
 import { Button } from "~/components/ui/button"
 import { Separator } from "~/components/ui/separator"
@@ -16,6 +26,9 @@ const NAV_ITEMS = [
   { to: "/dashboard", label: "状态", icon: Activity, end: true },
   { to: "/dashboard/logs", label: "日志", icon: FileText, end: false },
   { to: "/dashboard/plugins", label: "插件", icon: Puzzle, end: false },
+  { to: "/dashboard/groups", label: "群列表", icon: Users, end: false },
+  { to: "/dashboard/cooldowns", label: "冷却", icon: Timer, end: false },
+  { to: "/dashboard/config", label: "配置", icon: Settings, end: false },
 ] as const
 
 export default function DashboardLayout() {

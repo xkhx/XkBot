@@ -59,6 +59,15 @@ public interface BotClient {
     public suspend fun getGroupMemberList(groupId: Long): List<GroupMemberInfo> =
         throw UnsupportedOperationException("当前 BotClient 不支持 getGroupMemberList")
 
+    /**
+     * 查询当前 Bot 已加入的群列表。
+     *
+     * 对应 OneBot v11 `get_group_list`。底层失败 / 协议未实现 / 返回非数组时返回空列表，
+     * 不抛异常，便于 Web 控制台等只读场景直接渲染。
+     */
+    public suspend fun getGroupList(): List<GroupInfo> =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getGroupList")
+
     /** 根据 messageId 查询消息详情（内容、发送者等）。查询失败返回 null。 */
     public suspend fun getMessage(messageId: String): MessageDetail? =
         throw UnsupportedOperationException("当前 BotClient 不支持 getMessage")
@@ -147,6 +156,20 @@ public data class MessageReceipt(
 public data class BotLoginInfo(
     public val userId: Long,
     public val nickname: String,
+)
+
+/**
+ * 群基础信息快照。
+ *
+ * 字段对应 OneBot v11 `get_group_list` 单条数据。可选字段缺失时填空字符串 / 0，避免
+ * 调用方频繁判 null。
+ */
+public data class GroupInfo(
+    public val groupId: Long,
+    /** 群名片，缺失填空字符串。 */
+    public val groupName: String,
+    public val memberCount: Int = 0,
+    public val maxMemberCount: Int = 0,
 )
 
 /**
