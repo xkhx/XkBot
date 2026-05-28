@@ -14,6 +14,7 @@ import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
 import { cn } from "~/lib/utils"
+import { parseAnsi, styleToClass } from "~/lib/ansi"
 import {
   execCommand,
   UnauthorizedError,
@@ -235,10 +236,10 @@ function ResultCard({
           </div>
         </div>
 
-        {/* 输出内容 */}
+        {/* 输出内容：终端风格深底浅字 + ANSI 着色，与 /dashboard/logs 视觉一致 */}
         {result.output.length > 0 && (
-          <pre className="bg-muted/50 text-foreground/90 max-h-96 overflow-auto rounded-md p-3 font-mono text-xs leading-5 whitespace-pre-wrap">
-            {result.output.join("\n")}
+          <pre className="max-h-96 overflow-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-5 text-zinc-100 whitespace-pre-wrap">
+            <AnsiText text={result.output.join("\n")} />
           </pre>
         )}
 
@@ -303,4 +304,28 @@ const STATUS_CONFIG: Record<
     className: "border-destructive/30 text-destructive",
     Icon: XCircle,
   },
+}
+
+/**
+ * 把含 ANSI SGR 转义码的字符串渲染为带样式的 React 节点。
+ *
+ * 与 /dashboard/logs 的 LogLine 共用 [parseAnsi] / [styleToClass]：相同样式片段已合并，
+ * 渲染节点数有限。
+ */
+function AnsiText({ text }: { text: string }) {
+  const tokens = parseAnsi(text)
+  return (
+    <>
+      {tokens.map((tok, i) => {
+        const cls = styleToClass(tok.style)
+        return cls ? (
+          <span key={i} className={cls}>
+            {tok.text}
+          </span>
+        ) : (
+          <span key={i}>{tok.text}</span>
+        )
+      })}
+    </>
+  )
 }
