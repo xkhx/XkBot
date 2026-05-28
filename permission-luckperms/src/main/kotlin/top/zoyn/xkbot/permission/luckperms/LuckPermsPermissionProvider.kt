@@ -59,6 +59,25 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     @Volatile
     private var unsetGroupNodeMethod: java.lang.reflect.Method? = null
 
+    /** 继承（父组）专用 facade。与节点编辑分离，前端 UI 双数据源更稳健。 */
+    @Volatile
+    private var listUserInheritanceMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var listGroupInheritanceMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var setUserInheritanceMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var unsetUserInheritanceMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var setGroupInheritanceMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var unsetGroupInheritanceMethod: java.lang.reflect.Method? = null
+
     /** D-2: LP → framework EventBus 桥接句柄；attach 成功且 env.eventBus 非空时设置。 */
     @Volatile
     private var eventBridgeHandle: AutoCloseable? = null
@@ -115,6 +134,41 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 String::class.java,
                 Map::class.java,
             )
+            // 继承（父组）专用 facade
+            listUserInheritanceMethod = attached.pluginAny.javaClass.getMethod(
+                "listUserInheritance",
+                UUID::class.java,
+            )
+            listGroupInheritanceMethod = attached.pluginAny.javaClass.getMethod(
+                "listGroupInheritance",
+                String::class.java,
+            )
+            setUserInheritanceMethod = attached.pluginAny.javaClass.getMethod(
+                "setUserInheritance",
+                UUID::class.java,
+                String::class.java,
+                Map::class.java,
+                String::class.java,
+            )
+            unsetUserInheritanceMethod = attached.pluginAny.javaClass.getMethod(
+                "unsetUserInheritance",
+                UUID::class.java,
+                String::class.java,
+                Map::class.java,
+                String::class.java,
+            )
+            setGroupInheritanceMethod = attached.pluginAny.javaClass.getMethod(
+                "setGroupInheritance",
+                String::class.java,
+                String::class.java,
+                Map::class.java,
+            )
+            unsetGroupInheritanceMethod = attached.pluginAny.javaClass.getMethod(
+                "unsetGroupInheritance",
+                String::class.java,
+                String::class.java,
+                Map::class.java,
+            )
             env.logger.info(
                 "LuckPerms runtime attached (stage 6b-3: {} 个 jar/root 已挂入 lp-CL；" +
                     "plugin.enable 完成；check / setNode / unsetNode 全部桥接). data-dir={} bootstrap-cl={} plugin-cl={}",
@@ -142,6 +196,12 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             listGroupNodesDetailedMethod = null
             setGroupNodeMethod = null
             unsetGroupNodeMethod = null
+            listUserInheritanceMethod = null
+            listGroupInheritanceMethod = null
+            setUserInheritanceMethod = null
+            unsetUserInheritanceMethod = null
+            setGroupInheritanceMethod = null
+            unsetGroupInheritanceMethod = null
             runCatching { eventBridgeHandle?.close() }
             eventBridgeHandle = null
             env.logger.error(
@@ -167,6 +227,12 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         listGroupNodesDetailedMethod = null
         setGroupNodeMethod = null
         unsetGroupNodeMethod = null
+        listUserInheritanceMethod = null
+        listGroupInheritanceMethod = null
+        setUserInheritanceMethod = null
+        unsetUserInheritanceMethod = null
+        setGroupInheritanceMethod = null
+        unsetGroupInheritanceMethod = null
         logger.debug("LuckPerms provider stop（M6b 完成: disable + 关闭隔离 CL + 解除事件订阅）")
     }
 
@@ -396,6 +462,144 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         return NodeRow(key = key, value = value, contexts = contexts)
     }
 
+    /** 把 lp-CL 返回的 inheritance map 解析为 framework 端 [InheritanceRow]。 */
+    private fun inheritanceRowFromMap(m: Map<String, Any>): InheritanceRow {
+        val groupName = m["groupName"] as String
+        val value = m["value"] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val contexts = (m["contexts"] as? Map<String, String>).orEmpty()
+        return InheritanceRow(groupName = groupName, value = value, contexts = contexts)
+    }
+
+    // -----------------------------------------------------------------------
+    // 继承（父组）—— 用 LP 专用 InheritanceNode API 实现，与节点编辑分离。
+    // -----------------------------------------------------------------------
+
+    /** 列出 user 已加入的全部父组。 */
+    public suspend fun listUserInheritance(subject: PermissionSubject): List<InheritanceRow> {
+        val rt = runtime ?: return emptyList()
+        val method = listUserInheritanceMethod ?: return emptyList()
+        val uuid = mapper.uuidOf(subject)
+        return runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val raw = rt.runOnIsolatedClassLoader {
+                method.invoke(rt.pluginAny, uuid) as List<Map<String, Any>>
+            }
+            raw.map(::inheritanceRowFromMap)
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            logger.warn("LP listUserInheritance 失败 subject={} err={}", subject, cause.message, cause)
+            emptyList()
+        }
+    }
+
+    /** 列出 group 已加入的全部父组。 */
+    public suspend fun listGroupInheritance(groupName: String): List<InheritanceRow> {
+        val rt = runtime ?: return emptyList()
+        val method = listGroupInheritanceMethod ?: return emptyList()
+        return runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val raw = rt.runOnIsolatedClassLoader {
+                method.invoke(rt.pluginAny, groupName) as List<Map<String, Any>>
+            }
+            raw.map(::inheritanceRowFromMap)
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            logger.warn("LP listGroupInheritance 失败 group={} err={}", groupName, cause.message, cause)
+            emptyList()
+        }
+    }
+
+    /**
+     * 给 user 加入 / 解除继承父组。
+     *
+     * - [add] = true → 加入（写 InheritanceNode）
+     * - [add] = false → 解除（删除 InheritanceNode）
+     */
+    public suspend fun setUserInheritance(
+        subject: PermissionSubject,
+        parentGroup: String,
+        add: Boolean,
+        ctx: ContextSet,
+    ) {
+        val rt = runtime
+            ?: throw IllegalStateException("LuckPerms runtime 未 attach；setUserInheritance 不可用")
+        val uuid = mapper.uuidOf(subject)
+        val ctxs: Map<String, String> = mapper.contextsOf(subject, ctx).toMap()
+        val username = subject.userId.toString()
+
+        val resultName: String = runCatching {
+            rt.runOnIsolatedClassLoader {
+                if (add) {
+                    setUserInheritanceMethod!!.invoke(rt.pluginAny, uuid, parentGroup, ctxs, username) as String
+                } else {
+                    unsetUserInheritanceMethod!!.invoke(rt.pluginAny, uuid, parentGroup, ctxs, username) as String
+                }
+            }
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            throw IllegalStateException(
+                "LP setUserInheritance 失败 subject=$subject parent=$parentGroup add=$add", cause,
+            )
+        }
+
+        when (resultName) {
+            "SUCCESS" -> logger.debug(
+                "LP setUserInheritance 成功 subject={} parent={} add={} ctx={}",
+                subject, parentGroup, add, ctxs,
+            )
+            else -> logger.debug(
+                "LP setUserInheritance 无变化（result={}） subject={} parent={} add={} ctx={}",
+                resultName, subject, parentGroup, add, ctxs,
+            )
+        }
+    }
+
+    /**
+     * 给 group 加入 / 解除继承父组。
+     *
+     * - 找不到子组：抛 [IllegalArgumentException]
+     * - 子父同名（自继承）：抛 [IllegalArgumentException]
+     */
+    public suspend fun setGroupInheritance(
+        childGroup: String,
+        parentGroup: String,
+        add: Boolean,
+        ctx: ContextSet,
+    ) {
+        val rt = runtime
+            ?: throw IllegalStateException("LuckPerms runtime 未 attach；setGroupInheritance 不可用")
+        val ctxs: Map<String, String> = ctx.toMap()
+
+        val resultName: String = runCatching {
+            rt.runOnIsolatedClassLoader {
+                if (add) {
+                    setGroupInheritanceMethod!!.invoke(rt.pluginAny, childGroup, parentGroup, ctxs) as String
+                } else {
+                    unsetGroupInheritanceMethod!!.invoke(rt.pluginAny, childGroup, parentGroup, ctxs) as String
+                }
+            }
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            throw IllegalStateException(
+                "LP setGroupInheritance 失败 child=$childGroup parent=$parentGroup add=$add", cause,
+            )
+        }
+
+        when (resultName) {
+            "GROUP_NOT_FOUND" -> throw IllegalArgumentException("找不到 LuckPerms 组 \"$childGroup\"")
+            "SELF_INHERIT" -> throw IllegalArgumentException("组不能继承自身：\"$childGroup\"")
+            "SUCCESS" -> logger.debug(
+                "LP setGroupInheritance 成功 child={} parent={} add={} ctx={}",
+                childGroup, parentGroup, add, ctxs,
+            )
+            else -> logger.debug(
+                "LP setGroupInheritance 无变化（result={}） child={} parent={} add={} ctx={}",
+                resultName, childGroup, parentGroup, add, ctxs,
+            )
+        }
+    }
+
     /**
      * M6b-3 完成后能确认支持的能力: 
      * - [PermissionCapability.GROUPS] / [PermissionCapability.INHERITANCE]: 
@@ -443,6 +647,22 @@ public class LuckPermsPermissionProvider : PermissionProvider {
  */
 public data class NodeRow(
     public val key: String,
+    public val value: Boolean,
+    public val contexts: Map<String, String>,
+)
+
+/**
+ * 单条继承（父组）记录的只读快照。
+ *
+ * LP 内部用 `InheritanceNode`（一种特殊 `Node`，key 形如 `group.<name>`）表达"继承"，
+ * 但本 row 把 `groupName` 单独抽出来给 UI / API 用，不再让前端自己 `startsWith("group.")`。
+ *
+ * @property groupName 父组名（不含 `group.` 前缀）
+ * @property value 通常为 true；LP 也允许 false（表示"显式拒绝继承"，罕见）
+ * @property contexts 上下文键值；空 map 表示全局继承
+ */
+public data class InheritanceRow(
+    public val groupName: String,
     public val value: Boolean,
     public val contexts: Map<String, String>,
 )

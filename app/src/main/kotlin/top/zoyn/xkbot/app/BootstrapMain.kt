@@ -899,6 +899,77 @@ public object BootstrapMain {
                     )
                     result
                 },
+                listUserInheritanceAction = { qq ->
+                    lp.listUserInheritance(top.zoyn.xkbot.api.permission.UserSubject(qq))
+                        .map { row -> inheritanceRowToDto(row) }
+                },
+                listGroupInheritanceAction = { groupName ->
+                    lp.listGroupInheritance(groupName).map { row -> inheritanceRowToDto(row) }
+                },
+                setUserInheritanceAction = { qq, req ->
+                    val auditType = if (req.add) "permission.user.inherit.add" else "permission.user.inherit.remove"
+                    val target = "qq=$qq parent=${req.parent}"
+                    val result = try {
+                        lp.setUserInheritance(
+                            top.zoyn.xkbot.api.permission.UserSubject(qq),
+                            req.parent,
+                            req.add,
+                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
+                        )
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = true,
+                            message = if (req.add) "已加入父组：$target" else "已解除继承：$target",
+                        )
+                    } catch (t: IllegalArgumentException) {
+                        top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "参数错误")
+                    } catch (t: Throwable) {
+                        logger.warn("Web setUserInheritance 失败 qq={} parent={} add={}", qq, req.parent, req.add, t)
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = false,
+                            message = "操作失败: ${t.message ?: t::class.simpleName}",
+                        )
+                    }
+                    auditLogService.record(
+                        source = "web",
+                        type = auditType,
+                        target = "$target ctx=${req.contexts}",
+                        ok = result.ok,
+                        message = result.message,
+                    )
+                    result
+                },
+                setGroupInheritanceAction = { childGroup, req ->
+                    val auditType = if (req.add) "permission.group.inherit.add" else "permission.group.inherit.remove"
+                    val target = "child=$childGroup parent=${req.parent}"
+                    val result = try {
+                        lp.setGroupInheritance(
+                            childGroup,
+                            req.parent,
+                            req.add,
+                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
+                        )
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = true,
+                            message = if (req.add) "已加入父组：$target" else "已解除继承：$target",
+                        )
+                    } catch (t: IllegalArgumentException) {
+                        top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "参数错误")
+                    } catch (t: Throwable) {
+                        logger.warn("Web setGroupInheritance 失败 child={} parent={} add={}", childGroup, req.parent, req.add, t)
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = false,
+                            message = "操作失败: ${t.message ?: t::class.simpleName}",
+                        )
+                    }
+                    auditLogService.record(
+                        source = "web",
+                        type = auditType,
+                        target = "$target ctx=${req.contexts}",
+                        ok = result.ok,
+                        message = result.message,
+                    )
+                    result
+                },
             )
         }
 
@@ -907,6 +978,13 @@ public object BootstrapMain {
         ): top.zoyn.xkbot.web.service.NodeRowDto =
             top.zoyn.xkbot.web.service.NodeRowDto(
                 key = row.key, value = row.value, contexts = row.contexts,
+            )
+
+        private fun inheritanceRowToDto(
+            row: top.zoyn.xkbot.permission.luckperms.InheritanceRow,
+        ): top.zoyn.xkbot.web.service.InheritanceRowDto =
+            top.zoyn.xkbot.web.service.InheritanceRowDto(
+                groupName = row.groupName, value = row.value, contexts = row.contexts,
             )
 
         /** 把 Web 端 `"TRUE"/"FALSE"/"UNDEFINED"` 字符串解析为 framework Tristate。 */

@@ -16,6 +16,20 @@ public data class NodeRowDto(
     val contexts: Map<String, String>,
 )
 
+/**
+ * 继承（父组）行的 DTO，与 LP 适配层 InheritanceRow 同构。
+ *
+ * @property groupName 父组名（不含 `group.` 前缀）
+ * @property value 通常 true；false 表示显式拒绝继承（罕见）
+ * @property contexts 上下文键值；空 map 表示全局继承
+ */
+@Serializable
+public data class InheritanceRowDto(
+    val groupName: String,
+    val value: Boolean,
+    val contexts: Map<String, String>,
+)
+
 @Serializable
 public data class PermissionGroupDto(
     val name: String,
@@ -54,6 +68,18 @@ public data class SetNodeRequest(
 )
 
 /**
+ * 设置（加入 / 解除）继承请求 body。
+ *
+ * `add=true` → 加入父组；`add=false` → 解除继承。
+ */
+@Serializable
+public data class SetInheritanceRequest(
+    val parent: String,
+    val add: Boolean,
+    val contexts: Map<String, String> = emptyMap(),
+)
+
+/**
  * Web 控制台权限管理服务。所有操作通过 lambda 注入，避免 web-console 反向依赖
  * permission-luckperms 模块。
  *
@@ -68,6 +94,12 @@ public class LuckPermsService(
     private val listGroupNodesAction: (suspend (group: String) -> List<NodeRowDto>)? = null,
     private val setUserNodeAction: (suspend (qq: Long, req: SetNodeRequest) -> PermissionActionResult)? = null,
     private val setGroupNodeAction: (suspend (group: String, req: SetNodeRequest) -> PermissionActionResult)? = null,
+    private val listUserInheritanceAction: (suspend (qq: Long) -> List<InheritanceRowDto>)? = null,
+    private val listGroupInheritanceAction: (suspend (group: String) -> List<InheritanceRowDto>)? = null,
+    private val setUserInheritanceAction:
+    (suspend (qq: Long, req: SetInheritanceRequest) -> PermissionActionResult)? = null,
+    private val setGroupInheritanceAction:
+    (suspend (group: String, req: SetInheritanceRequest) -> PermissionActionResult)? = null,
 ) {
     public fun status(): PermissionStatusDto = statusProvider()
 
@@ -87,4 +119,18 @@ public class LuckPermsService(
     public suspend fun setGroupNode(group: String, req: SetNodeRequest): PermissionActionResult =
         setGroupNodeAction?.invoke(group, req)
             ?: PermissionActionResult(false, "权限提供者不支持节点编辑（请切换到 luckperms）")
+
+    public suspend fun listUserInheritance(qq: Long): List<InheritanceRowDto> =
+        listUserInheritanceAction?.invoke(qq) ?: emptyList()
+
+    public suspend fun listGroupInheritance(group: String): List<InheritanceRowDto> =
+        listGroupInheritanceAction?.invoke(group) ?: emptyList()
+
+    public suspend fun setUserInheritance(qq: Long, req: SetInheritanceRequest): PermissionActionResult =
+        setUserInheritanceAction?.invoke(qq, req)
+            ?: PermissionActionResult(false, "权限提供者不支持继承编辑（请切换到 luckperms）")
+
+    public suspend fun setGroupInheritance(group: String, req: SetInheritanceRequest): PermissionActionResult =
+        setGroupInheritanceAction?.invoke(group, req)
+            ?: PermissionActionResult(false, "权限提供者不支持继承编辑（请切换到 luckperms）")
 }

@@ -197,6 +197,13 @@ export interface NodeRowDto {
   contexts: Record<string, string>
 }
 
+/** 继承（父组）行；与节点编辑分离的专用数据形状。 */
+export interface InheritanceRowDto {
+  groupName: string
+  value: boolean
+  contexts: Record<string, string>
+}
+
 export interface PermissionGroupDto {
   name: string
   displayName: string
@@ -216,6 +223,13 @@ export interface PermissionActionResult {
 export interface SetNodeRequest {
   node: string
   value: Tristate
+  contexts?: Record<string, string>
+}
+
+/** 加入 / 解除继承请求。 */
+export interface SetInheritanceRequest {
+  parent: string
+  add: boolean
   contexts?: Record<string, string>
 }
 
@@ -371,6 +385,50 @@ export async function setGroupNode(
 ): Promise<PermissionActionResult> {
   return request<PermissionActionResult>(
     `/api/permissions/groups/${encodeURIComponent(name)}/nodes`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    },
+  )
+}
+
+export async function fetchUserInheritance(
+  qq: number,
+): Promise<InheritanceRowDto[]> {
+  return request<InheritanceRowDto[]>(
+    `/api/permissions/users/${qq}/inheritance`,
+  )
+}
+
+export async function setUserInheritance(
+  qq: number,
+  req: SetInheritanceRequest,
+): Promise<PermissionActionResult> {
+  return request<PermissionActionResult>(
+    `/api/permissions/users/${qq}/inheritance`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    },
+  )
+}
+
+export async function fetchGroupInheritance(
+  name: string,
+): Promise<InheritanceRowDto[]> {
+  return request<InheritanceRowDto[]>(
+    `/api/permissions/groups/${encodeURIComponent(name)}/inheritance`,
+  )
+}
+
+export async function setGroupInheritance(
+  name: string,
+  req: SetInheritanceRequest,
+): Promise<PermissionActionResult> {
+  return request<PermissionActionResult>(
+    `/api/permissions/groups/${encodeURIComponent(name)}/inheritance`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

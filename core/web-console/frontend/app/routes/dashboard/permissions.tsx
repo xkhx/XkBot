@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 import {
+  GitBranch,
   Loader2,
   Plus,
   Search,
@@ -37,13 +38,18 @@ import {
 import { toast } from "~/components/toast"
 import { cn } from "~/lib/utils"
 import {
+  fetchGroupInheritance,
   fetchGroupNodes,
   fetchPermissionGroups,
   fetchPermissionStatus,
+  fetchUserInheritance,
   fetchUserNodes,
+  setGroupInheritance,
   setGroupNode,
+  setUserInheritance,
   setUserNode,
   UnauthorizedError,
+  type InheritanceRowDto,
   type NodeRowDto,
   type PermissionGroupDto,
   type PermissionStatusDto,
@@ -168,13 +174,42 @@ function UserPanel() {
   const [qqInput, setQqInput] = useState("")
   const [activeQq, setActiveQq] = useState<number | null>(null)
   const [nodes, setNodes] = useState<NodeRowDto[] | null>(null)
+  const [inheritance, setInheritance] = useState<InheritanceRowDto[] | null>(
+    null,
+  )
   const [loading, setLoading] = useState(false)
+  const [groups, setGroups] = useState<PermissionGroupDto[]>([])
 
-  async function loadNodes(qq: number) {
+  // 拉组列表给"加入父组"下拉用
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const list = await fetchPermissionGroups()
+        if (!cancelled) setGroups(list)
+      } catch (err) {
+        if (cancelled) return
+        if (err instanceof UnauthorizedError) {
+          navigate("/", { replace: true })
+        }
+      }
+    }
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [navigate])
+
+  async function loadAll(qq: number) {
     setLoading(true)
     try {
-      const list = await fetchUserNodes(qq)
-      setNodes(list)
+      // 节点 + 继承并发拉取，后端已经把两者分开
+      const [nodeList, inheritList] = await Promise.all([
+        fetchUserNodes(qq),
+        fetchUserInheritance(qq),
+      ])
+      setNodes(nodeList)
+      setInheritance(inheritList)
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         navigate("/", { replace: true })
@@ -193,7 +228,7 @@ function UserPanel() {
       return
     }
     setActiveQq(qq)
-    loadNodes(qq)
+    loadAll(qq)
   }
 
   async function handleSetNode(req: {
@@ -205,7 +240,19 @@ function UserPanel() {
     const result = await setUserNode(activeQq, req)
     if (result.ok) toast.success(result.message)
     else toast.error(result.message)
-    if (result.ok) await loadNodes(activeQq)
+    if (result.ok) await loadAll(activeQq)
+  }
+
+  async function handleSetInheritance(parent: string, add: boolean) {
+    if (activeQq == null) return
+    const result = await setUserInheritance(activeQq, {
+      parent,
+      add,
+      contexts: {},
+    })
+    if (result.ok) toast.success(result.message)
+    else toast.error(result.message)
+    if (result.ok) await loadAll(activeQq)
   }
 
   return (
@@ -225,21 +272,31 @@ function UserPanel() {
           />
           <Button size="sm" onClick={handleSearch} disabled={!qqInput.trim()}>
             <Search className="size-3.5" />
-            查看节点
+            查看
           </Button>
         </CardContent>
       </Card>
 
       {activeQq != null && (
-        <NodeListCard
-          title={`用户 ${activeQq} 的节点`}
-          nodes={nodes}
-          loading={loading}
-          onAdd={handleSetNode}
-          onUnset={(node, ctx) =>
-            handleSetNode({ node, value: "UNDEFINED", contexts: ctx })
-          }
-        />
+        <>
+          <InheritanceCard
+            title={`用户 ${activeQq} 的继承组`}
+            inheritance={inheritance}
+            loading={loading}
+            allGroups={groups}
+            onAdd={(parent) => handleSetInheritance(parent, true)}
+            onRemove={(parent) => handleSetInheritance(parent, false)}
+          />
+          <NodeListCard
+            title={`用户 ${activeQq} 的权限节点`}
+            nodes={nodes}
+            loading={loading}
+            onAdd={handleSetNode}
+            onUnset={(node, ctx) =>
+              handleSetNode({ node, value: "UNDEFINED", contexts: ctx })
+            }
+          />
+        </>
       )}
     </div>
   )
@@ -252,6 +309,9 @@ function GroupPanel() {
   const [groups, setGroups] = useState<PermissionGroupDto[] | null>(null)
   const [activeGroup, setActiveGroup] = useState<string | null>(null)
   const [nodes, setNodes] = useState<NodeRowDto[] | null>(null)
+  const [inheritance, setInheritance] = useState<InheritanceRowDto[] | null>(
+    null,
+  )
   const [loading, setLoading] = useState(false)
 
   // 拉组列表（10 秒一次，因为 LP /lp creategroup 后会变）
@@ -282,11 +342,15 @@ function GroupPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate])
 
-  async function loadNodes(group: string) {
+  async function loadAll(group: string) {
     setLoading(true)
     try {
-      const list = await fetchGroupNodes(group)
-      setNodes(list)
+      const [nodeList, inheritList] = await Promise.all([
+        fetchGroupNodes(group),
+        fetchGroupInheritance(group),
+      ])
+      setNodes(nodeList)
+      setInheritance(inheritList)
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         navigate("/", { replace: true })
@@ -298,9 +362,9 @@ function GroupPanel() {
     }
   }
 
-  // activeGroup 切换时拉对应节点
+  // activeGroup 切换时拉对应数据
   useEffect(() => {
-    if (activeGroup) loadNodes(activeGroup)
+    if (activeGroup) loadAll(activeGroup)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeGroup])
 
@@ -313,7 +377,19 @@ function GroupPanel() {
     const result = await setGroupNode(activeGroup, req)
     if (result.ok) toast.success(result.message)
     else toast.error(result.message)
-    if (result.ok) await loadNodes(activeGroup)
+    if (result.ok) await loadAll(activeGroup)
+  }
+
+  async function handleSetInheritance(parent: string, add: boolean) {
+    if (!activeGroup) return
+    const result = await setGroupInheritance(activeGroup, {
+      parent,
+      add,
+      contexts: {},
+    })
+    if (result.ok) toast.success(result.message)
+    else toast.error(result.message)
+    if (result.ok) await loadAll(activeGroup)
   }
 
   if (groups === null) {
@@ -364,17 +440,195 @@ function GroupPanel() {
       </Card>
 
       {activeGroup && (
-        <NodeListCard
-          title={`组 ${activeGroup} 的节点`}
-          nodes={nodes}
-          loading={loading}
-          onAdd={handleSetNode}
-          onUnset={(node, ctx) =>
-            handleSetNode({ node, value: "UNDEFINED", contexts: ctx })
-          }
-        />
+        <div className="flex flex-col gap-4">
+          <InheritanceCard
+            title={`组 ${activeGroup} 的继承组`}
+            inheritance={inheritance}
+            loading={loading}
+            // 排除自身，避免设为自己的父组
+            allGroups={groups.filter((g) => g.name !== activeGroup)}
+            onAdd={(parent) => handleSetInheritance(parent, true)}
+            onRemove={(parent) => handleSetInheritance(parent, false)}
+          />
+          <NodeListCard
+            title={`组 ${activeGroup} 的权限节点`}
+            nodes={nodes}
+            loading={loading}
+            onAdd={handleSetNode}
+            onUnset={(node, ctx) =>
+              handleSetNode({ node, value: "UNDEFINED", contexts: ctx })
+            }
+          />
+        </div>
       )}
     </div>
+  )
+}
+
+// ----- 继承（父组）卡片 -----
+
+function InheritanceCard({
+  title,
+  inheritance,
+  loading,
+  allGroups,
+  onAdd,
+  onRemove,
+}: {
+  title: string
+  inheritance: InheritanceRowDto[] | null
+  loading: boolean
+  allGroups: PermissionGroupDto[]
+  onAdd: (parent: string) => Promise<void>
+  onRemove: (parent: string) => Promise<void>
+}) {
+  const [showForm, setShowForm] = useState(false)
+
+  // 已经继承的组（仅看全局 + value=true，与"加入父组"语义对齐），从下拉里排除
+  const inheritedSet = useMemo(() => {
+    const s = new Set<string>()
+    for (const row of inheritance ?? []) {
+      if (row.value && Object.keys(row.contexts).length === 0) {
+        s.add(row.groupName)
+      }
+    }
+    return s
+  }, [inheritance])
+  const candidates = useMemo(
+    () => allGroups.filter((g) => !inheritedSet.has(g.name)),
+    [allGroups, inheritedSet],
+  )
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardTitle className="text-sm font-medium flex items-center gap-2">
+          <GitBranch className="size-3.5" />
+          {title}
+        </CardTitle>
+        <Button
+          variant={showForm ? "secondary" : "outline"}
+          size="sm"
+          onClick={() => setShowForm((v) => !v)}
+          disabled={candidates.length === 0 && !showForm}
+        >
+          <Plus className="size-3.5" />
+          {showForm ? "取消" : "加入父组"}
+        </Button>
+      </CardHeader>
+      <Separator />
+      {showForm && (
+        <CardContent className="border-b p-4">
+          <AddInheritForm
+            candidates={candidates}
+            onSubmit={async (parent) => {
+              await onAdd(parent)
+              setShowForm(false)
+            }}
+          />
+        </CardContent>
+      )}
+      <CardContent className="p-0">
+        {loading && inheritance === null ? (
+          <div className="flex items-center justify-center gap-2 py-8">
+            <Loader2 className="size-4 animate-spin" />
+            <span className="text-muted-foreground text-sm">加载中…</span>
+          </div>
+        ) : !inheritance || inheritance.length === 0 ? (
+          <div className="text-muted-foreground py-8 text-center text-sm">
+            未继承任何父组
+          </div>
+        ) : (
+          <ul>
+            {inheritance.map((row, i) => (
+              <InheritanceRow
+                key={`${row.groupName}-${JSON.stringify(row.contexts)}-${i}`}
+                row={row}
+                topBorder={i > 0}
+                onRemove={() => onRemove(row.groupName)}
+              />
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function InheritanceRow({
+  row,
+  topBorder,
+  onRemove,
+}: {
+  row: InheritanceRowDto
+  topBorder: boolean
+  onRemove: () => void
+}) {
+  const ctxEntries = Object.entries(row.contexts)
+  return (
+    <li
+      className={cn(
+        "flex items-center gap-3 px-4 py-2.5",
+        topBorder && "border-border border-t",
+      )}
+    >
+      <Badge
+        variant="outline"
+        className={cn(
+          "shrink-0 gap-1 font-mono text-[10px]",
+          row.value
+            ? "border-sky-500/30 text-sky-700 dark:text-sky-300"
+            : "border-rose-500/30 text-rose-700 dark:text-rose-300",
+        )}
+      >
+        <GitBranch className="size-3" />
+        {row.value ? "继承" : "拒绝"}
+      </Badge>
+      <code className="flex-1 truncate font-mono text-xs">{row.groupName}</code>
+      <div className="flex shrink-0 items-center gap-1">
+        {ctxEntries.length === 0 ? (
+          <span className="text-muted-foreground text-[10px]">（全局）</span>
+        ) : (
+          ctxEntries.map(([k, v]) => (
+            <Badge key={k} variant="secondary" className="font-mono text-[10px]">
+              {k}={v}
+            </Badge>
+          ))
+        )}
+      </div>
+      <AlertDialog>
+        <AlertDialogTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            title="解除继承"
+            aria-label="解除继承"
+          >
+            <Trash2 className="size-3 text-destructive" />
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>解除组继承？</AlertDialogTitle>
+            <AlertDialogDescription>
+              不再继承父组「<code className="font-mono">{row.groupName}</code>」
+              {ctxEntries.length > 0 && (
+                <span className="text-muted-foreground ml-2 text-xs">
+                  {ctxEntries.map(([k, v]) => `${k}=${v}`).join(", ")}
+                </span>
+              )}
+              <span className="text-foreground/90 mt-2 block">
+                解除后将不再获得该父组的权限。
+              </span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={onRemove}>确认解除</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </li>
   )
 }
 
@@ -402,9 +656,12 @@ function NodeListCard({
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
+        <CardTitle className="text-sm font-medium flex items-center gap-2">
+          <ShieldCheck className="size-3.5" />
+          {title}
+        </CardTitle>
         <Button
-          variant="outline"
+          variant={showForm ? "secondary" : "outline"}
           size="sm"
           onClick={() => setShowForm((v) => !v)}
         >
@@ -424,14 +681,14 @@ function NodeListCard({
         </CardContent>
       )}
       <CardContent className="p-0">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-12">
+        {loading && nodes === null ? (
+          <div className="flex items-center justify-center gap-2 py-8">
             <Loader2 className="size-4 animate-spin" />
             <span className="text-muted-foreground text-sm">加载中…</span>
           </div>
         ) : !nodes || nodes.length === 0 ? (
-          <div className="text-muted-foreground py-12 text-center text-sm">
-            暂无节点
+          <div className="text-muted-foreground py-8 text-center text-sm">
+            暂无权限节点
           </div>
         ) : (
           <ul>
@@ -594,6 +851,73 @@ function AddNodeForm({
         <Button size="sm" onClick={submit} disabled={submitting || !node.trim()}>
           {submitting && <Loader2 className="size-3.5 animate-spin" />}
           保存
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+// ----- 加入父组表单 -----
+
+function AddInheritForm({
+  candidates,
+  onSubmit,
+}: {
+  candidates: PermissionGroupDto[]
+  onSubmit: (parent: string) => Promise<void>
+}) {
+  const [parent, setParent] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  // candidates 变化后保持选中项有效
+  useEffect(() => {
+    if (parent && !candidates.some((g) => g.name === parent)) {
+      setParent(null)
+    }
+    if (!parent && candidates.length > 0) {
+      setParent(candidates[0].name)
+    }
+  }, [candidates, parent])
+
+  async function submit() {
+    if (!parent) return
+    setSubmitting(true)
+    try {
+      await onSubmit(parent)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  if (candidates.length === 0) {
+    return (
+      <p className="text-muted-foreground text-xs">
+        没有可加入的父组（已全部继承或暂无其它组）。
+      </p>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-muted-foreground text-xs">
+        加入父组后将自动继承该组的全部权限节点。
+      </p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
+        <Select value={parent ?? ""} onValueChange={(v) => setParent(v)}>
+          <SelectTrigger size="sm">
+            <SelectValue placeholder="选择父组" />
+          </SelectTrigger>
+          <SelectContent>
+            {candidates.map((g) => (
+              <SelectItem key={g.name} value={g.name}>
+                {g.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button size="sm" onClick={submit} disabled={submitting || !parent}>
+          {submitting && <Loader2 className="size-3.5 animate-spin" />}
+          加入
         </Button>
       </div>
     </div>

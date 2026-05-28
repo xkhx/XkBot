@@ -17,6 +17,8 @@ import net.luckperms.api.LuckPerms
 import net.luckperms.api.context.ImmutableContextSet
 import net.luckperms.api.model.data.DataType
 import net.luckperms.api.node.Node
+import net.luckperms.api.node.NodeType
+import net.luckperms.api.node.types.InheritanceNode
 import net.luckperms.api.query.QueryOptions
 import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotCalculatorFactory
 import top.zoyn.xkbot.permission.luckperms.lp.lpstub.BotCommandManager
@@ -287,11 +289,17 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
      * - `value`: Boolean，节点 true/false
      * - `contexts`: `Map<String, String>`，上下文键值；空 map 表示全局节点
      *
-     * Web 控制台权限管理页用本方法做"用户节点编辑"的数据源。
+     * **不包含继承节点**：`InheritanceNode`（即 `group.<name>` 父组节点）会被排除，
+     * 由 [listUserInheritance] 单独提供。Web 控制台权限管理页用本方法做"用户节点编辑"
+     * 的数据源，UI 上把"继承父组"和"权限节点"分两块展示。
      */
     fun listUserNodesDetailed(uniqueId: UUID): List<Map<String, Any>> {
         val user: User = storage.loadUser(uniqueId, null).join()
-        return user.normalData().asSet().map { node -> nodeToMap(node) }
+        return user.normalData().asSet()
+            .asSequence()
+            .filter { !NodeType.INHERITANCE.matches(it) }
+            .map { node -> nodeToMap(node) }
+            .toList()
     }
 
     /** 列出所有 LP groups 名字。 */
@@ -301,10 +309,18 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
         return groupManager.getAll().keys.sorted()
     }
 
-    /** 列出 group 全部节点；与 [listUserNodesDetailed] 同款数据形状。 */
+    /**
+     * 列出 group 全部节点；与 [listUserNodesDetailed] 同款数据形状。
+     *
+     * **不包含继承节点**，由 [listGroupInheritance] 单独提供。
+     */
     fun listGroupNodesDetailed(groupName: String): List<Map<String, Any>> {
         val group = groupManager.getIfLoaded(groupName.lowercase()) ?: return emptyList()
-        return group.normalData().asSet().map { node -> nodeToMap(node) }
+        return group.normalData().asSet()
+            .asSequence()
+            .filter { !NodeType.INHERITANCE.matches(it) }
+            .map { node -> nodeToMap(node) }
+            .toList()
     }
 
     /**
@@ -352,6 +368,135 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
             "value" to node.value,
             "contexts" to ctxMap,
         )
+    }
+
+    // -- 继承（父组）专用接口 --
+    //
+    // LP `InheritanceNode` 是 `Node` 的子类型，持久化形式仍是 `group.<name>` 节点；
+    // 但用专用 API 比手搓字符串前缀更稳健（NodeType 过滤可靠 / 语义清晰 / 不会误把
+    // 名字恰好叫 `group.something` 的普通权限当成继承）。
+    //
+    // 数据形状: 与 [nodeToMap] 兼容的 `Map<String, Any>`，额外多一个 `groupName` 字段。
+
+    /** 把 LP `InheritanceNode` 序列化为跨 CL 安全的 map（额外含 `groupName`）。 */
+    private fun inheritanceNodeToMap(node: InheritanceNode): Map<String, Any> {
+        val ctxMap = HashMap<String, String>()
+        for (entry in node.contexts) {
+            ctxMap[entry.key] = entry.value
+        }
+        return mapOf(
+            "groupName" to node.groupName,
+            "value" to node.value,
+            "contexts" to ctxMap,
+        )
+    }
+
+    /** 列出 user 的全部继承节点（即"已加入的父组"）。 */
+    fun listUserInheritance(uniqueId: UUID): List<Map<String, Any>> {
+        val user: User = storage.loadUser(uniqueId, null).join()
+        return user.normalData().asSet()
+            .asSequence()
+            .filterIsInstance<InheritanceNode>()
+            .map { inheritanceNodeToMap(it) }
+            .toList()
+    }
+
+    /** 列出 group 的全部继承节点（父组）。group 不存在返回空。 */
+    fun listGroupInheritance(groupName: String): List<Map<String, Any>> {
+        val group = groupManager.getIfLoaded(groupName.lowercase()) ?: return emptyList()
+        return group.normalData().asSet()
+            .asSequence()
+            .filterIsInstance<InheritanceNode>()
+            .map { inheritanceNodeToMap(it) }
+            .toList()
+    }
+
+    /**
+     * 给 user 加入父组：写入一个 `InheritanceNode(parentGroup)` 节点。
+     *
+     * 与 [setNode] 镜像，但用 `InheritanceNode.builder` 构造，语义上等价于 LP 的
+     * `/lp user X parent add <group>`。
+     */
+    fun setUserInheritance(
+        uniqueId: UUID,
+        parentGroup: String,
+        contexts: Map<String, String>,
+        username: String?,
+    ): String {
+        val user: User = storage.loadUser(uniqueId, username).join()
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val node: InheritanceNode = InheritanceNode.builder(parentGroup)
+            .value(true)
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = user.setNode(DataType.NORMAL, node, true)
+        storage.saveUser(user).join()
+        user.cachedData.invalidate()
+        return result.name
+    }
+
+    /** 给 user 解除继承：删除 `InheritanceNode(parentGroup)` 节点（按 group + ctx 匹配）。 */
+    fun unsetUserInheritance(
+        uniqueId: UUID,
+        parentGroup: String,
+        contexts: Map<String, String>,
+        username: String?,
+    ): String {
+        val user: User = storage.loadUser(uniqueId, username).join()
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val matcher: InheritanceNode = InheritanceNode.builder(parentGroup)
+            .value(true)
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = user.unsetNode(DataType.NORMAL, matcher)
+        storage.saveUser(user).join()
+        user.cachedData.invalidate()
+        return result.name
+    }
+
+    /**
+     * 给 group 加入父组（组继承）。等价于 `/lp group X parent add <group>`。
+     *
+     * group 不存在返回 `"GROUP_NOT_FOUND"`；自继承（child==parent）返回 `"SELF_INHERIT"`。
+     */
+    fun setGroupInheritance(
+        childGroup: String,
+        parentGroup: String,
+        contexts: Map<String, String>,
+    ): String {
+        if (childGroup.equals(parentGroup, ignoreCase = true)) return "SELF_INHERIT"
+        val group = groupManager.getIfLoaded(childGroup.lowercase()) ?: return "GROUP_NOT_FOUND"
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val node: InheritanceNode = InheritanceNode.builder(parentGroup)
+            .value(true)
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = group.setNode(DataType.NORMAL, node, true)
+        storage.saveGroup(group).join()
+        group.cachedData.invalidate()
+        return result.name
+    }
+
+    /** 给 group 解除继承。 */
+    fun unsetGroupInheritance(
+        childGroup: String,
+        parentGroup: String,
+        contexts: Map<String, String>,
+    ): String {
+        val group = groupManager.getIfLoaded(childGroup.lowercase()) ?: return "GROUP_NOT_FOUND"
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val matcher: InheritanceNode = InheritanceNode.builder(parentGroup)
+            .value(true)
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = group.unsetNode(DataType.NORMAL, matcher)
+        storage.saveGroup(group).join()
+        group.cachedData.invalidate()
+        return result.name
     }
 
     /**
