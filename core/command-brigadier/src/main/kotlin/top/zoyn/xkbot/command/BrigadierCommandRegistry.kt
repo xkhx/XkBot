@@ -12,8 +12,11 @@ import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.ConsoleCommandSource
 import top.zoyn.xkbot.api.command.ExecuteResult
 import top.zoyn.xkbot.api.command.MessageCommandSource
+import top.zoyn.xkbot.api.command.audit.CommandAuditSink
+import top.zoyn.xkbot.api.command.audit.CommandSourceKind
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
 import top.zoyn.xkbot.api.command.cooldown.CooldownEngine
 import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
@@ -27,6 +30,7 @@ import top.zoyn.xkbot.api.command.cooldown.RuleHandle
 import top.zoyn.xkbot.api.event.CooldownHitEvent
 import top.zoyn.xkbot.api.event.CooldownPassEvent
 import top.zoyn.xkbot.api.event.EventBus
+import top.zoyn.xkbot.api.event.GroupMessageEvent
 
 /**
  * 默认命令注册中心。
@@ -42,9 +46,15 @@ import top.zoyn.xkbot.api.event.EventBus
  * 触发剩余时间最长的那条规则的 onCooling（节点未设置时兜底打印一行）。
  *
  * 当传入 [eventBus] 时，每次派发会发布 [CooldownPassEvent] / [CooldownHitEvent] 埋点事件。
+ *
+ * 当 [auditSinkProvider] 返回非 null 时，每次派发末尾会上报一条 `command.dispatch` 审计——
+ * 把 QQ 群消息触发的命令、控制台 stdin、Web 命令执行页全部统一到审计页里（NotMatched 不上报）。
+ * 用 supplier 而非直接传 sink 是为了支持装配方"延迟接入"——审计服务（在 web-console 模块）通常
+ * 在 `BrigadierCommandRegistry` 之后才构造完成。
  */
 public class BrigadierCommandRegistry(
     private val eventBus: EventBus? = null,
+    private val auditSinkProvider: () -> CommandAuditSink? = { null },
 ) : CommandRegistry {
 
     private val dispatcher: CommandDispatcher<CommandSource> = CommandDispatcher()
@@ -122,19 +132,21 @@ public class BrigadierCommandRegistry(
                 is PredictResult.Cooling -> {
                     publishHit(pre, source, payload)
                     triggerCoolingFeedback(source, pre, nodeHandler)
-                    return ExecuteResult.Cooling(pre.remainMillis)
+                    val result = ExecuteResult.Cooling(pre.remainMillis)
+                    recordAudit(source, payload, result)
+                    return result
                 }
             }
         }
 
-        return try {
+        val result: ExecuteResult = try {
             // 记录框架开销耗时（flag提取 + parse + 冷却判定）
             CommandStats.recordLatency(System.nanoTime() - startNanos)
-            val result = dispatcher.execute(parse)
+            val exit = dispatcher.execute(parse)
             // 记录命令执行统计：别名解析为主命令名，避免主命令和别名分别统计
             val primaryName = CommandDescriptionRegistry.resolveAlias(firstToken) ?: firstToken
             CommandStats.record(primaryName)
-            ExecuteResult.Executed(result)
+            ExecuteResult.Executed(exit)
         } catch (ex: CommandSyntaxException) {
             // 菜单 vs 错误的判断：
             // - reader 已读完 → 用户输入完整但 parse 没到叶子（缺子命令/参数）→ 显示菜单
@@ -148,14 +160,69 @@ public class BrigadierCommandRegistry(
                     val menu = buildCommandMenu(menuNode, source, menuPath)
                     if (menu != null) {
                         source.reply(menu)
-                        return ExecuteResult.Executed(1)
+                        // 菜单展开仍算一次成功派发
+                        ExecuteResult.Executed(1)
+                    } else {
+                        ExecuteResult.Failed(ex)
                     }
+                } else {
+                    ExecuteResult.Failed(ex)
                 }
+            } else {
+                ExecuteResult.Failed(ex)
             }
-            ExecuteResult.Failed(ex)
         } catch (ex: Throwable) {
             ExecuteResult.Failed(ex)
         }
+        recordAudit(source, payload, result)
+        return result
+    }
+
+    /**
+     * 把命令派发结果上报到 [auditSink]。NotMatched 不会到这里（execute 提前 return）。
+     *
+     * Source 推断: [MessageCommandSource] → `qq`；[ConsoleCommandSource] → `console`。
+     * Sink 实现侧应当吞异常；这里再加一道 runCatching 防御。
+     */
+    private fun recordAudit(source: CommandSource, payload: String, result: ExecuteResult) {
+        val sink = auditSinkProvider() ?: return
+        val kind = when (source) {
+            is MessageCommandSource -> CommandSourceKind.QQ
+            is ConsoleCommandSource -> CommandSourceKind.CONSOLE
+        }
+        val sourceLabel = when (kind) {
+            CommandSourceKind.QQ -> "qq"
+            CommandSourceKind.CONSOLE -> "console"
+        }
+        // payload 截断 200 字符避免长文污染审计页
+        val target = if (payload.length > 200) "${payload.take(200)}…" else payload
+        // 给 QQ 来源补充 botId / 群号 / 发送者，便于审计追溯
+        val targetWithCtx = when (source) {
+            is MessageCommandSource -> {
+                val botId = source.bot.id
+                val sender = source.sender.qq
+                val event = source.event
+                val channel = if (event is GroupMessageEvent) {
+                    "group=${event.groupId}"
+                } else {
+                    "private"
+                }
+                "bot=$botId $channel sender=$sender cmd=$target"
+            }
+            is ConsoleCommandSource -> "cmd=$target"
+        }
+        val (ok, message) = when (result) {
+            is ExecuteResult.Executed -> true to "exit=${result.exitCode}"
+            is ExecuteResult.Cooling -> false to "冷却中，剩余 ${result.remainMillis} ms"
+            is ExecuteResult.Failed -> {
+                val cause = result.cause
+                false to "失败: ${cause.message ?: cause::class.simpleName}"
+            }
+            ExecuteResult.NotMatched -> return // 不会走到，留个兜底
+        }
+        runCatching {
+            sink.record(sourceLabel, "command.dispatch", targetWithCtx, ok, message)
+        }.onFailure { logger.warn("写命令审计失败 source={} payload={}", sourceLabel, payload, it) }
     }
 
     /**

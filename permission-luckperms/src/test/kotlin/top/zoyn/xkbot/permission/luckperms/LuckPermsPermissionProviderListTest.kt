@@ -47,11 +47,20 @@ class LuckPermsPermissionProviderListTest {
     }
 
     @Test
-    fun `listUserNodes 给从未写过节点的用户返回 LP 默认节点`() = runBlocking {
+    fun `新用户的 group default 落在 listUserInheritance 而非 listUserNodes`() = runBlocking {
         val subject = UserSubject(210_000_001L)
-        val list = provider.listUserNodes(subject)
-        // LP 给每个 user 自动挂 group.default 节点；不应为空
-        assertTrue(list.any { it.key == "group.default" }, "新用户应包含 group.default: $list")
+        // listUserNodes 现在只返回纯权限节点；group.default 是 InheritanceNode，被排除
+        val nodes = provider.listUserNodes(subject)
+        assertFalse(
+            nodes.any { it.key == "group.default" },
+            "纯节点列表不应再包含 group.default（它是继承节点）: $nodes",
+        )
+        // 继承列表里能找到 group.default
+        val inherits = provider.listUserInheritance(subject)
+        assertTrue(
+            inherits.any { it.groupName == "default" },
+            "新用户应继承 default 组（落在 listUserInheritance 里）: $inherits",
+        )
     }
 
     @Test

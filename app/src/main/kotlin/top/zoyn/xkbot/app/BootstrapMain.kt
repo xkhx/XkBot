@@ -168,7 +168,21 @@ public object BootstrapMain {
         private val storage = HikariStorageService(config.database)
         private val permissionRegistry = SimplePermissionRegistry()
         private val permissionManager: DefaultPermissionManager = DefaultPermissionManager(permissionRegistry)
-        private val commandRegistry = BrigadierCommandRegistry(eventBus = context.eventBus)
+
+        /**
+         * 命令审计的延迟引用：`AuditLogService` 在 webConsole 启用流程里才构造，命令审计 sink
+         * 通过 supplier 拿这里的引用。重启 / 关闭 webConsole 时回收为 null。
+         */
+        private val auditLogServiceRef = java.util.concurrent.atomic.AtomicReference<top.zoyn.xkbot.web.service.AuditLogService>()
+        private val commandRegistry = BrigadierCommandRegistry(
+            eventBus = context.eventBus,
+            auditSinkProvider = {
+                val service = auditLogServiceRef.get() ?: return@BrigadierCommandRegistry null
+                top.zoyn.xkbot.api.command.audit.CommandAuditSink { source, type, target, ok, message ->
+                    service.record(source = source, type = type, target = target, ok = ok, message = message)
+                }
+            },
+        )
         private val configLoader = HopliteConfigLoader()
         private val configSerializer = HoconConfigSerializer()
         private var configWatchService: ConfigWatchService? = null
@@ -352,6 +366,9 @@ public object BootstrapMain {
             // 6.6 启动 Web 控制台（可选）
             if (config.webConsole.enabled) {
                 val auditLogService = top.zoyn.xkbot.web.service.AuditLogService()
+                // 把审计服务暴露给 BrigadierCommandRegistry，让 QQ 群命令 / 控制台 stdin
+                // 也能写入审计；进程退出 / Web 关停时会通过 ref.set(null) 清回收
+                auditLogServiceRef.set(auditLogService)
                 val botInfoProvider: () -> List<top.zoyn.xkbot.web.service.BotInfo> = {
                     buildBotInfos(oneBotAdapter, context.bots.all())
                 }
@@ -648,6 +665,9 @@ public object BootstrapMain {
             consoleReader?.stop()
             messageDispatcher?.stop()
             webConsoleServer?.runCatching { close() }
+            // 清审计 ref 让 BrigadierCommandRegistry.auditSinkProvider 后续返回 null
+            // 避免 webConsole 关停后的命令派发还往已清空的 service 写
+            auditLogServiceRef.set(null)
             pluginCommandHandle?.runCatching { close() }
             statusCommandHandle?.runCatching { close() }
             lpCommandHandle?.runCatching { close() }
