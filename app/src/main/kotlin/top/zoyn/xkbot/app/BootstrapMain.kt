@@ -530,6 +530,7 @@ public object BootstrapMain {
                     )
                     result
                 }
+                val luckPermsService = buildLuckPermsService(auditLogService)
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
                     port = config.webConsole.port,
@@ -545,6 +546,7 @@ public object BootstrapMain {
                     groupService = groupService,
                     commandExecService = commandExecService,
                     auditLogService = auditLogService,
+                    luckPermsService = luckPermsService,
                 ).also { it.start() }
                 // 启动事件本身记一条；让审计页打开就有内容
                 auditLogService.record(
@@ -781,6 +783,143 @@ public object BootstrapMain {
                 }
             }
             return payload
+        }
+
+        /**
+         * 构造 Web 控制台权限管理服务。
+         *
+         * 仅当激活的 provider 是 [top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider]
+         * 时挂载完整 lambda；否则只暴露 status（available=false），写操作走 service 兜底返回失败。
+         *
+         * 写操作（setUserNode / setGroupNode）会埋审计：`permission.user.<set|unset>` /
+         * `permission.group.<set|unset>`。
+         */
+        private fun buildLuckPermsService(
+            auditLogService: top.zoyn.xkbot.web.service.AuditLogService,
+        ): top.zoyn.xkbot.web.service.LuckPermsService {
+            val active = permissionManager.active()
+            val lp = active as? top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider
+
+            val statusProvider = {
+                top.zoyn.xkbot.web.service.PermissionStatusDto(
+                    provider = active?.id ?: "noop",
+                    available = lp != null,
+                )
+            }
+
+            if (lp == null) {
+                return top.zoyn.xkbot.web.service.LuckPermsService(statusProvider = statusProvider)
+            }
+
+            return top.zoyn.xkbot.web.service.LuckPermsService(
+                statusProvider = statusProvider,
+                listUserNodesAction = { qq ->
+                    lp.listUserNodes(top.zoyn.xkbot.api.permission.UserSubject(qq))
+                        .map { row -> nodeRowToDto(row) }
+                },
+                listGroupsAction = {
+                    lp.groups().map { g ->
+                        top.zoyn.xkbot.web.service.PermissionGroupDto(
+                            name = g.name, displayName = g.displayName, weight = g.weight,
+                        )
+                    }
+                },
+                listGroupNodesAction = { name ->
+                    lp.listGroupNodes(name).map { row -> nodeRowToDto(row) }
+                },
+                setUserNodeAction = { qq, req ->
+                    val tristate = parseTristate(req.value)
+                    val auditType = if (tristate == top.zoyn.xkbot.api.permission.Tristate.UNDEFINED) {
+                        "permission.user.unset"
+                    } else {
+                        "permission.user.set"
+                    }
+                    val target = "qq=$qq node=${req.node}"
+                    val result = try {
+                        lp.setNode(
+                            top.zoyn.xkbot.api.permission.UserSubject(qq),
+                            req.node,
+                            tristate,
+                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
+                        )
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = true,
+                            message = "已${actionVerb(tristate)}：$target",
+                        )
+                    } catch (t: Throwable) {
+                        logger.warn("Web setUserNode 失败 qq={} node={} value={}", qq, req.node, req.value, t)
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = false,
+                            message = "操作失败: ${t.message ?: t::class.simpleName}",
+                        )
+                    }
+                    auditLogService.record(
+                        source = "web",
+                        type = auditType,
+                        target = "$target value=${req.value} ctx=${req.contexts}",
+                        ok = result.ok,
+                        message = result.message,
+                    )
+                    result
+                },
+                setGroupNodeAction = { groupName, req ->
+                    val tristate = parseTristate(req.value)
+                    val auditType = if (tristate == top.zoyn.xkbot.api.permission.Tristate.UNDEFINED) {
+                        "permission.group.unset"
+                    } else {
+                        "permission.group.set"
+                    }
+                    val target = "group=$groupName node=${req.node}"
+                    val result = try {
+                        lp.setGroupNode(
+                            groupName,
+                            req.node,
+                            tristate,
+                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
+                        )
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = true,
+                            message = "已${actionVerb(tristate)}：$target",
+                        )
+                    } catch (t: IllegalArgumentException) {
+                        top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "找不到组")
+                    } catch (t: Throwable) {
+                        logger.warn("Web setGroupNode 失败 group={} node={} value={}", groupName, req.node, req.value, t)
+                        top.zoyn.xkbot.web.service.PermissionActionResult(
+                            ok = false,
+                            message = "操作失败: ${t.message ?: t::class.simpleName}",
+                        )
+                    }
+                    auditLogService.record(
+                        source = "web",
+                        type = auditType,
+                        target = "$target value=${req.value} ctx=${req.contexts}",
+                        ok = result.ok,
+                        message = result.message,
+                    )
+                    result
+                },
+            )
+        }
+
+        private fun nodeRowToDto(
+            row: top.zoyn.xkbot.permission.luckperms.NodeRow,
+        ): top.zoyn.xkbot.web.service.NodeRowDto =
+            top.zoyn.xkbot.web.service.NodeRowDto(
+                key = row.key, value = row.value, contexts = row.contexts,
+            )
+
+        /** 把 Web 端 `"TRUE"/"FALSE"/"UNDEFINED"` 字符串解析为 framework Tristate。 */
+        private fun parseTristate(s: String): top.zoyn.xkbot.api.permission.Tristate = when (s.uppercase()) {
+            "TRUE" -> top.zoyn.xkbot.api.permission.Tristate.TRUE
+            "FALSE" -> top.zoyn.xkbot.api.permission.Tristate.FALSE
+            else -> top.zoyn.xkbot.api.permission.Tristate.UNDEFINED
+        }
+
+        private fun actionVerb(tristate: top.zoyn.xkbot.api.permission.Tristate): String = when (tristate) {
+            top.zoyn.xkbot.api.permission.Tristate.TRUE -> "设为 TRUE"
+            top.zoyn.xkbot.api.permission.Tristate.FALSE -> "设为 FALSE"
+            top.zoyn.xkbot.api.permission.Tristate.UNDEFINED -> "取消设置"
         }
 
         private fun buildStatusText(): String {

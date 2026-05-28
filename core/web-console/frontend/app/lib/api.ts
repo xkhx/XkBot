@@ -187,6 +187,38 @@ export interface ExecCommandResult {
   elapsedMs: number
 }
 
+// ----- 权限管理 -----
+
+export type Tristate = "TRUE" | "FALSE" | "UNDEFINED"
+
+export interface NodeRowDto {
+  key: string
+  value: boolean
+  contexts: Record<string, string>
+}
+
+export interface PermissionGroupDto {
+  name: string
+  displayName: string
+  weight: number
+}
+
+export interface PermissionStatusDto {
+  provider: string
+  available: boolean
+}
+
+export interface PermissionActionResult {
+  ok: boolean
+  message: string
+}
+
+export interface SetNodeRequest {
+  node: string
+  value: Tristate
+  contexts?: Record<string, string>
+}
+
 // ----- 操作审计 -----
 
 export interface AuditEntry {
@@ -302,6 +334,49 @@ export async function fetchAudit(opts?: {
   if (opts?.q) params.set("q", opts.q)
   const qs = params.toString()
   return request<AuditEntry[]>(`/api/audit${qs ? `?${qs}` : ""}`)
+}
+
+export async function fetchPermissionStatus(): Promise<PermissionStatusDto> {
+  return request<PermissionStatusDto>("/api/permissions/status")
+}
+
+export async function fetchUserNodes(qq: number): Promise<NodeRowDto[]> {
+  return request<NodeRowDto[]>(`/api/permissions/users/${qq}/nodes`)
+}
+
+export async function setUserNode(
+  qq: number,
+  req: SetNodeRequest,
+): Promise<PermissionActionResult> {
+  return request<PermissionActionResult>(`/api/permissions/users/${qq}/nodes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  })
+}
+
+export async function fetchPermissionGroups(): Promise<PermissionGroupDto[]> {
+  return request<PermissionGroupDto[]>("/api/permissions/groups")
+}
+
+export async function fetchGroupNodes(name: string): Promise<NodeRowDto[]> {
+  return request<NodeRowDto[]>(
+    `/api/permissions/groups/${encodeURIComponent(name)}/nodes`,
+  )
+}
+
+export async function setGroupNode(
+  name: string,
+  req: SetNodeRequest,
+): Promise<PermissionActionResult> {
+  return request<PermissionActionResult>(
+    `/api/permissions/groups/${encodeURIComponent(name)}/nodes`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    },
+  )
 }
 
 /**

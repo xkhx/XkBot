@@ -6,6 +6,7 @@ import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.permission.ContextSet
 import top.zoyn.xkbot.api.permission.LuckPermsNodeMutateEvent
 import top.zoyn.xkbot.api.permission.PermissionCapability
+import top.zoyn.xkbot.api.permission.PermissionGroup
 import top.zoyn.xkbot.api.permission.PermissionProvider
 import top.zoyn.xkbot.api.permission.PermissionSubject
 import top.zoyn.xkbot.api.permission.ProviderEnv
@@ -42,6 +43,22 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     @Volatile
     private var unsetNodeMethod: java.lang.reflect.Method? = null
 
+    /** Web 控制台用：列 user / group 节点；group 写入。 */
+    @Volatile
+    private var listUserNodesDetailedMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var listGroupNamesMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var listGroupNodesDetailedMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var setGroupNodeMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var unsetGroupNodeMethod: java.lang.reflect.Method? = null
+
     /** D-2: LP → framework EventBus 桥接句柄；attach 成功且 env.eventBus 非空时设置。 */
     @Volatile
     private var eventBridgeHandle: AutoCloseable? = null
@@ -76,6 +93,28 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 Map::class.java,
                 String::class.java,
             )
+            listUserNodesDetailedMethod = attached.pluginAny.javaClass.getMethod(
+                "listUserNodesDetailed",
+                UUID::class.java,
+            )
+            listGroupNamesMethod = attached.pluginAny.javaClass.getMethod("listGroupNames")
+            listGroupNodesDetailedMethod = attached.pluginAny.javaClass.getMethod(
+                "listGroupNodesDetailed",
+                String::class.java,
+            )
+            setGroupNodeMethod = attached.pluginAny.javaClass.getMethod(
+                "setGroupNode",
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                Map::class.java,
+            )
+            unsetGroupNodeMethod = attached.pluginAny.javaClass.getMethod(
+                "unsetGroupNode",
+                String::class.java,
+                String::class.java,
+                Map::class.java,
+            )
             env.logger.info(
                 "LuckPerms runtime attached (stage 6b-3: {} 个 jar/root 已挂入 lp-CL；" +
                     "plugin.enable 完成；check / setNode / unsetNode 全部桥接). data-dir={} bootstrap-cl={} plugin-cl={}",
@@ -98,6 +137,11 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             checkPermissionMethod = null
             setNodeMethod = null
             unsetNodeMethod = null
+            listUserNodesDetailedMethod = null
+            listGroupNamesMethod = null
+            listGroupNodesDetailedMethod = null
+            setGroupNodeMethod = null
+            unsetGroupNodeMethod = null
             runCatching { eventBridgeHandle?.close() }
             eventBridgeHandle = null
             env.logger.error(
@@ -118,6 +162,11 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         checkPermissionMethod = null
         setNodeMethod = null
         unsetNodeMethod = null
+        listUserNodesDetailedMethod = null
+        listGroupNamesMethod = null
+        listGroupNodesDetailedMethod = null
+        setGroupNodeMethod = null
+        unsetGroupNodeMethod = null
         logger.debug("LuckPerms provider stop（M6b 完成: disable + 关闭隔离 CL + 解除事件订阅）")
     }
 
@@ -227,6 +276,126 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         }
     }
 
+    // -----------------------------------------------------------------------
+    // Web 控制台权限管理面板：列出 / 编辑用户节点、组列表、组节点
+    //
+    // 这些是 LP 专属能力（noop 给不出来），不进 PermissionProvider SPI。
+    // Web 层按 `is LuckPermsPermissionProvider` 类型检查后调用。
+    // -----------------------------------------------------------------------
+
+    /**
+     * 列出 user 在 NORMAL DataType 下的全部节点。
+     *
+     * runtime=null 时返回空列表（适配 LP attach 失败的退化场景）。
+     */
+    public suspend fun listUserNodes(subject: PermissionSubject): List<NodeRow> {
+        val rt = runtime ?: return emptyList()
+        val method = listUserNodesDetailedMethod ?: return emptyList()
+        val uuid = mapper.uuidOf(subject)
+        return runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val raw = rt.runOnIsolatedClassLoader {
+                method.invoke(rt.pluginAny, uuid) as List<Map<String, Any>>
+            }
+            raw.map(::nodeRowFromMap)
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            logger.warn("LP listUserNodes 失败 subject={} err={}", subject, cause.message, cause)
+            emptyList()
+        }
+    }
+
+    /** 列出所有 group。LP `groupManager` 内部已 load。 */
+    override suspend fun groups(): List<PermissionGroup> {
+        val rt = runtime ?: return emptyList()
+        val method = listGroupNamesMethod ?: return emptyList()
+        return runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val names = rt.runOnIsolatedClassLoader { method.invoke(rt.pluginAny) as List<String> }
+            // LP 的 group 没有 displayName / weight 的统一直接读法（要走每个 group 的 meta），
+            // 这里仅返回 name；前端按需展示，需要 weight 时再扩
+            names.map { PermissionGroup(name = it) }
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            logger.warn("LP groups 失败 err={}", cause.message, cause)
+            emptyList()
+        }
+    }
+
+    /** 列出 group 全部节点。group 不存在时返回空列表。 */
+    public suspend fun listGroupNodes(groupName: String): List<NodeRow> {
+        val rt = runtime ?: return emptyList()
+        val method = listGroupNodesDetailedMethod ?: return emptyList()
+        return runCatching {
+            @Suppress("UNCHECKED_CAST")
+            val raw = rt.runOnIsolatedClassLoader {
+                method.invoke(rt.pluginAny, groupName) as List<Map<String, Any>>
+            }
+            raw.map(::nodeRowFromMap)
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            logger.warn("LP listGroupNodes 失败 group={} err={}", groupName, cause.message, cause)
+            emptyList()
+        }
+    }
+
+    /**
+     * 给 group 写入 / 取消节点。语义对齐 [setNode]：
+     * - [Tristate.TRUE] / [Tristate.FALSE] → setGroupNode
+     * - [Tristate.UNDEFINED] → unsetGroupNode（"取消设置"）
+     *
+     * group 不存在时抛 [IllegalArgumentException]，让 Web 层能区分"找不到组"。
+     */
+    public suspend fun setGroupNode(
+        groupName: String,
+        node: String,
+        value: Tristate,
+        ctx: ContextSet,
+    ) {
+        val rt = runtime
+            ?: throw IllegalStateException("LuckPerms runtime 未 attach；setGroupNode 不可用")
+        val ctxs: Map<String, String> = ctx.toMap()
+        val resultName: String = runCatching {
+            rt.runOnIsolatedClassLoader {
+                when (value) {
+                    Tristate.TRUE -> setGroupNodeMethod!!.invoke(
+                        rt.pluginAny, groupName, node, "TRUE", ctxs,
+                    ) as String
+                    Tristate.FALSE -> setGroupNodeMethod!!.invoke(
+                        rt.pluginAny, groupName, node, "FALSE", ctxs,
+                    ) as String
+                    Tristate.UNDEFINED -> unsetGroupNodeMethod!!.invoke(
+                        rt.pluginAny, groupName, node, ctxs,
+                    ) as String
+                }
+            }
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            throw IllegalStateException("LP setGroupNode 失败 group=$groupName node=$node value=$value", cause)
+        }
+
+        if (resultName == "GROUP_NOT_FOUND") {
+            throw IllegalArgumentException("找不到 LuckPerms 组 \"$groupName\"")
+        }
+
+        when (resultName) {
+            "SUCCESS" -> logger.debug("LP setGroupNode 成功 group={} node={} value={} ctx={}", groupName, node, value, ctxs)
+            else -> logger.debug(
+                "LP setGroupNode 无变化（result={}） group={} node={} value={} ctx={}",
+                resultName, groupName, node, value, ctxs,
+            )
+        }
+    }
+
+    /** 把 lp-CL 返回的 `Map<String, Any>` 解析为 framework 端的 [NodeRow]。 */
+    private fun nodeRowFromMap(m: Map<String, Any>): NodeRow {
+        val key = m["key"] as String
+        val value = m["value"] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val contexts = (m["contexts"] as? Map<String, String>).orEmpty()
+        return NodeRow(key = key, value = value, contexts = contexts)
+    }
+
     /**
      * M6b-3 完成后能确认支持的能力: 
      * - [PermissionCapability.GROUPS] / [PermissionCapability.INHERITANCE]: 
@@ -264,4 +433,17 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         PermissionCapability.WEB_EDITOR -> false
     }
 }
+
+/**
+ * 单条节点的只读快照，给 Web 控制台权限管理面板用。
+ *
+ * @property key 节点 key（如 `xkbot.admin`）
+ * @property value 节点值；LP 节点同时表达"key + true/false"两个维度
+ * @property contexts 上下文键值；空 map 表示全局节点
+ */
+public data class NodeRow(
+    public val key: String,
+    public val value: Boolean,
+    public val contexts: Map<String, String>,
+)
 

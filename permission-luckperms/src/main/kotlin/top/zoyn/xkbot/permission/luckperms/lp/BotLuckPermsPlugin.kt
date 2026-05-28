@@ -280,6 +280,81 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
     }
 
     /**
+     * 列出 user 在 NORMAL DataType 下持有的全部节点，每条带 (key, value, contexts)。
+     *
+     * 跨 CL 安全：返回 `List<Map<String, Any>>`，每个 map 含三键：
+     * - `key`: String，节点 key（如 `xkbot.admin`）
+     * - `value`: Boolean，节点 true/false
+     * - `contexts`: `Map<String, String>`，上下文键值；空 map 表示全局节点
+     *
+     * Web 控制台权限管理页用本方法做"用户节点编辑"的数据源。
+     */
+    fun listUserNodesDetailed(uniqueId: UUID): List<Map<String, Any>> {
+        val user: User = storage.loadUser(uniqueId, null).join()
+        return user.normalData().asSet().map { node -> nodeToMap(node) }
+    }
+
+    /** 列出所有 LP groups 名字。 */
+    fun listGroupNames(): List<String> {
+        // groupManager.getAll() 是已 load 的内存视图；启动时 LP 会从 storage 把所有 group
+        // 加载进来（StandardGroupManager），所以直接读 in-memory 视图即可，无须再 loadAllGroups
+        return groupManager.getAll().keys.sorted()
+    }
+
+    /** 列出 group 全部节点；与 [listUserNodesDetailed] 同款数据形状。 */
+    fun listGroupNodesDetailed(groupName: String): List<Map<String, Any>> {
+        val group = groupManager.getIfLoaded(groupName.lowercase()) ?: return emptyList()
+        return group.normalData().asSet().map { node -> nodeToMap(node) }
+    }
+
+    /**
+     * 给 group 写入节点；与 [setNode] 镜像。
+     *
+     * 不存在的 group 返回 `"GROUP_NOT_FOUND"`，由调用方解析。
+     */
+    fun setGroupNode(groupName: String, node: String, value: String, contexts: Map<String, String>): String {
+        val group = groupManager.getIfLoaded(groupName.lowercase()) ?: return "GROUP_NOT_FOUND"
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val builtNode: Node = Node.builder(node)
+            .value(value == "TRUE")
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = group.setNode(DataType.NORMAL, builtNode, true)
+        storage.saveGroup(group).join()
+        group.cachedData.invalidate()
+        return result.name
+    }
+
+    /** 给 group 删节点；与 [unsetNode] 镜像。 */
+    fun unsetGroupNode(groupName: String, node: String, contexts: Map<String, String>): String {
+        val group = groupManager.getIfLoaded(groupName.lowercase()) ?: return "GROUP_NOT_FOUND"
+        val ctxBuilder = ImmutableContextSet.builder()
+        for ((k, v) in contexts) ctxBuilder.add(k, v)
+        val matcher: Node = Node.builder(node)
+            .value(true)
+            .withContext(ctxBuilder.build())
+            .build()
+        val result = group.unsetNode(DataType.NORMAL, matcher)
+        storage.saveGroup(group).join()
+        group.cachedData.invalidate()
+        return result.name
+    }
+
+    /** 把 LP `Node` 序列化为跨 CL 安全的 `Map<String, Any>`。 */
+    private fun nodeToMap(node: Node): Map<String, Any> {
+        val ctxMap = HashMap<String, String>()
+        for (entry in node.contexts) {
+            ctxMap[entry.key] = entry.value
+        }
+        return mapOf(
+            "key" to node.key,
+            "value" to node.value,
+            "contexts" to ctxMap,
+        )
+    }
+
+    /**
      * 把 framework 命令源包装成 LP 内部 `Sender`，供 M6b-4 `/lp` 命令路径使用。
      *
      * 跨 CL 安全的"值类型边界": 

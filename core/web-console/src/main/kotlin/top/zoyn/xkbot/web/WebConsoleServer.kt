@@ -27,6 +27,7 @@ import top.zoyn.xkbot.web.route.configRoutes
 import top.zoyn.xkbot.web.route.cooldownRoutes
 import top.zoyn.xkbot.web.route.groupRoutes
 import top.zoyn.xkbot.web.route.logRoutes
+import top.zoyn.xkbot.web.route.permissionRoutes
 import top.zoyn.xkbot.web.route.pluginRoutes
 import top.zoyn.xkbot.web.route.statsRoutes
 import top.zoyn.xkbot.web.route.statusRoutes
@@ -38,6 +39,7 @@ import top.zoyn.xkbot.web.service.ConfigService
 import top.zoyn.xkbot.web.service.CooldownService
 import top.zoyn.xkbot.web.service.GroupService
 import top.zoyn.xkbot.web.service.LogStreamService
+import top.zoyn.xkbot.web.service.LuckPermsService
 import top.zoyn.xkbot.web.service.PluginService
 import top.zoyn.xkbot.web.service.StatusService
 
@@ -66,6 +68,7 @@ public class WebConsoleServer(
     private val groupService: GroupService,
     private val commandExecService: CommandExecService,
     private val auditLogService: AuditLogService,
+    private val luckPermsService: LuckPermsService,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -124,6 +127,7 @@ public class WebConsoleServer(
                 groupRoutes(auth, groupService)
                 commandExecRoutes(auth, commandExecService)
                 auditRoutes(auth, auditLogService)
+                permissionRoutes(auth, luckPermsService)
                 if (enableLogStream) {
                     logRoutes(auth, logStream)
                 }

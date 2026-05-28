@@ -7,6 +7,7 @@ export default [
     route("logs", "routes/dashboard/logs.tsx"),
     route("plugins", "routes/dashboard/plugins.tsx"),
     route("groups", "routes/dashboard/groups.tsx"),
+    route("permissions", "routes/dashboard/permissions.tsx"),
     route("cooldowns", "routes/dashboard/cooldowns.tsx"),
     route("exec", "routes/dashboard/exec.tsx"),
     route("audit", "routes/dashboard/audit.tsx"),
