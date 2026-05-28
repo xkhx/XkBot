@@ -1,16 +1,33 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { Loader2, RefreshCw, Users } from "lucide-react"
+import { Loader2, MessageSquare, RefreshCw, Send, Users } from "lucide-react"
 
 import { Card, CardContent } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog"
+import { toast } from "~/components/toast"
+import { cn } from "~/lib/utils"
+import {
   fetchGroupBots,
   fetchGroups,
+  sendGroupMessage,
   UnauthorizedError,
+  type GroupDto,
   type GroupListResult,
 } from "~/lib/api"
+
+/** 与后端 GROUP_MESSAGE_MAX_LEN 对齐。 */
+const MESSAGE_MAX_LEN = 4500
 
 export function meta() {
   return [{ title: "群列表 — XkBot" }]
@@ -186,27 +203,149 @@ export default function GroupsPage() {
       ) : (
         <div className="grid gap-2 md:grid-cols-2">
           {result.groups.map((g) => (
-            <Card key={`${g.botId}-${g.groupId}`}>
-              <CardContent className="flex items-center justify-between gap-3 p-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2">
-                    <h3 className="text-foreground truncate text-sm font-medium">
-                      {g.groupName || "（未命名）"}
-                    </h3>
-                  </div>
-                  <p className="text-muted-foreground font-mono text-xs">
-                    {g.groupId}
-                  </p>
-                </div>
-                <Badge variant="secondary" className="font-mono text-[10px]">
-                  {g.memberCount}
-                  {g.maxMemberCount > 0 ? ` / ${g.maxMemberCount}` : ""}
-                </Badge>
-              </CardContent>
-            </Card>
+            <GroupCard key={`${g.botId}-${g.groupId}`} group={g} />
           ))}
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * 单条群卡片：左边名字+ID+成员数，右边「发送消息」按钮（点击弹 dialog）。
+ *
+ * 把 dialog state 下沉到每张卡片内部，避免父组件维护一个 Map<groupId, openState>。
+ */
+function GroupCard({ group: g }: { group: GroupDto }) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState("")
+  const [sending, setSending] = useState(false)
+
+  async function handleSend() {
+    const trimmed = text.trim()
+    if (!trimmed) {
+      toast.error("消息不能为空")
+      return
+    }
+    if (trimmed.length > MESSAGE_MAX_LEN) {
+      toast.error(`消息过长（最长 ${MESSAGE_MAX_LEN} 字符）`)
+      return
+    }
+    setSending(true)
+    try {
+      const result = await sendGroupMessage(g.botId, g.groupId, trimmed)
+      if (result.ok) {
+        toast.success(
+          result.messageId
+            ? `已发送（messageId=${result.messageId}）`
+            : "已发送",
+        )
+        setText("")
+        setOpen(false)
+      } else {
+        toast.error(result.message)
+      }
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      toast.error((err as Error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardContent className="flex items-center justify-between gap-3 p-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-foreground truncate text-sm font-medium">
+              {g.groupName || "（未命名）"}
+            </h3>
+          </div>
+          <p className="text-muted-foreground font-mono text-xs">{g.groupId}</p>
+        </div>
+        <Badge variant="secondary" className="font-mono text-[10px]">
+          {g.memberCount}
+          {g.maxMemberCount > 0 ? ` / ${g.maxMemberCount}` : ""}
+        </Badge>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setOpen(true)}
+          title="发送消息"
+        >
+          <MessageSquare className="size-3.5" />
+          发送
+        </Button>
+      </CardContent>
+
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              发送到「{g.groupName || g.groupId}」
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="text-muted-foreground font-mono text-xs">
+                Bot {g.botId} → 群 {g.groupId}
+              </span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="flex flex-col gap-2">
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="输入消息内容（仅纯文本）"
+              rows={5}
+              maxLength={MESSAGE_MAX_LEN}
+              autoFocus
+              onKeyDown={(e) => {
+                // Ctrl/Cmd + Enter 快捷发送，符合 IM 类 UI 习惯
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                  e.preventDefault()
+                  if (!sending) handleSend()
+                }
+              }}
+              className={cn(
+                "border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 min-h-24 w-full resize-y rounded-lg border bg-transparent px-2.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-3 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30",
+              )}
+            />
+            <div className="text-muted-foreground flex items-center justify-between text-[10px]">
+              <span>Ctrl/⌘ + Enter 快捷发送</span>
+              <span>
+                {text.length} / {MESSAGE_MAX_LEN}
+              </span>
+            </div>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={sending}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // 阻止 radix 默认关闭，等接口返回再决定开关
+                e.preventDefault()
+                handleSend()
+              }}
+              disabled={sending || !text.trim()}
+              className={cn(
+                "bg-primary text-primary-foreground hover:bg-primary/90",
+              )}
+            >
+              {sending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Send className="size-3.5" />
+              )}
+              发送
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
   )
 }

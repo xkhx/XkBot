@@ -511,6 +511,44 @@ public object BootstrapMain {
                             }
                         }
                     },
+                    sendMessageAction = { botId, groupId, text ->
+                        val bot = context.bots.all().find { it.id == botId }
+                        // 审计 target 截断 200 字符避免长文消息污染审计页
+                        val previewText = if (text.length > 200) "${text.take(200)}…" else text
+                        val auditTarget = "bot=$botId group=$groupId text=$previewText"
+                        val result = if (bot == null) {
+                            top.zoyn.xkbot.web.service.SendGroupMessageResult(false, "找不到 Bot $botId")
+                        } else {
+                            try {
+                                val receipt = bot.client.sendGroupMessage(groupId, text)
+                                top.zoyn.xkbot.web.service.SendGroupMessageResult(
+                                    ok = true,
+                                    message = "已发送",
+                                    messageId = receipt.messageId,
+                                )
+                            } catch (e: UnsupportedOperationException) {
+                                top.zoyn.xkbot.web.service.SendGroupMessageResult(
+                                    false, "当前 Bot 协议不支持 sendGroupMessage: ${e.message}"
+                                )
+                            } catch (t: Throwable) {
+                                logger.warn(
+                                    "Web 控制台发送群消息失败 botId={} groupId={}",
+                                    botId, groupId, t,
+                                )
+                                top.zoyn.xkbot.web.service.SendGroupMessageResult(
+                                    false, "发送失败: ${t.message ?: t::class.simpleName}",
+                                )
+                            }
+                        }
+                        auditLogService.record(
+                            source = "web",
+                            type = "bot.group.message",
+                            target = auditTarget,
+                            ok = result.ok,
+                            message = result.message + (result.messageId?.let { " messageId=$it" } ?: ""),
+                        )
+                        result
+                    },
                 )
                 val commandExecService = top.zoyn.xkbot.web.service.CommandExecService { payload ->
                     val result = executeWebCommand(payload, config.command.prefixes)

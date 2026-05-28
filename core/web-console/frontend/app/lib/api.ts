@@ -176,6 +176,16 @@ export interface GroupListResult {
   groups: GroupDto[]
 }
 
+export interface SendGroupMessageRequest {
+  text: string
+}
+
+export interface SendGroupMessageResult {
+  ok: boolean
+  message: string
+  messageId: string | null
+}
+
 // ----- 命令执行 -----
 
 export interface ExecCommandResult {
@@ -327,6 +337,27 @@ export async function fetchGroupBots(): Promise<number[]> {
 
 export async function fetchGroups(botId: number): Promise<GroupListResult> {
   return request<GroupListResult>(`/api/groups?bot=${botId}`)
+}
+
+/**
+ * 发送群消息（纯文本）。
+ *
+ * 业务结果在 body 中通过 ok/message 表达，HTTP 仍 200；
+ * 仅当 token 失效或参数明显错误才会拿到 4xx。
+ */
+export async function sendGroupMessage(
+  botId: number,
+  groupId: number,
+  text: string,
+): Promise<SendGroupMessageResult> {
+  return request<SendGroupMessageResult>(
+    `/api/groups/${botId}/${groupId}/messages`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    },
+  )
 }
 
 export async function execCommand(payload: string): Promise<ExecCommandResult> {
