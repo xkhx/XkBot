@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import {
+  AlertTriangle,
   Loader2,
   Package,
   Plus,
@@ -15,6 +16,17 @@ import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
 import { Separator } from "~/components/ui/separator"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "~/components/ui/alert-dialog"
 import { cn } from "~/lib/utils"
 import {
   fetchPlugins,
@@ -125,6 +137,26 @@ export default function PluginsPage() {
     setLoadId("")
   }
 
+  /**
+   * 反向依赖图：把每个插件 `depends`（硬依赖）反向填入目标的 dependents 列表。
+   *
+   * 例：A.depends=[B] → dependentMap.B = [A]，表示 B 不能在 A 还在的情况下卸载。
+   * softDepends 不阻止卸载，所以本图不收集；后端 `JarPluginManager.unloadPlugin`
+   * 也只硬拒绝硬依赖被卸载。
+   */
+  const dependentMap = useMemo(() => {
+    const map = new Map<string, string[]>()
+    if (!plugins) return map
+    for (const p of plugins) {
+      for (const dep of p.depends ?? []) {
+        const arr = map.get(dep) ?? []
+        arr.push(p.id)
+        map.set(dep, arr)
+      }
+    }
+    return map
+  }, [plugins])
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
       <header>
@@ -213,6 +245,7 @@ export default function PluginsPage() {
               key={p.id}
               plugin={p}
               busy={busy[p.id]}
+              dependents={dependentMap.get(p.id) ?? []}
               onReload={() =>
                 runAction(p.id, "reload", () => reloadPlugin(p.id))
               }
@@ -230,11 +263,13 @@ export default function PluginsPage() {
 function PluginCard({
   plugin,
   busy,
+  dependents,
   onReload,
   onUnload,
 }: {
   plugin: PluginDto
   busy?: string
+  dependents: string[]
   onReload: () => void
   onUnload: () => void
 }) {
@@ -243,6 +278,8 @@ function PluginCard({
   const softDepends = plugin.softDepends ?? []
   const permissions = plugin.permissions ?? []
   const description = plugin.description ?? ""
+
+  const blockedByDependents = dependents.length > 0
 
   return (
     <Card className="overflow-hidden">
@@ -284,29 +321,30 @@ function PluginCard({
                 <RotateCw className="size-3.5" />
               )}
             </Button>
-            <Button
-              variant="destructive"
-              size="icon-sm"
-              onClick={onUnload}
-              disabled={!!busy}
-              title="卸载插件"
-              aria-label="卸载插件"
-            >
-              {busy === "unload" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="size-3.5" />
-              )}
-            </Button>
+            <UnloadButton
+              plugin={plugin}
+              busy={busy}
+              dependents={dependents}
+              blocked={blockedByDependents}
+              onConfirm={onUnload}
+            />
           </div>
         </div>
 
         {(depends.length > 0 ||
           softDepends.length > 0 ||
-          permissions.length > 0) && (
+          permissions.length > 0 ||
+          dependents.length > 0) && (
           <>
             <Separator className="my-4" />
             <div className="flex flex-col gap-2 text-xs">
+              {dependents.length > 0 && (
+                <DepRow
+                  icon={<AlertTriangle className="size-3 text-amber-500" />}
+                  label="被依赖"
+                  items={dependents}
+                />
+              )}
               {depends.length > 0 && (
                 <DepRow
                   icon={<Package className="size-3" />}
@@ -334,6 +372,70 @@ function PluginCard({
         )}
       </CardContent>
     </Card>
+  )
+}
+
+/**
+ * 卸载按钮 + 二次确认对话框。
+ *
+ * - 被硬依赖时整体 disabled，不允许打开对话框（避免无意义的弹窗 → 失败 → banner 循环）
+ * - 弹窗 Description 展示插件名 / id，提示操作不可逆
+ * - 软依赖只显示 warning，不阻止；硬依赖在 disable 时 title 已经提示原因
+ */
+function UnloadButton({
+  plugin,
+  busy,
+  dependents,
+  blocked,
+  onConfirm,
+}: {
+  plugin: PluginDto
+  busy?: string
+  dependents: string[]
+  blocked: boolean
+  onConfirm: () => void
+}) {
+  const triggerDisabled = !!busy || blocked
+  const triggerTitle = blocked
+    ? `被 ${dependents.join(", ")} 依赖，无法卸载`
+    : "卸载插件"
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button
+          variant="destructive"
+          size="icon-sm"
+          disabled={triggerDisabled}
+          title={triggerTitle}
+          aria-label="卸载插件"
+        >
+          {busy === "unload" ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Trash2 className="size-3.5" />
+          )}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            卸载插件 <span className="font-mono">{plugin.name}</span>?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            <span className="text-muted-foreground font-mono text-xs">
+              {plugin.id} v{plugin.version}
+            </span>
+            <span className="text-foreground/90 mt-2 block">
+              卸载后该插件注册的命令、事件订阅、定时任务、服务都会被回收，需要重新加载才能恢复。
+            </span>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>确认卸载</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
