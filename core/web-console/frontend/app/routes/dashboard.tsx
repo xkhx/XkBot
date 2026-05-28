@@ -15,6 +15,7 @@ import {
 
 import { Button } from "~/components/ui/button"
 import { Separator } from "~/components/ui/separator"
+import { ThemeToggle } from "~/components/theme-toggle"
 import { cn } from "~/lib/utils"
 import { clearToken, getToken } from "~/lib/auth"
 import { fetchStatus, UnauthorizedError, type StatusDto } from "~/lib/api"
@@ -138,15 +139,18 @@ export default function DashboardLayout() {
                 {statusError ? "离线" : status?.running ? "在线" : "等待"}
               </span>
             </div>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={handleLogout}
-              title="登出"
-              aria-label="登出"
-            >
-              <LogOut className="size-3" />
-            </Button>
+            <div className="flex items-center gap-0.5">
+              <ThemeToggle />
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={handleLogout}
+                title="登出"
+                aria-label="登出"
+              >
+                <LogOut className="size-3" />
+              </Button>
+            </div>
           </div>
         </div>
       </aside>

@@ -5,6 +5,7 @@ import { Loader2, Terminal } from "lucide-react"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
 import { Label } from "~/components/ui/label"
+import { ThemeToggle } from "~/components/theme-toggle"
 import { getToken, setToken, clearToken } from "~/lib/auth"
 import { verifyToken, UnauthorizedError } from "~/lib/api"
 
@@ -69,6 +70,11 @@ export default function Login() {
 
   return (
     <div className="bg-background relative flex min-h-svh items-center justify-center px-6">
+      {/* 右上角主题切换 */}
+      <div className="absolute top-4 right-4 z-10">
+        <ThemeToggle />
+      </div>
+
       {/* 背景装饰：极淡的同心圆光晕 + 1px 网格 */}
       <div
         aria-hidden

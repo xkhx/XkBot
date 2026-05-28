@@ -9,14 +9,21 @@ import {
 
 import type { Route } from "./+types/root"
 import "./app.css"
+import { THEME_INIT_SCRIPT } from "~/lib/theme"
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN" className="dark">
+    <html lang="zh-CN">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>XkBot 控制台</title>
+        {/* 主题初始化：在样式表加载前同步设置 <html class="dark">，避免首屏 flash。
+            必须放在 <Meta /> / <Links /> 之前，且禁用 React 的 sanitize（dangerouslySetInnerHTML）。 */}
+        <script
+          // eslint-disable-next-line react/no-danger
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
         <Meta />
         <Links />
       </head>
