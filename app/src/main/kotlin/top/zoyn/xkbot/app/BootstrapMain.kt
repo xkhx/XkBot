@@ -497,6 +497,9 @@ public object BootstrapMain {
                         }
                     },
                 )
+                val commandExecService = top.zoyn.xkbot.web.service.CommandExecService { payload ->
+                    executeWebCommand(payload, config.command.prefixes)
+                }
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
                     port = config.webConsole.port,
@@ -510,6 +513,7 @@ public object BootstrapMain {
                     configService = configService,
                     cooldownService = cooldownService,
                     groupService = groupService,
+                    commandExecService = commandExecService,
                 ).also { it.start() }
             }
 
@@ -662,6 +666,82 @@ public object BootstrapMain {
                     canReconnect = info.canReconnect,
                 )
             }
+        }
+
+        /**
+         * 处理 Web 控制台 `/api/exec` 的命令执行。
+         *
+         * - 复用 [top.zoyn.xkbot.api.command.ConsoleCommandSource]：与控制台 stdin 行为完全一致，
+         *   `hasPermission` 永真（等于 OP）；reply 输出收集到本地 list 而不是 stdout
+         * - 兼容用户带前缀输入：把 `cfg.command.prefixes` 中能匹配上的前缀剥掉一层；多前缀场景
+         *   选第一个匹配的，与 [top.zoyn.xkbot.command.MessageDispatcher] 的剥离逻辑一致
+         * - 失败时把异常 message + 类型作为 errorMessage 返回；不暴露完整 stack trace 给前端
+         */
+        private suspend fun executeWebCommand(
+            payload: String,
+            prefixes: List<String>,
+        ): top.zoyn.xkbot.web.service.ExecCommandResult {
+            val output = mutableListOf<String>()
+            val source = top.zoyn.xkbot.api.command.ConsoleCommandSource(output = { output += it })
+            val cleaned = stripCommandPrefix(payload.trim(), prefixes)
+            val startNanos = System.nanoTime()
+            return try {
+                val result = commandRegistry.execute(cleaned, source)
+                val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L
+                when (result) {
+                    is top.zoyn.xkbot.api.command.ExecuteResult.Executed ->
+                        top.zoyn.xkbot.web.service.ExecCommandResult(
+                            status = "executed",
+                            exitCode = result.exitCode,
+                            output = output.toList(),
+                            elapsedMs = elapsedMs,
+                        )
+                    is top.zoyn.xkbot.api.command.ExecuteResult.NotMatched ->
+                        top.zoyn.xkbot.web.service.ExecCommandResult(
+                            status = "not_matched",
+                            errorMessage = "未匹配到命令: $cleaned",
+                            output = output.toList(),
+                            elapsedMs = elapsedMs,
+                        )
+                    is top.zoyn.xkbot.api.command.ExecuteResult.Cooling ->
+                        top.zoyn.xkbot.web.service.ExecCommandResult(
+                            status = "cooling",
+                            remainMillis = result.remainMillis,
+                            output = output.toList(),
+                            elapsedMs = elapsedMs,
+                        )
+                    is top.zoyn.xkbot.api.command.ExecuteResult.Failed ->
+                        top.zoyn.xkbot.web.service.ExecCommandResult(
+                            status = "failed",
+                            errorMessage = result.cause.message ?: result.cause::class.simpleName,
+                            output = output.toList(),
+                            elapsedMs = elapsedMs,
+                        )
+                }
+            } catch (t: Throwable) {
+                logger.warn("Web 控制台执行命令失败 payload={}", cleaned, t)
+                top.zoyn.xkbot.web.service.ExecCommandResult(
+                    status = "failed",
+                    errorMessage = t.message ?: t::class.simpleName,
+                    output = output.toList(),
+                    elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L,
+                )
+            }
+        }
+
+        /**
+         * 剥离一层用户输入的命令前缀。
+         *
+         * 与 [top.zoyn.xkbot.command.MessageDispatcher] 行为对齐：按 [prefixes] 顺序匹配第一个前缀，
+         * 命中即剥离；都不匹配就原样返回（控制台 stdin 不要求前缀）。
+         */
+        private fun stripCommandPrefix(payload: String, prefixes: List<String>): String {
+            for (p in prefixes) {
+                if (p.isNotEmpty() && payload.startsWith(p)) {
+                    return payload.substring(p.length)
+                }
+            }
+            return payload
         }
 
         private fun buildStatusText(): String {

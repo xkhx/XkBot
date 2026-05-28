@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.web.auth.TokenAuth
 import top.zoyn.xkbot.web.route.botRoutes
+import top.zoyn.xkbot.web.route.commandExecRoutes
 import top.zoyn.xkbot.web.route.configRoutes
 import top.zoyn.xkbot.web.route.cooldownRoutes
 import top.zoyn.xkbot.web.route.groupRoutes
@@ -28,6 +29,7 @@ import top.zoyn.xkbot.web.route.pluginRoutes
 import top.zoyn.xkbot.web.route.statsRoutes
 import top.zoyn.xkbot.web.route.statusRoutes
 import top.zoyn.xkbot.web.service.BotConnectionService
+import top.zoyn.xkbot.web.service.CommandExecService
 import top.zoyn.xkbot.web.service.CommandStatsService
 import top.zoyn.xkbot.web.service.ConfigService
 import top.zoyn.xkbot.web.service.CooldownService
@@ -59,6 +61,7 @@ public class WebConsoleServer(
     private val configService: ConfigService,
     private val cooldownService: CooldownService,
     private val groupService: GroupService,
+    private val commandExecService: CommandExecService,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -98,6 +101,7 @@ public class WebConsoleServer(
                 configRoutes(auth, configService)
                 cooldownRoutes(auth, cooldownService)
                 groupRoutes(auth, groupService)
+                commandExecRoutes(auth, commandExecService)
                 if (enableLogStream) {
                     logRoutes(auth, logStream)
                 }

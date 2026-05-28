@@ -7,6 +7,7 @@ import {
   LogOut,
   Puzzle,
   Settings,
+  SquareTerminal,
   Terminal,
   Timer,
   Users,
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { to: "/dashboard/plugins", label: "插件", icon: Puzzle, end: false },
   { to: "/dashboard/groups", label: "群列表", icon: Users, end: false },
   { to: "/dashboard/cooldowns", label: "冷却", icon: Timer, end: false },
+  { to: "/dashboard/exec", label: "命令", icon: SquareTerminal, end: false },
   { to: "/dashboard/config", label: "配置", icon: Settings, end: false },
 ] as const
 

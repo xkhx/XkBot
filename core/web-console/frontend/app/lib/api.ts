@@ -163,6 +163,17 @@ export interface GroupListResult {
   groups: GroupDto[]
 }
 
+// ----- 命令执行 -----
+
+export interface ExecCommandResult {
+  status: "executed" | "not_matched" | "cooling" | "failed"
+  exitCode?: number | null
+  remainMillis?: number | null
+  errorMessage?: string | null
+  output: string[]
+  elapsedMs: number
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
     ...init,
@@ -245,6 +256,14 @@ export async function fetchGroupBots(): Promise<number[]> {
 
 export async function fetchGroups(botId: number): Promise<GroupListResult> {
   return request<GroupListResult>(`/api/groups?bot=${botId}`)
+}
+
+export async function execCommand(payload: string): Promise<ExecCommandResult> {
+  return request<ExecCommandResult>("/api/exec", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ payload }),
+  })
 }
 
 /**
