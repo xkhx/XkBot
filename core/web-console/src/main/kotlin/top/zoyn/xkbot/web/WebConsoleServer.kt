@@ -18,6 +18,7 @@ import io.ktor.server.websocket.WebSockets
 import io.ktor.http.ContentType
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.web.auth.LoginRateLimiter
 import top.zoyn.xkbot.web.auth.TokenAuth
 import top.zoyn.xkbot.web.route.auditRoutes
 import top.zoyn.xkbot.web.route.botRoutes
@@ -74,6 +75,7 @@ public class WebConsoleServer(
         val effectiveHost = resolveHost()
         warnIfWeakToken()
 
+        val rateLimiter = LoginRateLimiter()
         val auth = TokenAuth(
             expectedToken = adminToken,
             onAuthFailed = { path, remoteAddr ->
@@ -89,6 +91,7 @@ public class WebConsoleServer(
                     )
                 }
             },
+            rateLimiter = rateLimiter,
         )
         val logStream = LogStreamService.instance
 
@@ -153,10 +156,27 @@ public class WebConsoleServer(
 
     private fun warnIfWeakToken() {
         if (adminToken == "change-me") {
-            logger.warn("Web 控制台 adminToken 仍是默认值 'change-me'，生产环境请务必修改")
+            logger.warn(
+                "Web 控制台 adminToken 仍是默认值 'change-me'，生产环境请务必修改。" +
+                    "建议生成方式：openssl rand -hex 32 或 head -c 32 /dev/urandom | base64",
+            )
+            return
         }
-        if (allowRemote && adminToken.length < 16) {
-            logger.warn("Web 控制台允许远程访问但 token 长度不足 16，存在被暴力破解风险")
+        if (adminToken.length < 16) {
+            // 即便仅本地访问，弱 token 也存在 CSRF / 其它本地恶意进程窃取风险
+            logger.warn(
+                "Web 控制台 adminToken 长度仅 {} 字符，存在被暴力破解风险。" +
+                    "建议至少 16 字符，生成方式：openssl rand -hex 32",
+                adminToken.length,
+            )
+            return
+        }
+        if (allowRemote && adminToken.length < 32) {
+            // 远程访问时建议至少 32 字符（约 256 bit 熵）
+            logger.warn(
+                "Web 控制台允许远程访问但 adminToken 长度 {} 字符，建议至少 32 字符以提高熵值",
+                adminToken.length,
+            )
         }
     }
 

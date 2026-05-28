@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 import {
   AlertTriangle,
@@ -27,7 +27,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog"
-import { cn } from "~/lib/utils"
+import { toast } from "~/components/toast"
 import {
   fetchPlugins,
   loadPlugin,
@@ -42,22 +42,13 @@ export function meta() {
   return [{ title: "插件 — XkBot" }]
 }
 
-interface Banner {
-  ok: boolean
-  message: string
-  /** 单调递增的 token，让相同消息也能触发新的渲染 / 自动消失计时。 */
-  token: number
-}
-
 export default function PluginsPage() {
   const navigate = useNavigate()
   const [plugins, setPlugins] = useState<PluginDto[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [banner, setBanner] = useState<Banner | null>(null)
   /** 正在执行的操作映射：key=id，value="reload"/"unload"/"load" */
   const [busy, setBusy] = useState<Record<string, string>>({})
   const [loadId, setLoadId] = useState("")
-  const tokenRef = useRef(0)
 
   async function refresh() {
     try {
@@ -91,20 +82,6 @@ export default function PluginsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate])
 
-  // banner 5 秒自动消失
-  useEffect(() => {
-    if (!banner) return
-    const t = setTimeout(() => {
-      setBanner((cur) => (cur && cur.token === banner.token ? null : cur))
-    }, 5000)
-    return () => clearTimeout(t)
-  }, [banner])
-
-  function showBanner(result: PluginActionResult) {
-    tokenRef.current += 1
-    setBanner({ ok: result.ok, message: result.message, token: tokenRef.current })
-  }
-
   async function runAction(
     id: string,
     action: "load" | "unload" | "reload",
@@ -114,14 +91,15 @@ export default function PluginsPage() {
     setBusy((b) => ({ ...b, [id]: action }))
     try {
       const result = await fn()
-      showBanner(result)
+      if (result.ok) toast.success(result.message)
+      else toast.error(result.message)
       await refresh()
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         navigate("/", { replace: true })
         return
       }
-      showBanner({ ok: false, message: (err as Error).message })
+      toast.error((err as Error).message)
     } finally {
       setBusy((b) => {
         const { [id]: _omit, ...rest } = b
@@ -171,21 +149,6 @@ export default function PluginsPage() {
               : "加载中…"}
         </p>
       </header>
-
-      {/* 操作反馈 banner */}
-      {banner && (
-        <div
-          className={cn(
-            "rounded-md border px-3 py-2 text-sm",
-            banner.ok
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-destructive/30 bg-destructive/10 text-destructive",
-          )}
-          role="status"
-        >
-          {banner.message}
-        </div>
-      )}
 
       {/* 手动加载新插件 */}
       <Card>

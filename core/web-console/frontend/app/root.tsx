@@ -10,6 +10,7 @@ import {
 import type { Route } from "./+types/root"
 import "./app.css"
 import { THEME_INIT_SCRIPT } from "~/lib/theme"
+import { ToastProvider } from "~/components/toast"
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -28,7 +29,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body className="bg-background text-foreground antialiased">
-        {children}
+        <ToastProvider>{children}</ToastProvider>
         <ScrollRestoration />
         <Scripts />
       </body>

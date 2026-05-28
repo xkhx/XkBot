@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useOutletContext, useNavigate } from "react-router"
 import {
   Bot,
@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Separator } from "~/components/ui/separator"
+import { toast } from "~/components/toast"
 import { cn } from "~/lib/utils"
 import { formatUptime } from "~/lib/format"
 import {
@@ -88,12 +89,6 @@ export default function StatusPage() {
     Date.now(),
   )
   const [reconnecting, setReconnecting] = useState<Record<string, boolean>>({})
-  const [reconnectBanner, setReconnectBanner] = useState<{
-    ok: boolean
-    message: string
-    token: number
-  } | null>(null)
-  const reconnectTokenRef = useRef(0)
 
   async function refreshBots() {
     try {
@@ -122,39 +117,20 @@ export default function StatusPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate])
 
-  useEffect(() => {
-    if (!reconnectBanner) return
-    const t = setTimeout(() => {
-      setReconnectBanner((cur) =>
-        cur && cur.token === reconnectBanner.token ? null : cur,
-      )
-    }, 5000)
-    return () => clearTimeout(t)
-  }, [reconnectBanner])
-
   async function handleReconnect(sessionLabel: string) {
     if (reconnecting[sessionLabel]) return
     setReconnecting((s) => ({ ...s, [sessionLabel]: true }))
     try {
       const result = await reconnectBot(sessionLabel)
-      reconnectTokenRef.current += 1
-      setReconnectBanner({
-        ok: result.ok,
-        message: result.message,
-        token: reconnectTokenRef.current,
-      })
+      if (result.ok) toast.success(result.message)
+      else toast.error(result.message)
       await refreshBots()
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         navigate("/", { replace: true })
         return
       }
-      reconnectTokenRef.current += 1
-      setReconnectBanner({
-        ok: false,
-        message: (err as Error).message,
-        token: reconnectTokenRef.current,
-      })
+      toast.error((err as Error).message)
     } finally {
       setReconnecting((s) => {
         const { [sessionLabel]: _omit, ...rest } = s
@@ -177,20 +153,6 @@ export default function StatusPage() {
           </p>
         </div>
       </header>
-
-      {reconnectBanner && (
-        <div
-          className={cn(
-            "rounded-md border px-3 py-2 text-sm",
-            reconnectBanner.ok
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-destructive/30 bg-destructive/10 text-destructive",
-          )}
-          role="status"
-        >
-          {reconnectBanner.message}
-        </div>
-      )}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <MetricCard

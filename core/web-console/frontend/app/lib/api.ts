@@ -6,6 +6,19 @@
 
 import { authHeader, clearToken } from "./auth"
 
+/**
+ * API 服务端基址。
+ *
+ * - 默认空字符串：前后端同源部署（jar 里 SPA + 后端共用 `host:port`）
+ * - 开发场景可在 `.env.local` 设置 `VITE_API_BASE=http://127.0.0.1:8090`
+ *   让 Vite dev server 与 Ktor 后端拆分启动
+ *
+ * 末尾不带斜杠；调用方传相对路径如 `/api/status`，最终请求 URL 为 `${API_BASE}${path}`。
+ */
+export const API_BASE: string = (
+  import.meta.env.VITE_API_BASE as string | undefined
+)?.replace(/\/$/, "") ?? ""
+
 export class UnauthorizedError extends Error {
   constructor() {
     super("Unauthorized")
@@ -187,7 +200,7 @@ export interface AuditEntry {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(path, {
+  const resp = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       ...authHeader(),

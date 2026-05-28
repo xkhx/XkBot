@@ -6,7 +6,7 @@
  */
 
 import { getToken } from "./auth"
-import type { LogEvent } from "./api"
+import { API_BASE, type LogEvent } from "./api"
 
 export interface LogStreamOptions {
   onMessage: (event: LogEvent) => void
@@ -44,8 +44,16 @@ export class LogStream {
 
   private connect() {
     const token = getToken() ?? ""
-    const proto = location.protocol === "https:" ? "wss:" : "ws:"
-    const url = `${proto}//${location.host}/ws/logs?token=${encodeURIComponent(token)}`
+    // 优先用配置的 API_BASE 推 WS host（dev 时拆分前后端）；否则取浏览器当前 location
+    let wsUrl: string
+    if (API_BASE) {
+      // API_BASE 形如 http://127.0.0.1:8090；把 http(s):// 替换为 ws(s)://
+      wsUrl = API_BASE.replace(/^http/, "ws")
+    } else {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:"
+      wsUrl = `${proto}//${location.host}`
+    }
+    const url = `${wsUrl}/ws/logs?token=${encodeURIComponent(token)}`
 
     const ws = new WebSocket(url)
     this.ws = ws

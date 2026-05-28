@@ -20,10 +20,12 @@ import io.ktor.util.AttributeKey
  * @param expectedToken 预期 admin token
  * @param onAuthFailed 鉴权失败回调；可用于审计日志埋点。回调接收
  *  (path, remoteAddr) 两个参数；回调内不应抛异常
+ * @param rateLimiter 可选的速率限制器；非 null 时鉴权失败会计数 + 超限返回 429
  */
 public class TokenAuth(
     private val expectedToken: String,
     private val onAuthFailed: ((path: String, remoteAddr: String) -> Unit)? = null,
+    private val rateLimiter: LoginRateLimiter? = null,
 ) {
 
     public companion object {
@@ -61,15 +63,25 @@ public class TokenAuth(
         return false
     }
 
-    /** 返回 true 表示通过；返回 false 表示已经回写 401，调用方应当短路。 */
+    /** 返回 true 表示通过；返回 false 表示已经回写 401 / 429，调用方应当短路。 */
     public suspend fun verify(call: ApplicationCall): Boolean {
-        if (isValid(call)) return true
-        // 鉴权失败埋点：审计 / 速率限制等都从这里挂钩
-        runCatching {
-            onAuthFailed?.invoke(
-                call.request.path(),
-                call.request.local.remoteAddress,
+        val remoteAddr = call.request.local.remoteAddress
+        // 速率限制：超限直接 429，不查 token，避免给攻击者反馈"token 是否对了"的信号
+        if (rateLimiter != null && rateLimiter.isLimited(remoteAddr)) {
+            call.respond(
+                HttpStatusCode.TooManyRequests,
+                mapOf(
+                    "error" to "Too Many Requests",
+                    "message" to "短时间内鉴权失败次数过多，请稍后重试",
+                ),
             )
+            return false
+        }
+        if (isValid(call)) return true
+        // 鉴权失败：先计数（即便没装 rateLimiter，回调也仍触发审计）
+        rateLimiter?.recordFailure(remoteAddr)
+        runCatching {
+            onAuthFailed?.invoke(call.request.path(), remoteAddr)
         }
         call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Unauthorized", "path" to call.request.path()))
         return false
