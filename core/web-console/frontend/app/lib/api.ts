@@ -174,6 +174,18 @@ export interface ExecCommandResult {
   elapsedMs: number
 }
 
+// ----- 操作审计 -----
+
+export interface AuditEntry {
+  id: number
+  timeMs: number
+  source: string
+  type: string
+  target: string
+  ok: boolean
+  message: string
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
     ...init,
@@ -264,6 +276,19 @@ export async function execCommand(payload: string): Promise<ExecCommandResult> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ payload }),
   })
+}
+
+export async function fetchAudit(opts?: {
+  limit?: number
+  type?: string
+  q?: string
+}): Promise<AuditEntry[]> {
+  const params = new URLSearchParams()
+  if (opts?.limit) params.set("limit", String(opts.limit))
+  if (opts?.type) params.set("type", opts.type)
+  if (opts?.q) params.set("q", opts.q)
+  const qs = params.toString()
+  return request<AuditEntry[]>(`/api/audit${qs ? `?${qs}` : ""}`)
 }
 
 /**

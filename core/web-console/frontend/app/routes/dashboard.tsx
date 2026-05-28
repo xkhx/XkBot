@@ -4,6 +4,7 @@ import {
   Activity,
   ChevronsUpDown,
   FileText,
+  History,
   LogOut,
   Puzzle,
   Settings,
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
   { to: "/dashboard/groups", label: "群列表", icon: Users, end: false },
   { to: "/dashboard/cooldowns", label: "冷却", icon: Timer, end: false },
   { to: "/dashboard/exec", label: "命令", icon: SquareTerminal, end: false },
+  { to: "/dashboard/audit", label: "审计", icon: History, end: false },
   { to: "/dashboard/config", label: "配置", icon: Settings, end: false },
 ] as const
 

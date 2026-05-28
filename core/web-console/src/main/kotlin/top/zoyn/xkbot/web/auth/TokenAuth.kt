@@ -16,8 +16,15 @@ import io.ktor.util.AttributeKey
  * - 不使用 Ktor 的 Authentication 插件，避免引入更多依赖；自己手写一个轻量校验
  * - 静态资源（不在 api 与 ws 路径下的）不走本拦截
  * - WebSocket 升级握手时 Authorization 头通常仍可携带
+ *
+ * @param expectedToken 预期 admin token
+ * @param onAuthFailed 鉴权失败回调；可用于审计日志埋点。回调接收
+ *  (path, remoteAddr) 两个参数；回调内不应抛异常
  */
-public class TokenAuth(private val expectedToken: String) {
+public class TokenAuth(
+    private val expectedToken: String,
+    private val onAuthFailed: ((path: String, remoteAddr: String) -> Unit)? = null,
+) {
 
     public companion object {
         public val ATTR: AttributeKey<TokenAuth> = AttributeKey("xkbot.web.token-auth")
@@ -57,6 +64,13 @@ public class TokenAuth(private val expectedToken: String) {
     /** 返回 true 表示通过；返回 false 表示已经回写 401，调用方应当短路。 */
     public suspend fun verify(call: ApplicationCall): Boolean {
         if (isValid(call)) return true
+        // 鉴权失败埋点：审计 / 速率限制等都从这里挂钩
+        runCatching {
+            onAuthFailed?.invoke(
+                call.request.path(),
+                call.request.local.remoteAddress,
+            )
+        }
         call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Unauthorized", "path" to call.request.path()))
         return false
     }

@@ -351,6 +351,7 @@ public object BootstrapMain {
 
             // 6.6 启动 Web 控制台（可选）
             if (config.webConsole.enabled) {
+                val auditLogService = top.zoyn.xkbot.web.service.AuditLogService()
                 val botInfoProvider: () -> List<top.zoyn.xkbot.web.service.BotInfo> = {
                     buildBotInfos(oneBotAdapter, context.bots.all())
                 }
@@ -364,7 +365,7 @@ public object BootstrapMain {
                     listProvider = botInfoProvider,
                     reconnectAction = { label ->
                         val adapter = oneBotAdapter
-                        if (adapter == null) {
+                        val result = if (adapter == null) {
                             top.zoyn.xkbot.web.service.BotReconnectResult(false, "OneBot 适配器未启用")
                         } else {
                             val r = adapter.reconnect(label)
@@ -373,6 +374,14 @@ public object BootstrapMain {
                                 message = formatReconnectResult(label, r),
                             )
                         }
+                        auditLogService.record(
+                            source = "web",
+                            type = "bot.reconnect",
+                            target = label,
+                            ok = result.ok,
+                            message = result.message,
+                        )
+                        result
                     },
                 )
                 val pluginService = top.zoyn.xkbot.web.service.PluginService(
@@ -392,7 +401,7 @@ public object BootstrapMain {
                     },
                     onLoad = { id ->
                         val pm = pluginManager
-                        if (pm == null) {
+                        val result = if (pm == null) {
                             top.zoyn.xkbot.web.service.PluginActionResult(false, "插件管理器未就绪")
                         } else {
                             val r = pm.loadPlugin(id)
@@ -401,10 +410,12 @@ public object BootstrapMain {
                                 message = formatLoadResult(id, r),
                             )
                         }
+                        auditLogService.record("web", "plugin.load", id, result.ok, result.message)
+                        result
                     },
                     onUnload = { id ->
                         val pm = pluginManager
-                        if (pm == null) {
+                        val result = if (pm == null) {
                             top.zoyn.xkbot.web.service.PluginActionResult(false, "插件管理器未就绪")
                         } else {
                             val r = pm.unloadPlugin(id)
@@ -413,10 +424,12 @@ public object BootstrapMain {
                                 message = formatUnloadResult(id, r),
                             )
                         }
+                        auditLogService.record("web", "plugin.unload", id, result.ok, result.message)
+                        result
                     },
                     onReload = { id ->
                         val pm = pluginManager
-                        if (pm == null) {
+                        val result = if (pm == null) {
                             top.zoyn.xkbot.web.service.PluginActionResult(false, "插件管理器未就绪")
                         } else {
                             val r = pm.reloadPlugin(id)
@@ -425,6 +438,8 @@ public object BootstrapMain {
                                 message = formatReloadResult(id, r),
                             )
                         }
+                        auditLogService.record("web", "plugin.reload", id, result.ok, result.message)
+                        result
                     },
                 )
                 val statsService = top.zoyn.xkbot.web.service.CommandStatsService {
@@ -498,7 +513,22 @@ public object BootstrapMain {
                     },
                 )
                 val commandExecService = top.zoyn.xkbot.web.service.CommandExecService { payload ->
-                    executeWebCommand(payload, config.command.prefixes)
+                    val result = executeWebCommand(payload, config.command.prefixes)
+                    // payload 截断 200 字符防超长污染审计页面
+                    val targetSummary = if (payload.length > 200) "${payload.take(200)}…" else payload
+                    val auditMessage = when (result.status) {
+                        "executed" -> "exit=${result.exitCode} 耗时${result.elapsedMs}ms"
+                        "cooling" -> "冷却中，剩余${result.remainMillis}ms"
+                        else -> result.errorMessage.orEmpty()
+                    }
+                    auditLogService.record(
+                        source = "web",
+                        type = "command.exec",
+                        target = targetSummary,
+                        ok = result.status == "executed",
+                        message = auditMessage,
+                    )
+                    result
                 }
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
@@ -514,7 +544,16 @@ public object BootstrapMain {
                     cooldownService = cooldownService,
                     groupService = groupService,
                     commandExecService = commandExecService,
+                    auditLogService = auditLogService,
                 ).also { it.start() }
+                // 启动事件本身记一条；让审计页打开就有内容
+                auditLogService.record(
+                    source = "system",
+                    type = "framework.start",
+                    target = "XkBot v$VERSION",
+                    ok = true,
+                    message = "Web 控制台已启动 http://${config.webConsole.host}:${config.webConsole.port}",
+                )
             }
 
             // 7. 控制台命令: 注册 plugin 内置命令，启动 stdin reader

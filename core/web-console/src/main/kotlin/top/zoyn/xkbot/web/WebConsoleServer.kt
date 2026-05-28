@@ -19,6 +19,7 @@ import io.ktor.http.ContentType
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.web.auth.TokenAuth
+import top.zoyn.xkbot.web.route.auditRoutes
 import top.zoyn.xkbot.web.route.botRoutes
 import top.zoyn.xkbot.web.route.commandExecRoutes
 import top.zoyn.xkbot.web.route.configRoutes
@@ -28,6 +29,7 @@ import top.zoyn.xkbot.web.route.logRoutes
 import top.zoyn.xkbot.web.route.pluginRoutes
 import top.zoyn.xkbot.web.route.statsRoutes
 import top.zoyn.xkbot.web.route.statusRoutes
+import top.zoyn.xkbot.web.service.AuditLogService
 import top.zoyn.xkbot.web.service.BotConnectionService
 import top.zoyn.xkbot.web.service.CommandExecService
 import top.zoyn.xkbot.web.service.CommandStatsService
@@ -62,6 +64,7 @@ public class WebConsoleServer(
     private val cooldownService: CooldownService,
     private val groupService: GroupService,
     private val commandExecService: CommandExecService,
+    private val auditLogService: AuditLogService,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -71,7 +74,22 @@ public class WebConsoleServer(
         val effectiveHost = resolveHost()
         warnIfWeakToken()
 
-        val auth = TokenAuth(adminToken)
+        val auth = TokenAuth(
+            expectedToken = adminToken,
+            onAuthFailed = { path, remoteAddr ->
+                // 401 经常是 token 过期 / 浏览器无 token 时的"轮询拉数据"，静态资源也会触发；
+                // 只记 path 不在静态前缀里且不是 GET / 的"明显失败"
+                if (path.startsWith("/api/") || path.startsWith("/ws/")) {
+                    auditLogService.record(
+                        source = "web",
+                        type = "auth.fail",
+                        target = "$path from $remoteAddr",
+                        ok = false,
+                        message = "Token 鉴权失败",
+                    )
+                }
+            },
+        )
         val logStream = LogStreamService.instance
 
         engine = embeddedServer(CIO, host = effectiveHost, port = port) {
@@ -102,6 +120,7 @@ public class WebConsoleServer(
                 cooldownRoutes(auth, cooldownService)
                 groupRoutes(auth, groupService)
                 commandExecRoutes(auth, commandExecService)
+                auditRoutes(auth, auditLogService)
                 if (enableLogStream) {
                     logRoutes(auth, logStream)
                 }
