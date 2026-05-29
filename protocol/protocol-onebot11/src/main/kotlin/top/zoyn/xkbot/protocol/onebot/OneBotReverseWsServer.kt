@@ -127,6 +127,13 @@ internal class OneBotReverseWsServer(
         // 非阻塞启动: CIO server 的 start(wait=false) 在内部协程跑，不阻塞调用方
         server.start(wait = false)
         logger.info("OneBot 反向 WS 服务已启动 host={} port={} path={}", host, port, path)
+        if (accessToken.isEmpty() && !isLoopbackHost(host)) {
+            logger.warn(
+                "反向 WS 未配置 access-token 且绑定在非回环地址 {}：将拒绝所有匿名入站连接。" +
+                    "请设置 protocol.onebot.reverse-ws.access-token，或把 host 改为 127.0.0.1 仅本地接入。",
+                host,
+            )
+        }
     }
 
     override fun close() {
@@ -164,12 +171,28 @@ internal class OneBotReverseWsServer(
     }
 
     private fun authorize(session: WebSocketServerSession): Boolean {
-        if (accessToken.isEmpty()) return true
-        val header = session.call.request.header("Authorization")
-        val bearer = header?.removePrefix("Bearer ")?.trim()
-        if (bearer == accessToken) return true
-        val query = session.call.request.queryParameters["access_token"]
-        return query == accessToken
+        if (accessToken.isNotEmpty()) {
+            val header = session.call.request.header("Authorization")
+            val bearer = header?.removePrefix("Bearer ")?.trim()
+            if (bearer == accessToken) return true
+            val query = session.call.request.queryParameters["access_token"]
+            return query == accessToken
+        }
+        // 空 token：仅当服务端绑定在本地回环地址时放行（本地开发便利）；
+        // 绑定公网（0.0.0.0 等）时拒绝匿名连接，避免任何人连入控制机器人。
+        if (isLoopbackHost(host)) return true
+        logger.warn(
+            "[{}] 拒绝匿名反向连接：未配置 access-token 且服务端绑定在非回环地址 {}；" +
+                "公网部署务必设置 protocol.onebot.reverse-ws.access-token",
+            session.call.request.local.remoteAddress, host,
+        )
+        return false
+    }
+
+    /** host 是否本地回环（127.0.0.0/8 或 ::1 或 localhost）。 */
+    private fun isLoopbackHost(h: String): Boolean {
+        val s = h.trim().removePrefix("[").substringBefore("]").substringBefore("%")
+        return s == "localhost" || s == "::1" || s == "0:0:0:0:0:0:0:1" || s.startsWith("127.")
     }
 }
 
