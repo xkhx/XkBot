@@ -37,10 +37,25 @@ public class AccountStore(
 
         /** 用户名校验：3–30 字符，仅 `[a-zA-Z0-9_-]`。 */
         public val USERNAME_REGEX: Regex = Regex("[a-zA-Z0-9_-]{3,30}")
-        public const val MIN_PASSWORD_LEN: Int = 8
+        public const val MIN_PASSWORD_LEN: Int = 10
 
         public const val ROLE_ADMIN: String = "admin"
         public const val ROLE_USER: String = "user"
+
+        /**
+         * 弱密码黑名单。常见前 N 名 + 项目相关弱口令。
+         * 命中即拒；大小写不敏感（[validatePassword] 内部 lowercase 后比对）。
+         */
+        public val WEAK_PASSWORDS: Set<String> = setOf(
+            "password", "password1", "password123",
+            "12345678", "123456789", "1234567890",
+            "qwerty123", "qwertyuiop",
+            "letmein123", "letmeinpls",
+            "admin1234", "adminadmin", "administrator",
+            "iloveyou", "welcome123", "monkey123",
+            "abcd1234", "abcdefgh", "11111111", "00000000",
+            "xkbot1234", "xkbotxkbot", "changeme123", "change-me",
+        )
 
         /** 占位 hash，用于"用户不存在"时跑一次 verify 抹平计时差。 */
         private val DUMMY_HASH: String = PasswordHasher.hash("xkbot-timing-attack-dummy-credential")
@@ -94,6 +109,19 @@ public class AccountStore(
                 stmt.executeUpdate(
                     "CREATE INDEX IF NOT EXISTS idx_xkbot_web_sessions_account " +
                         "ON xkbot_web_sessions(account_id)",
+                )
+                // session id 列：让前端列出/吊销 session 时用 id 而非完整 token，
+                // 避免 token 经接口外泄。老库通过 ALTER 添加；新库已含。
+                // 用 ALTER ... ADD COLUMN IF NOT EXISTS（H2 / PostgreSQL 支持；MySQL 8.0.29+ 支持）。
+                // 老 session 由数据库自动赋值新 id，无需迁移脚本。
+                runCatching {
+                    stmt.executeUpdate(
+                        "ALTER TABLE xkbot_web_sessions ADD COLUMN IF NOT EXISTS id BIGINT AUTO_INCREMENT",
+                    )
+                }
+                stmt.executeUpdate(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_xkbot_web_sessions_id " +
+                        "ON xkbot_web_sessions(id)",
                 )
             }
         }
@@ -214,7 +242,7 @@ public class AccountStore(
      */
     public fun createAccount(username: String, password: String, role: String): Account {
         validateUsername(username)
-        validatePassword(password)
+        validatePassword(username = username, password = password)
         validateRole(role)
         val now = System.currentTimeMillis()
         val hash = PasswordHasher.hash(password)
@@ -295,7 +323,9 @@ public class AccountStore(
      *   token 让本设备保活，其它设备失效）；为 null 时清空全部 session
      */
     public fun updatePassword(id: Long, newPassword: String, keepSessionToken: String?): Boolean {
-        validatePassword(newPassword)
+        // 按 id 查 username 用于"密码不能含用户名"校验；账号不存在时 username 传 null 即跳过该规则
+        val username = getById(id)?.username
+        validatePassword(username = username, password = newPassword)
         val hash = PasswordHasher.hash(newPassword)
         dataSource.connection.use { conn ->
             conn.autoCommit = false
@@ -500,6 +530,77 @@ public class AccountStore(
         }
     }
 
+    /**
+     * 列出指定账号的活跃 session（last_used_at 在 idle 窗口内）。
+     *
+     * 仅返回 `id` 而非 `token`，让前端能列出/吊销而无需暴露完整凭证；id 由数据库自增列产生，
+     * 用 `(id AND account_id)` 双条件做后续 [revokeSessionById] 校验防越权。
+     */
+    public fun listActiveSessions(accountId: Long): List<SessionInfo> {
+        val cutoff = System.currentTimeMillis() - sessionIdleMillis
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                SELECT id, created_at, last_used_at, user_agent, remote_addr
+                FROM xkbot_web_sessions
+                WHERE account_id = ? AND last_used_at >= ?
+                ORDER BY last_used_at DESC
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setLong(1, accountId)
+                ps.setLong(2, cutoff)
+                ps.executeQuery().use { rs ->
+                    val list = mutableListOf<SessionInfo>()
+                    while (rs.next()) {
+                        list += SessionInfo(
+                            id = rs.getLong("id"),
+                            createdAt = rs.getLong("created_at"),
+                            lastUsedAt = rs.getLong("last_used_at"),
+                            userAgent = rs.getString("user_agent"),
+                            remoteAddr = rs.getString("remote_addr"),
+                        )
+                    }
+                    return list
+                }
+            }
+        }
+    }
+
+    /**
+     * 按 token 反查 session 的 id。前端调 GET 列表时拿 id 列表，但要标记"当前设备"，
+     * 需要把当前 session token 反查出 id 再做比对。返回 null = token 不存在或已过期。
+     */
+    public fun lookupSessionId(token: String): Long? {
+        if (token.length !in 32..128) return null
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "SELECT id FROM xkbot_web_sessions WHERE token = ?",
+            ).use { ps ->
+                ps.setString(1, token)
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) return null
+                    return rs.getLong("id")
+                }
+            }
+        }
+    }
+
+    /**
+     * 吊销指定 id 的 session。带 [accountId] 双条件校验：只能删自己的 session，
+     * 防止越权吊销别人的设备登录。返回 true 表示确实删了一条；false 表示不存在或越权。
+     */
+    public fun revokeSessionById(id: Long, accountId: Long): Boolean {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "DELETE FROM xkbot_web_sessions WHERE id = ? AND account_id = ?",
+            ).use { ps ->
+                ps.setLong(1, id)
+                ps.setLong(2, accountId)
+                return ps.executeUpdate() > 0
+            }
+        }
+    }
+
     /** 启动时清一次过期 session。返回清理条数（仅日志用途）。 */
     public fun purgeExpiredSessions(): Int {
         val cutoff = System.currentTimeMillis() - sessionIdleMillis
@@ -539,8 +640,47 @@ public class AccountStore(
     }
 
     private fun validatePassword(password: String) {
+        validatePassword(username = null, password = password)
+    }
+
+    /**
+     * 密码强度校验。规则：
+     * 1. 长度 ≥ [MIN_PASSWORD_LEN]（10 位）
+     * 2. 至少包含两类字符（小写 / 大写 / 数字 / 符号）
+     * 3. 不在 [WEAK_PASSWORDS] 黑名单中（大小写不敏感）
+     * 4. 不能等于用户名 / 不能完全包含用户名（大小写不敏感，仅在 [username] 非 null 时检查）
+     *
+     * **兼容性**：仅在 [createAccount] / [updatePassword] 调用，**不**在 [login] 路径强制；
+     * 已存在的弱密码下次改密时才会被强制升级，避免老用户被锁外面。
+     *
+     * @throws IllegalArgumentException 校验失败时抛出，message 明确指出问题
+     */
+    private fun validatePassword(username: String?, password: String) {
         require(password.length >= MIN_PASSWORD_LEN) {
             "密码长度至少 $MIN_PASSWORD_LEN 位"
+        }
+
+        val classCount = listOf(
+            password.any { it.isLowerCase() },
+            password.any { it.isUpperCase() },
+            password.any { it.isDigit() },
+            password.any { !it.isLetterOrDigit() },
+        ).count { it }
+        require(classCount >= 2) {
+            "密码必须至少包含小写 / 大写 / 数字 / 符号 中的任两类"
+        }
+
+        val lower = password.lowercase()
+        require(lower !in WEAK_PASSWORDS) {
+            "密码过于常见，请换一个不易被猜中的"
+        }
+
+        if (username != null) {
+            val u = username.lowercase()
+            require(u != lower) { "密码不能与用户名相同" }
+            // 仅对 ≥ 4 位用户名做包含检查；短用户名（如 "abc" / "bot"）出现在密码里太常见，
+            // 强制拒绝会让用户难以选合理密码
+            require(u.length < 4 || u !in lower) { "密码不能完全包含用户名" }
         }
     }
 
@@ -569,3 +709,16 @@ public sealed interface LoginResult {
 
 public class DuplicateUsernameException(username: String) :
     RuntimeException("用户名已存在: $username")
+
+/**
+ * 单条 session 的只读快照，用于前端"我的活跃设备"列表。
+ *
+ * **不含 token**：避免凭证经接口外泄；前端用 [id] 做后续吊销操作。
+ */
+public data class SessionInfo(
+    public val id: Long,
+    public val createdAt: Long,
+    public val lastUsedAt: Long,
+    public val userAgent: String?,
+    public val remoteAddr: String?,
+)

@@ -12,6 +12,7 @@ export default [
     route("exec", "routes/dashboard/exec.tsx"),
     route("audit", "routes/dashboard/audit.tsx"),
     route("config", "routes/dashboard/config.tsx"),
+    route("account", "routes/dashboard/account.tsx"),
     route("accounts", "routes/dashboard/accounts.tsx"),
   ]),
 ] satisfies RouteConfig

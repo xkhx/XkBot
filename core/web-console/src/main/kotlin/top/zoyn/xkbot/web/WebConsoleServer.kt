@@ -34,6 +34,7 @@ import top.zoyn.xkbot.web.route.groupRoutes
 import top.zoyn.xkbot.web.route.logRoutes
 import top.zoyn.xkbot.web.route.permissionRoutes
 import top.zoyn.xkbot.web.route.pluginRoutes
+import top.zoyn.xkbot.web.route.sessionRoutes
 import top.zoyn.xkbot.web.route.statsRoutes
 import top.zoyn.xkbot.web.route.statusRoutes
 import top.zoyn.xkbot.web.service.AuditLogService
@@ -75,6 +76,7 @@ public class WebConsoleServer(
     private val auditLogService: AuditLogService,
     private val luckPermsService: LuckPermsService,
     private val ipAllowStore: IpAllowStore,
+    private val auditPersistence: top.zoyn.xkbot.web.service.AuditPersistence? = null,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -146,6 +148,7 @@ public class WebConsoleServer(
                 // auth / accounts 必须最早注册：登录路径自身不要求已登录态
                 authRoutes(auth, accountStore, auditLogService, rateLimiter, ipAllowStore::isAllowed)
                 accountRoutes(auth, accountStore, auditLogService)
+                sessionRoutes(auth, accountStore, auditLogService)
                 statusRoutes(auth, statusService)
                 pluginRoutes(auth, pluginService)
                 statsRoutes(auth, commandStatsService)
@@ -154,7 +157,7 @@ public class WebConsoleServer(
                 cooldownRoutes(auth, cooldownService)
                 groupRoutes(auth, groupService)
                 commandExecRoutes(auth, commandExecService)
-                auditRoutes(auth, auditLogService)
+                auditRoutes(auth, auditLogService, auditPersistence)
                 permissionRoutes(auth, luckPermsService)
                 if (enableLogStream) {
                     logRoutes(auth, logStream)

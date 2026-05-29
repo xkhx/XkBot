@@ -13,6 +13,7 @@ import {
   SquareTerminal,
   Terminal,
   Timer,
+  User,
   UserCog,
   Users,
   UsersRound,
@@ -70,6 +71,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: "/dashboard/exec", label: "命令", icon: SquareTerminal, end: false, requireRole: "admin" },
   { to: "/dashboard/audit", label: "审计", icon: History, end: false },
   { to: "/dashboard/config", label: "配置", icon: Settings, end: false, requireRole: "admin" },
+  { to: "/dashboard/account", label: "我的账号", icon: User, end: false },
   { to: "/dashboard/accounts", label: "账号", icon: UsersRound, end: false, requireRole: "admin" },
 ] as const
 
@@ -314,8 +316,8 @@ function ChangePasswordDialog({
       toast.error("请填写当前密码")
       return
     }
-    if (newPw.length < 8) {
-      toast.error("新密码至少 8 位")
+    if (newPw.length < 10) {
+      toast.error("新密码至少 10 位")
       return
     }
     if (newPw !== confirmPw) {
@@ -366,7 +368,7 @@ function ChangePasswordDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="cp-new">新密码（至少 8 位）</Label>
+            <Label htmlFor="cp-new">新密码（至少 10 位 / 含两类字符）</Label>
             <Input
               id="cp-new"
               type="password"
