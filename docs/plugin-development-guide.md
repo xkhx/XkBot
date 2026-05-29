@@ -108,6 +108,87 @@ class MyPlugin : XkBotPlugin() {
 }
 ```
 
+### 开箱即用的依赖库
+
+插件 ClassLoader 是 **parent-last**，父加载器是框架本身。框架启动时会把全部运行期依赖下载到 `libs/` 并挂上 classpath，**插件运行期能直接访问这些库**。因此下面两类库你都可以直接 import 使用，**不会打进插件 jar，也不需要插件自己下载**。
+
+> 核心原则：凡是框架运行期已提供的库，插件一律用 `compileOnly`（编译期可见、运行期用框架那份）。**绝不要用 `implementation`** 把它们打进插件 jar——重复的库会和框架的版本冲突，可能引发 `LinkageError` / `ClassCastException`。
+
+#### 第一类：`plugin-api` 自动透传（连坐标都不用写）
+
+`compileOnly(project(":api:plugin-api"))`（外部项目 `compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")`）以 `api(...)` 透传，加进 `plugin-api` 一个依赖即全部可用：
+
+| 库 | 版本 | 用途 | 透传来源 |
+|----|------|------|----------|
+| Kotlin stdlib | 2.3.21 | 标准库 | Kotlin 插件自带 |
+| Kotlin reflect | 2.3.21 | 反射（`@Config` 注入依赖它） | Kotlin 插件自带 |
+| kotlinx-coroutines-core | 1.11.0 | 协程（所有 `suspend` 回调、`delay`、`withContext`） | core-api / command-api |
+| kotlinx-serialization-core | 1.10.0 | 序列化核心 + `@Serializable` | core-api |
+| kotlinx-serialization-json | 1.10.0 | JSON 编解码（KV 存对象的推荐方式） | core-api |
+| slf4j-api | 2.0.17 | 日志门面（`logger` 即 SLF4J Logger） | core-api |
+| brigadier | 1.3.10 | 命令解析（`StringArgumentType` 等参数类型） | command-api |
+| exposed-core | 1.0.0 | Exposed ORM 表定义 / DSL | storage-api |
+| exposed-jdbc | 1.0.0 | Exposed JDBC 事务（`transaction {}`） | storage-api |
+
+```kotlin
+// 仅 compileOnly(plugin-api) 即可，这些 import 开箱即用：
+import kotlinx.coroutines.delay
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import com.mojang.brigadier.arguments.StringArgumentType
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+```
+
+#### 第二类：框架运行期提供（声明 `compileOnly` 坐标即可用）
+
+这些库不在 `plugin-api` 的透传链上，但**框架运行期 classpath 已包含**（坐标为原始 Maven 坐标，框架未做 shadow 重定位）。插件只要用 `compileOnly` 声明坐标拿到编译期符号，运行期复用框架的那份，**无需打包、无需额外下载**：
+
+| 库 | 坐标 | 版本 | 用途 |
+|----|------|------|------|
+| kotlinx-serialization-cbor | `org.jetbrains.kotlinx:kotlinx-serialization-cbor` | 1.10.0 | CBOR 二进制序列化 |
+| kotlinx-coroutines-jdk8 | `org.jetbrains.kotlinx:kotlinx-coroutines-jdk8` | 1.11.0 | `CompletableFuture` ↔ 协程互操作 |
+| Ktor Client | `io.ktor:ktor-client-core` / `ktor-client-okhttp` / `ktor-client-websockets` | 3.4.0 | HTTP / WebSocket 客户端（调外部 API） |
+| Ktor Server | `io.ktor:ktor-server-core` / `ktor-server-cio` 等 | 3.4.0 | 内嵌 HTTP 服务端 |
+| Jackson | `com.fasterxml.jackson.core:jackson-databind` 等 | 2.17.1 | JSON / TOML（需要 Jackson 生态时） |
+| Caffeine | `com.github.ben-manes.caffeine:caffeine` | 3.2.0 | 高性能本地缓存 |
+| HikariCP | `com.zaxxer:HikariCP` | 6.3.0 | JDBC 连接池 |
+| H2 | `com.h2database:h2` | 2.4.240 | 内嵌数据库（框架默认库） |
+| Flyway | `org.flywaydb:flyway-core` | 11.20.0 | 数据库迁移 |
+| Hoplite | `com.sksamuel.hoplite:hoplite-core` / `hoplite-hocon` | 2.9.0 | HOCON 配置解析 |
+| Typesafe Config | `com.typesafe:config` | 1.4.3 | HOCON 底层 |
+| commons-text / commons-lang3 | `org.apache.commons:commons-text` / `commons-lang3` | 1.10.0 / 3.12.0 | 字符串 / 通用工具 |
+
+```kotlin
+// build.gradle.kts —— 用 compileOnly 声明坐标，运行期由框架提供
+dependencies {
+    compileOnly(project(":api:plugin-api"))            // 或外部坐标
+    compileOnly("io.ktor:ktor-client-core:3.4.0")      // 例：调外部 HTTP API
+    compileOnly("io.ktor:ktor-client-okhttp:3.4.0")
+    compileOnly("com.github.ben-manes.caffeine:caffeine:3.2.0")
+}
+```
+
+> 完整运行期依赖清单见框架产物里的 `META-INF/xkbot/libs.json`（由 `bootstrap` 模块从版本目录生成）。版本务必与该文件一致，避免编译期符号和运行期实现对不上。
+
+#### 第三类：框架不提供的库，需要自带
+
+上面两类之外的第三方库（如某个小众工具库），框架运行期 classpath 没有，必须由插件自带：用 `implementation(...)` 声明，并通过 [Shadow 插件](https://github.com/GradleUp/shadow) 把它和其传递依赖一起打进插件 jar（fat-jar）。否则运行期会 `ClassNotFoundException` / `NoClassDefFoundError`。
+
+```kotlin
+plugins {
+    id("xkbot.kotlin-conventions")
+    id("com.gradleup.shadow") version "8.3.0"
+}
+dependencies {
+    compileOnly(project(":api:plugin-api"))
+    implementation("com.example:some-small-lib:1.2.3")  // 框架没有，打进 jar
+}
+// 用 shadowJar 产物作为插件 jar
+```
+
+> 打 fat-jar 时**务必只包含框架未提供的库**。把框架已有的库（Ktor、Jackson、coroutines 等）也打进去会造成同名类双份加载，引发难排查的 `LinkageError`。
+
 ---
 
 ## 1. 插件生命周期
@@ -858,14 +939,15 @@ class MyPlugin : XkBotPlugin() {
 
 #### 外部项目
 
+`plugin-api` 以 `api(...)` 透传 Exposed，作为传递依赖随 `plugin-api` 一起进入编译 classpath，通常无需单独声明：
+
 ```kotlin
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")
-    // Exposed（运行期由框架提供，编译期需要声明）
-    compileOnly("org.jetbrains.exposed:exposed-core:1.0.0")
-    compileOnly("org.jetbrains.exposed:exposed-jdbc:1.0.0")
+    compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")  // 已带 exposed-core / exposed-jdbc
 }
 ```
+
+如需锁定具体版本（与框架保持一致），可显式声明 `compileOnly("org.jetbrains.exposed:exposed-core:1.0.0")` / `exposed-jdbc:1.0.0`。运行期由框架提供，切勿用 `implementation` 打进 jar。
 
 #### 定义表
 
