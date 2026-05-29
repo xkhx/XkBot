@@ -49,6 +49,7 @@
 }
 
 :root {
+    color-scheme: light;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -84,6 +85,7 @@
 }
 
 .dark {
+    color-scheme: dark;
     --background: oklch(0.145 0 0);
     --foreground: oklch(0.985 0 0);
     --card: oklch(0.205 0 0);
@@ -187,6 +189,33 @@ html.theme-transition *::after {
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+/*
+ * 主题切换按钮点击旋转：500ms 一圈 360° + 微缩放反馈。
+ * 通过 [data-theme-spin] 属性触发；JS 端在 click 里临时挂上、动画结束后撤掉，
+ * 这样下次点击能再次触发同一动画（CSS animation 不会自然重启）。
+ */
+@keyframes theme-toggle-spin {
+  0% {
+    transform: rotate(0) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(0.85);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+[data-theme-spin] {
+  animation: theme-toggle-spin 500ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme-spin] {
     animation: none;
   }
 }
