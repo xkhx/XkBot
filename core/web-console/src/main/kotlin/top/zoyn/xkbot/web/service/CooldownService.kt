@@ -20,16 +20,42 @@ public data class CooldownRuleDto(
     val activeEntries: List<CooldownEntryDto>,
 )
 
+/** 冷却重置结果，沿用 ok/message 模式。 */
+@Serializable
+public data class CooldownActionResult(
+    val ok: Boolean,
+    val message: String = "",
+)
+
 /**
- * 冷却状态查看服务。
+ * 冷却状态服务：查看 + 重置。
  *
- * 由 [WebConsoleServer] 注入数据源 lambda；lambda 内部一般直接调
- * [top.zoyn.xkbot.api.command.cooldown.CooldownEngine.inspect]，把结果映射为 DTO。
+ * 数据源 / 操作均通过 lambda 注入；[provider] 走
+ * [top.zoyn.xkbot.api.command.cooldown.CooldownEngine.inspect]，三个 reset action 走
+ * 对应的 `resetEntry` / `resetByName` / `resetAll`。
  *
- * 只读：本服务不暴露 reset / drop 之类操作，避免误点。
+ * 重置 action 为 null 时（理论上不会，装配方总会注入）返回 ok=false 兜底。
  */
 public class CooldownService(
     private val provider: () -> List<CooldownRuleDto>,
+    private val resetEntryAction: ((rule: String, keyEncoded: String) -> CooldownActionResult)? = null,
+    private val resetRuleAction: ((rule: String) -> CooldownActionResult)? = null,
+    private val resetAllAction: (() -> CooldownActionResult)? = null,
 ) {
     public fun snapshot(): List<CooldownRuleDto> = provider()
+
+    /** 清单个桶（规则 + keyEncoded）。 */
+    public fun resetEntry(rule: String, keyEncoded: String): CooldownActionResult =
+        resetEntryAction?.invoke(rule, keyEncoded)
+            ?: CooldownActionResult(false, "冷却重置不可用")
+
+    /** 清整条规则的所有桶。 */
+    public fun resetRule(rule: String): CooldownActionResult =
+        resetRuleAction?.invoke(rule)
+            ?: CooldownActionResult(false, "冷却重置不可用")
+
+    /** 清空全部内联冷却。 */
+    public fun resetAll(): CooldownActionResult =
+        resetAllAction?.invoke()
+            ?: CooldownActionResult(false, "冷却重置不可用")
 }

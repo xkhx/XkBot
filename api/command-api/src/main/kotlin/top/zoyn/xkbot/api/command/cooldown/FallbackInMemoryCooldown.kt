@@ -67,6 +67,25 @@ internal class FallbackInMemoryCooldown(
         buckets.clear()
     }
 
+    override fun resetKey(keyEncoded: String): Boolean {
+        // buckets 以 CooldownKey 为 map key；按 encoded 字符串匹配后移除
+        val target = buckets.keys.firstOrNull { it.encoded() == keyEncoded } ?: return false
+        return buckets.remove(target) != null
+    }
+
+    override fun activeEntries(now: Long): List<CooldownEntry> {
+        val windowMs = spec.window.inWholeMilliseconds
+        return buckets.entries.mapNotNull { (key, bucket) ->
+            val remain = bucket.remainMs(now, windowMs)
+            // peek=false（无额度）且窗口未过 → 该桶仍在冷却；remain 是剩余窗口时间
+            if (bucket.peek(now, windowMs)) {
+                null
+            } else {
+                CooldownEntry(keyEncoded = key.encoded(), remainMillis = remain)
+            }
+        }
+    }
+
     private class Bucket(initial: Int, startedAt: Long) {
         private val remaining = AtomicLong(initial.toLong())
         private val windowStart = AtomicLong(startedAt)

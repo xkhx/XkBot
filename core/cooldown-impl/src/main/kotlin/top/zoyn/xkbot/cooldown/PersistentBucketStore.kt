@@ -56,6 +56,24 @@ internal class PersistentBucketStore(
     }
 
     /**
+     * 异步删除单个持久化冷却快照。给"Web 控制台手动重置冷却"用——清掉内存桶后
+     * 同步把 KV 里的快照也删掉，避免重启后被回填复活。
+     *
+     * 与 [scheduleWrite] 共用同 key 的 [Mutex] 串行，避免 delete 与在途 write 乱序。
+     */
+    fun scheduleDelete(kvKey: String) {
+        val job = scope.launch(Dispatchers.IO) {
+            val mutex = mutexes.computeIfAbsent(kvKey) { Mutex() }
+            mutex.withLock {
+                runCatching { kv.remove(kvKey) }
+                    .onFailure { logger.warn("删除冷却快照失败 key={} 原因={}", kvKey, it.message) }
+            }
+        }
+        pending += job
+        job.invokeOnCompletion { pending -= job }
+    }
+
+    /**
      * 按 `cooldown:<name>:` 前缀回填到 [restore]。
      *
      * 阻塞调用: 仅在 [CooldownInstaller.attach] 启动期使用，量不大。

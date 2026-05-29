@@ -482,19 +482,60 @@ public object BootstrapMain {
                     )
                 }
                 val configService = top.zoyn.xkbot.web.service.ConfigService { ConfigDtoMapper.toConfigDto(config) }
-                val cooldownService = top.zoyn.xkbot.web.service.CooldownService {
-                    CooldownEngine.inspect().map { rule ->
-                        top.zoyn.xkbot.web.service.CooldownRuleDto(
-                            name = rule.name,
-                            activeEntries = rule.activeEntries.map { e ->
-                                top.zoyn.xkbot.web.service.CooldownEntryDto(
-                                    keyEncoded = e.keyEncoded,
-                                    remainMillis = e.remainMillis,
-                                )
-                            },
+                val cooldownService = top.zoyn.xkbot.web.service.CooldownService(
+                    provider = {
+                        CooldownEngine.inspect().map { rule ->
+                            top.zoyn.xkbot.web.service.CooldownRuleDto(
+                                name = rule.name,
+                                activeEntries = rule.activeEntries.map { e ->
+                                    top.zoyn.xkbot.web.service.CooldownEntryDto(
+                                        keyEncoded = e.keyEncoded,
+                                        remainMillis = e.remainMillis,
+                                    )
+                                },
+                            )
+                        }
+                    },
+                    resetEntryAction = { rule, keyEncoded ->
+                        val ok = CooldownEngine.resetEntry(rule, keyEncoded)
+                        auditLogService.record(
+                            source = "web",
+                            type = "cooldown.reset.entry",
+                            target = "rule=$rule key=$keyEncoded",
+                            ok = ok,
+                            message = if (ok) "已重置该桶" else "桶不存在或规则未构造",
                         )
-                    }
-                }
+                        top.zoyn.xkbot.web.service.CooldownActionResult(
+                            ok = ok,
+                            message = if (ok) "已重置：$keyEncoded" else "未找到该冷却桶（可能已过期）",
+                        )
+                    },
+                    resetRuleAction = { rule ->
+                        val ok = CooldownEngine.resetByName(rule)
+                        auditLogService.record(
+                            source = "web",
+                            type = "cooldown.reset.rule",
+                            target = "rule=$rule",
+                            ok = ok,
+                            message = if (ok) "已清空该规则全部桶" else "规则未构造（无活跃桶）",
+                        )
+                        top.zoyn.xkbot.web.service.CooldownActionResult(
+                            ok = ok,
+                            message = if (ok) "已清空规则「$rule」的全部冷却" else "该规则当前无活跃桶",
+                        )
+                    },
+                    resetAllAction = {
+                        CooldownEngine.resetAll()
+                        auditLogService.record(
+                            source = "web",
+                            type = "cooldown.reset.all",
+                            target = "all",
+                            ok = true,
+                            message = "已清空全部内联冷却",
+                        )
+                        top.zoyn.xkbot.web.service.CooldownActionResult(true, "已清空全部冷却")
+                    },
+                )
                 val groupService = top.zoyn.xkbot.web.service.GroupService(
                     botsProvider = { context.bots.all().map { it.id } },
                     listAction = { botId ->

@@ -160,6 +160,11 @@ export interface CooldownRuleDto {
   activeEntries: CooldownEntryDto[]
 }
 
+export interface CooldownActionResult {
+  ok: boolean
+  message: string
+}
+
 // ----- 群列表 -----
 
 export interface GroupDto {
@@ -329,6 +334,36 @@ export async function fetchConfig(): Promise<ConfigDto> {
 
 export async function fetchCooldowns(): Promise<CooldownRuleDto[]> {
   return request<CooldownRuleDto[]>("/api/cooldowns")
+}
+
+/** 清单个冷却桶（rule + keyEncoded 定位）。 */
+export async function resetCooldownEntry(
+  rule: string,
+  keyEncoded: string,
+): Promise<CooldownActionResult> {
+  return request<CooldownActionResult>("/api/cooldowns/reset-entry", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rule, keyEncoded }),
+  })
+}
+
+/** 清整条规则的全部冷却桶。 */
+export async function resetCooldownRule(
+  rule: string,
+): Promise<CooldownActionResult> {
+  return request<CooldownActionResult>("/api/cooldowns/reset-rule", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rule }),
+  })
+}
+
+/** 清空全部内联冷却。 */
+export async function resetCooldownAll(): Promise<CooldownActionResult> {
+  return request<CooldownActionResult>("/api/cooldowns/reset-all", {
+    method: "POST",
+  })
 }
 
 export async function fetchGroupBots(): Promise<number[]> {

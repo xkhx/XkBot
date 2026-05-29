@@ -130,9 +130,24 @@ public object CooldownEngine {
     /**
      * 清空指定规则名的桶缓存。配置层调 [applyOverrides] 后，对受影响的规则名调本方法
      * 让下一次访问按新合并的 spec 重新构造桶。
+     *
+     * @return true 表示确实存在并清掉了该规则的桶；false 表示该规则名当前没有被构造过
      */
-    public fun resetByName(name: String) {
-        specCooldowns.remove(name)?.runCatching { resetAll() }
+    public fun resetByName(name: String): Boolean {
+        return specCooldowns.remove(name)?.also { runCatching { it.resetAll() } } != null
+    }
+
+    /**
+     * 清空指定规则下的单个桶（按 [Cooldown.activeEntries] 暴露的 `keyEncoded` 定位）。
+     *
+     * 与 [resetByName] 的区别：本方法只清规则内的一个 key（如"用户 123 的冷却"），
+     * 规则桶本身保留，其它 key 不受影响。
+     *
+     * @return true 表示确实清掉了一个存在的桶；false 表示规则名不存在 / key 不存在 / 实现不支持
+     */
+    public fun resetEntry(name: String, keyEncoded: String): Boolean {
+        val cooldown = specCooldowns[name] ?: return false
+        return cooldown.resetKey(keyEncoded)
     }
 
     /**

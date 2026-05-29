@@ -73,6 +73,19 @@ public interface Cooldown {
     public fun resetAll()
 
     /**
+     * 清空单个桶（按 [activeEntries] 返回的 `keyEncoded` 定位）。
+     *
+     * 给 Web 控制台 / 诊断脚本"精确解除某用户 / 某群的冷却"用。
+     *
+     * 默认实现返回 false（不支持），让 [FallbackInMemoryCooldown] / 测试 stub / 第三方
+     * 实现都不必强制 override。完整实现见 `core/cooldown-impl/CaffeineCooldown`。
+     *
+     * @param keyEncoded 由 [activeEntries] 暴露的稳定 key 字符串（如 `u:123` / `g:456`）
+     * @return true 表示确实清掉了一个存在的桶；false 表示桶不存在或实现不支持
+     */
+    public fun resetKey(keyEncoded: String): Boolean = false
+
+    /**
      * 列出当前所有 active 桶（剩余时间 > 0）的只读快照，给 Web 控制台 / 诊断脚本展示用。
      *
      * 默认实现返回空列表，让 [FallbackInMemoryCooldown] / 测试 stub / 第三方实现都不必

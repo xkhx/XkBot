@@ -93,6 +93,19 @@ internal class CaffeineCooldown(
     }
 
     /**
+     * 清空单个桶。先看缓存里是否存在该 key（不存在直接 false，避免误报成功），
+     * 再 invalidate；persistent 规则同步删 KV 快照，避免重启被回填复活。
+     */
+    override fun resetKey(keyEncoded: String): Boolean {
+        val existed = cache.asMap().containsKey(keyEncoded)
+        cache.invalidate(keyEncoded)
+        if (spec.persistent && store != null) {
+            store.scheduleDelete(PersistentBucketStore.keyFor(spec.name, keyEncoded))
+        }
+        return existed
+    }
+
+    /**
      * 列出所有剩余时间 > 0 的 active 桶快照。
      *
      * 直接读 Caffeine 的 `asMap()`：复杂度 O(n)，桶数被 `maximumSize=10_000` 兜底，

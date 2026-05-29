@@ -1,13 +1,29 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
-import { Loader2, Timer } from "lucide-react"
+import { Loader2, Timer, Trash2, X } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
+import { Button } from "~/components/ui/button"
 import { Separator } from "~/components/ui/separator"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "~/components/ui/alert-dialog"
+import { toast } from "~/components/toast"
 import { cn } from "~/lib/utils"
 import {
   fetchCooldowns,
+  resetCooldownAll,
+  resetCooldownEntry,
+  resetCooldownRule,
   UnauthorizedError,
   type CooldownRuleDto,
 } from "~/lib/api"
@@ -28,30 +44,34 @@ export default function CooldownsPage() {
   const [now, setNow] = useState(() => Date.now())
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
+  async function load() {
+    try {
+      const list = await fetchCooldowns()
+      setSnap({ rules: list, fetchedAt: Date.now() })
+      setError(null)
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      setError((err as Error).message)
+    }
+  }
+
   // 5 秒拉一次
   useEffect(() => {
     let cancelled = false
-    async function load() {
-      try {
-        const list = await fetchCooldowns()
-        if (cancelled) return
-        setSnap({ rules: list, fetchedAt: Date.now() })
-        setError(null)
-      } catch (err) {
-        if (cancelled) return
-        if (err instanceof UnauthorizedError) {
-          navigate("/", { replace: true })
-          return
-        }
-        setError((err as Error).message)
-      }
+    async function tick() {
+      if (cancelled) return
+      await load()
     }
-    load()
-    const id = setInterval(load, 5000)
+    tick()
+    const id = setInterval(tick, 5000)
     return () => {
       cancelled = true
       clearInterval(id)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate])
 
   // 1 秒本地 tick 让倒计时实时减小
@@ -64,19 +84,61 @@ export default function CooldownsPage() {
 
   const totalActive = snap?.rules.reduce((sum, r) => sum + r.activeEntries.length, 0) ?? 0
 
+  async function handleResetAll() {
+    try {
+      const r = await resetCooldownAll()
+      if (r.ok) toast.success(r.message || "已清空全部冷却")
+      else toast.error(r.message)
+      await load()
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      toast.error((err as Error).message)
+    }
+  }
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
-      <header>
-        <h1 className="text-foreground flex items-center gap-2 text-2xl font-semibold tracking-tight">
-          <Timer className="size-5" /> 冷却状态
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          {snap
-            ? `当前 ${snap.rules.length} 条规则、${totalActive} 个活跃桶`
-            : error
-              ? "加载失败"
-              : "加载中…"}
-        </p>
+      <header className="flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-foreground flex items-center gap-2 text-2xl font-semibold tracking-tight">
+            <Timer className="size-5" /> 冷却状态
+          </h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {snap
+              ? `当前 ${snap.rules.length} 条规则、${totalActive} 个活跃桶`
+              : error
+                ? "加载失败"
+                : "加载中…"}
+          </p>
+        </div>
+        {snap && snap.rules.length > 0 && (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" size="sm">
+                <Trash2 className="size-3.5" />
+                清空全部
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>清空全部冷却？</AlertDialogTitle>
+                <AlertDialogDescription>
+                  会立即解除所有规则、所有用户/群的冷却限制。该操作不可撤销，
+                  但不影响规则配置本身。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>取消</AlertDialogCancel>
+                <AlertDialogAction onClick={handleResetAll}>
+                  确认清空
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
       </header>
 
       {snap === null ? (
@@ -112,6 +174,7 @@ export default function CooldownsPage() {
               rule={rule}
               now={now}
               fetchedAt={snap.fetchedAt}
+              onChanged={load}
             />
           ))}
         </div>
@@ -124,12 +187,46 @@ function RuleCard({
   rule,
   now,
   fetchedAt,
+  onChanged,
 }: {
   rule: CooldownRuleDto
   now: number
   fetchedAt: number
+  onChanged: () => Promise<void>
 }) {
+  const navigate = useNavigate()
   const isAnonymous = rule.name.startsWith("anon-")
+
+  async function handleResetRule() {
+    try {
+      const r = await resetCooldownRule(rule.name)
+      if (r.ok) toast.success(r.message || "已清空该规则")
+      else toast.error(r.message)
+      await onChanged()
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      toast.error((err as Error).message)
+    }
+  }
+
+  async function handleResetEntry(keyEncoded: string) {
+    try {
+      const r = await resetCooldownEntry(rule.name, keyEncoded)
+      if (r.ok) toast.success(r.message || "已重置")
+      else toast.error(r.message)
+      await onChanged()
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      toast.error((err as Error).message)
+    }
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
@@ -141,9 +238,35 @@ function RuleCard({
             </Badge>
           )}
         </div>
-        <Badge variant="secondary" className="font-mono text-[10px]">
-          {rule.activeEntries.length} 个桶
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" className="font-mono text-[10px]">
+            {rule.activeEntries.length} 个桶
+          </Badge>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" size="xs" title="清空该规则全部桶">
+                <Trash2 className="size-3 text-destructive" />
+                清空规则
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  清空规则「{rule.name}」的全部冷却？
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  会解除该规则下所有用户/群的冷却，共 {rule.activeEntries.length} 个桶。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>取消</AlertDialogCancel>
+                <AlertDialogAction onClick={handleResetRule}>
+                  确认清空
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
       </CardHeader>
       <Separator />
       <CardContent className="p-0">
@@ -163,7 +286,18 @@ function RuleCard({
                 <span className="font-mono text-sm" title={entry.keyEncoded}>
                   {entry.keyEncoded}
                 </span>
-                <RemainBadge millis={live} />
+                <div className="flex items-center gap-2">
+                  <RemainBadge millis={live} />
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title="解除该桶冷却"
+                    aria-label="解除该桶冷却"
+                    onClick={() => handleResetEntry(entry.keyEncoded)}
+                  >
+                    <X className="size-3 text-destructive" />
+                  </Button>
+                </div>
               </li>
             )
           })}

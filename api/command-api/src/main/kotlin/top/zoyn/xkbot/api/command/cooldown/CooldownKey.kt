@@ -53,3 +53,22 @@ public infix fun CooldownKey.and(other: CooldownKey): CooldownKey = when (this) 
     is CompositeKey -> CompositeKey(parts + other)
     else -> CompositeKey(listOf(this, other))
 }
+
+/**
+ * 把 [CooldownKey] 序列化为稳定字符串，作为 Caffeine cache / fallback 内存桶 / KV 的统一 key，
+ * 也是 [Cooldown.activeEntries] 暴露给 Web 控制台的 `keyEncoded` 与 [Cooldown.resetKey] 的入参格式。
+ *
+ * 形如：`u:123` / `g:456` / `b:789` / `*` / `s:custom` / `c:[u:123|g:456]`
+ *
+ * 放在 command-api（而非 cooldown-impl）是为了让 [FallbackInMemoryCooldown] 与
+ * `CaffeineCooldown` 用同一份编码，保证查看 / 重置在两种实现下行为一致。
+ * 仅供框架内部使用，插件不应依赖此格式。
+ */
+public fun CooldownKey.encoded(): String = when (this) {
+    is UserKey -> "u:$qq"
+    is GroupKey -> "g:$groupId"
+    is BotKey -> "b:$botId"
+    GlobalKey -> "*"
+    is StringKey -> "s:$value"
+    is CompositeKey -> "c:[" + parts.joinToString("|") { it.encoded() } + "]"
+}

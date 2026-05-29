@@ -451,6 +451,47 @@ class CommandCooldownIntegrationTest {
         assertEquals(2, executed.get())
     }
 
+    @Test
+    fun `resetEntry 清掉单个桶后该 key 可立刻再次执行`() = runBlocking {
+        val executed = AtomicInteger(0)
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("rekey") {
+                cooldown { user(60.seconds, capacity = 1, name = "reset-entry-rule") }
+                executes { _ -> executed.incrementAndGet(); SINGLE_SUCCESS }
+            }
+        )
+        // 用两个不同用户的群消息源造两个桶
+        val userA = groupSource(groupId = 9L, userId = 111L)
+        val userB = groupSource(groupId = 9L, userId = 222L)
+
+        assertTrue(registry.execute("rekey", userA) is ExecuteResult.Executed)
+        assertTrue(registry.execute("rekey", userB) is ExecuteResult.Executed)
+        // 都进入冷却
+        assertTrue(registry.execute("rekey", userA) is ExecuteResult.Cooling)
+        assertTrue(registry.execute("rekey", userB) is ExecuteResult.Cooling)
+
+        // 只清 userA 的桶（u:111）
+        assertTrue(
+            CooldownEngine.resetEntry("reset-entry-rule", "u:111"),
+            "resetEntry 应返回 true",
+        )
+        // userA 能立刻再执行，userB 仍冷却
+        assertTrue(
+            registry.execute("rekey", userA) is ExecuteResult.Executed,
+            "清掉 u:111 后 userA 应可再次执行",
+        )
+        assertTrue(
+            registry.execute("rekey", userB) is ExecuteResult.Cooling,
+            "userB 的桶未清，应仍冷却",
+        )
+    }
+
+    @Test
+    fun `resetEntry 对不存在的规则或 key 返回 false`() = runBlocking {
+        assertEquals(false, CooldownEngine.resetEntry("no-such-rule", "u:1"))
+    }
+
     // ---------- helpers ----------
 
     private fun privateSource(userId: Long = 7L): CommandSource {

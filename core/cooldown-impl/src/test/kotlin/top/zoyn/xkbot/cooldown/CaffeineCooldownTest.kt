@@ -171,6 +171,49 @@ class CaffeineCooldownTest {
         Thread.sleep(20)
         assertTrue(cd.activeEntries().isEmpty(), "桶过期后应被过滤掉")
     }
+
+    @Test
+    fun `resetKey 清掉指定桶 其它桶不受影响`() = runBlocking {
+        val seq = AtomicInteger(1)
+        val spec = CooldownSpec(
+            name = "reset-key-test",
+            window = 60.seconds,
+            capacity = 1,
+            strategy = CooldownStrategy.FIXED_WINDOW,
+            persistent = false,
+            keyExtractor = { _ -> UserKey(seq.getAndIncrement().toLong()) },
+            coolingHandler = null,
+        )
+        val cd = CaffeineCooldown(spec)
+        // 造 3 个桶：u:1 / u:2 / u:3
+        cd.commit(source())
+        cd.commit(source())
+        cd.commit(source())
+        assertEquals(3, cd.activeEntries().size)
+
+        // 清掉 u:2
+        assertTrue(cd.resetKey("u:2"), "u:2 存在应返回 true")
+        val remaining = cd.activeEntries().map { it.keyEncoded }.toSet()
+        assertEquals(setOf("u:1", "u:3"), remaining, "应只剩 u:1 / u:3")
+    }
+
+    @Test
+    fun `resetKey 对不存在的桶返回 false`() = runBlocking {
+        val spec = CooldownSpec(
+            name = "reset-miss",
+            window = 60.seconds,
+            capacity = 1,
+            strategy = CooldownStrategy.FIXED_WINDOW,
+            persistent = false,
+            keyExtractor = { CooldownKey.string("only") },
+            coolingHandler = null,
+        )
+        val cd = CaffeineCooldown(spec)
+        cd.commit(source())
+        assertEquals(false, cd.resetKey("s:nonexistent"), "不存在的 key 应返回 false")
+        // 已存在的桶仍在
+        assertEquals(1, cd.activeEntries().size)
+    }
 }
 
 private fun Int.toDuration() = kotlin.time.Duration.parse("${this}ms")
