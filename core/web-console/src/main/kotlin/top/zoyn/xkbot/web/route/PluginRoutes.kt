@@ -27,7 +27,7 @@ public fun Route.pluginRoutes(auth: TokenAuth, pluginService: PluginService) {
     }
 
     post("/api/plugins/{id}/load") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val id = call.parameters["id"]
         if (id.isNullOrBlank()) {
             call.respond(HttpStatusCode.BadRequest, PluginActionResult(false, "缺少插件 id"))
@@ -37,7 +37,7 @@ public fun Route.pluginRoutes(auth: TokenAuth, pluginService: PluginService) {
     }
 
     post("/api/plugins/{id}/unload") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val id = call.parameters["id"]
         if (id.isNullOrBlank()) {
             call.respond(HttpStatusCode.BadRequest, PluginActionResult(false, "缺少插件 id"))
@@ -47,7 +47,7 @@ public fun Route.pluginRoutes(auth: TokenAuth, pluginService: PluginService) {
     }
 
     post("/api/plugins/{id}/reload") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val id = call.parameters["id"]
         if (id.isNullOrBlank()) {
             call.respond(HttpStatusCode.BadRequest, PluginActionResult(false, "缺少插件 id"))

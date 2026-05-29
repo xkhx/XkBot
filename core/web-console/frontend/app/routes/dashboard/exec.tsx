@@ -20,6 +20,7 @@ import {
   UnauthorizedError,
   type ExecCommandResult,
 } from "~/lib/api"
+import { useRequireAdmin } from "~/lib/useRequireAdmin"
 
 export function meta() {
   return [{ title: "命令 — XkBot" }]
@@ -41,6 +42,7 @@ let nextEntryId = 1
 
 export default function ExecPage() {
   const navigate = useNavigate()
+  const me = useRequireAdmin()
   const [input, setInput] = useState("")
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<HistoryEntry[]>([])
@@ -144,6 +146,19 @@ export default function ExecPage() {
         setInput(inputStack[next])
       }
     }
+  }
+
+  if (!me) {
+    return (
+      <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
+        <Card>
+          <CardContent className="flex items-center justify-center gap-2 py-16">
+            <Loader2 className="size-4 animate-spin" />
+            <span className="text-muted-foreground text-sm">加载中…</span>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
   return (

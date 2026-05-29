@@ -22,6 +22,7 @@ import top.zoyn.xkbot.web.account.AccountStore
 import top.zoyn.xkbot.web.auth.IpAllowStore
 import top.zoyn.xkbot.web.auth.LoginRateLimiter
 import top.zoyn.xkbot.web.auth.TokenAuth
+import top.zoyn.xkbot.web.auth.stripPort
 import top.zoyn.xkbot.web.route.accountRoutes
 import top.zoyn.xkbot.web.route.auditRoutes
 import top.zoyn.xkbot.web.route.authRoutes
@@ -212,6 +213,13 @@ public class WebConsoleServer(
         call: io.ktor.server.application.ApplicationCall,
         path: String,
     ) {
+        // IP 白名单闸门：静态资源 / SPA 主页不走 token 鉴权，必须在这里独立校验，
+        // 否则名单外来源能直接拿到 index.html（业务 /api、/ws 已在各自路由 verify 内校验）。
+        val ip = stripPort(call.request.local.remoteAddress)
+        if (!ipAllowStore.isAllowed(ip)) {
+            call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Forbidden"))
+            return
+        }
         if (path.startsWith("/api/") || path.startsWith("/ws/")) {
             call.respond(HttpStatusCode.NotFound)
             return

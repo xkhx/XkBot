@@ -25,7 +25,7 @@ public fun Route.botRoutes(auth: TokenAuth, botService: BotConnectionService) {
     }
 
     post("/api/bots/{label}/reconnect") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val label = call.parameters["label"]
         if (label.isNullOrBlank()) {
             call.respond(HttpStatusCode.BadRequest, BotReconnectResult(false, "缺少连接 sessionLabel"))

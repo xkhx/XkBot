@@ -45,7 +45,7 @@ public fun Route.permissionRoutes(auth: TokenAuth, service: LuckPermsService) {
     }
 
     post("/api/permissions/users/{qq}/nodes") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val qq = call.parameters["qq"]?.toLongOrNull()
         if (qq == null) {
             call.respond(HttpStatusCode.BadRequest, PermissionActionResult(false, "qq 必须是数字"))
@@ -75,7 +75,7 @@ public fun Route.permissionRoutes(auth: TokenAuth, service: LuckPermsService) {
     }
 
     post("/api/permissions/users/{qq}/inheritance") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val qq = call.parameters["qq"]?.toLongOrNull()
         if (qq == null) {
             call.respond(HttpStatusCode.BadRequest, PermissionActionResult(false, "qq 必须是数字"))
@@ -110,7 +110,7 @@ public fun Route.permissionRoutes(auth: TokenAuth, service: LuckPermsService) {
     }
 
     post("/api/permissions/groups/{name}/nodes") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val name = call.parameters["name"]
         if (name.isNullOrBlank()) {
             call.respond(HttpStatusCode.BadRequest, PermissionActionResult(false, "缺少 group name"))
@@ -140,7 +140,7 @@ public fun Route.permissionRoutes(auth: TokenAuth, service: LuckPermsService) {
     }
 
     post("/api/permissions/groups/{name}/inheritance") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val name = call.parameters["name"]
         if (name.isNullOrBlank()) {
             call.respond(HttpStatusCode.BadRequest, PermissionActionResult(false, "缺少 group name"))

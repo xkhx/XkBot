@@ -67,9 +67,9 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: "/dashboard/groups", label: "群列表", icon: Users, end: false },
   { to: "/dashboard/permissions", label: "权限", icon: ShieldCheck, end: false },
   { to: "/dashboard/cooldowns", label: "冷却", icon: Timer, end: false },
-  { to: "/dashboard/exec", label: "命令", icon: SquareTerminal, end: false },
+  { to: "/dashboard/exec", label: "命令", icon: SquareTerminal, end: false, requireRole: "admin" },
   { to: "/dashboard/audit", label: "审计", icon: History, end: false },
-  { to: "/dashboard/config", label: "配置", icon: Settings, end: false },
+  { to: "/dashboard/config", label: "配置", icon: Settings, end: false, requireRole: "admin" },
   { to: "/dashboard/accounts", label: "账号", icon: UsersRound, end: false, requireRole: "admin" },
 ] as const
 

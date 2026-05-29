@@ -14,10 +14,13 @@ import top.zoyn.xkbot.web.service.ExecCommandRequest
  *
  * Body: `{"payload": "plugin list"}`（不需要带 `/` 前缀）。
  * 业务结果统一 200，结构化输出在 body 里；只有鉴权失败 / payload 缺失时返回 400。
+ *
+ * **权限**：执行路径走 `ConsoleCommandSource`，`hasPermission` 永真 = OP 权限，
+ * 因此**必须 admin** 才能调用，否则普通用户即可执行任意控制台命令（等效 RCE）。
  */
 public fun Route.commandExecRoutes(auth: TokenAuth, service: CommandExecService) {
     post("/api/exec") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val req = try {
             call.receive<ExecCommandRequest>()
         } catch (t: Throwable) {

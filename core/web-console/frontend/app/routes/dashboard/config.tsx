@@ -11,6 +11,7 @@ import {
   UnauthorizedError,
   type ConfigDto,
 } from "~/lib/api"
+import { useRequireAdmin } from "~/lib/useRequireAdmin"
 
 export function meta() {
   return [{ title: "配置 — XkBot" }]
@@ -18,10 +19,12 @@ export function meta() {
 
 export default function ConfigPage() {
   const navigate = useNavigate()
+  const me = useRequireAdmin()
   const [config, setConfig] = useState<ConfigDto | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!me) return
     let cancelled = false
     async function load() {
       try {
@@ -45,7 +48,20 @@ export default function ConfigPage() {
       cancelled = true
       clearInterval(id)
     }
-  }, [navigate])
+  }, [navigate, me])
+
+  if (!me) {
+    return (
+      <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
+        <Card>
+          <CardContent className="flex items-center justify-center gap-2 py-16">
+            <Loader2 className="size-4 animate-spin" />
+            <span className="text-muted-foreground text-sm">加载中…</span>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">

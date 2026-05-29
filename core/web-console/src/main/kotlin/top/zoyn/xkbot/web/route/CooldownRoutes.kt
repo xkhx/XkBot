@@ -36,7 +36,7 @@ public fun Route.cooldownRoutes(auth: TokenAuth, cooldownService: CooldownServic
     }
 
     post("/api/cooldowns/reset-entry") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val req = try {
             call.receive<ResetCooldownEntryRequest>()
         } catch (t: Throwable) {
@@ -51,7 +51,7 @@ public fun Route.cooldownRoutes(auth: TokenAuth, cooldownService: CooldownServic
     }
 
     post("/api/cooldowns/reset-rule") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val req = try {
             call.receive<ResetCooldownRuleRequest>()
         } catch (t: Throwable) {
@@ -66,7 +66,7 @@ public fun Route.cooldownRoutes(auth: TokenAuth, cooldownService: CooldownServic
     }
 
     post("/api/cooldowns/reset-all") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         call.respond(cooldownService.resetAll())
     }
 }

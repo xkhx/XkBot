@@ -27,6 +27,10 @@ const TYPE_FILTERS: Array<{ label: string; value: string }> = [
   { label: "插件", value: "plugin." },
   { label: "命令", value: "command." },
   { label: "Bot", value: "bot." },
+  { label: "账号", value: "account." },
+  { label: "权限", value: "permission." },
+  { label: "冷却", value: "cooldown." },
+  { label: "IP 白名单", value: "web.ip." },
   { label: "鉴权", value: "auth." },
   { label: "系统", value: "framework." },
 ]

@@ -46,7 +46,7 @@ public fun Route.groupRoutes(auth: TokenAuth, groupService: GroupService) {
     }
 
     post("/api/groups/{botId}/{groupId}/messages") {
-        if (!auth.verify(call)) return@post
+        if (!auth.verifyAdmin(call)) return@post
         val botId = call.parameters["botId"]?.toLongOrNull()
         val groupId = call.parameters["groupId"]?.toLongOrNull()
         if (botId == null || groupId == null) {
