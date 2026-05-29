@@ -29,6 +29,7 @@ import top.zoyn.xkbot.plugin.PluginLoadResult
 import top.zoyn.xkbot.plugin.PluginReloadResult
 import top.zoyn.xkbot.plugin.PluginUnloadResult
 import top.zoyn.xkbot.protocol.onebot.OneBotAdapter
+import top.zoyn.xkbot.protocol.onebot.SendRateLimitOptions
 import top.zoyn.xkbot.storage.HikariStorageService
 import java.nio.file.Files
 import java.nio.file.Path
@@ -311,10 +312,17 @@ public object BootstrapMain {
                     parentScope = context.scope,
                     botRegistry = context.bots,
                 )
+                // 发送限流（按账号独立的令牌桶；仅作用于 send_* 类动作）
+                val rateLimit = SendRateLimitOptions(
+                    enabled = onebot.sendRateLimit.enabled,
+                    perSecond = onebot.sendRateLimit.perSecond,
+                    burst = onebot.sendRateLimit.burst,
+                )
                 if (onebot.forwardWs.enabled) {
                     adapter.addForwardWs(
                         url = onebot.forwardWs.url,
                         accessToken = onebot.forwardWs.accessToken,
+                        rateLimit = rateLimit,
                     )
                 }
                 if (onebot.reverseWs.enabled) {
@@ -323,6 +331,7 @@ public object BootstrapMain {
                         port = onebot.reverseWs.port,
                         path = onebot.reverseWs.path,
                         accessToken = onebot.reverseWs.accessToken,
+                        rateLimit = rateLimit,
                     )
                 }
                 adapter.start()

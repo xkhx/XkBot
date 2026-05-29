@@ -40,13 +40,18 @@ public class OneBotAdapter(
     override val id: String = "onebot11"
 
     /** 添加一条正向 WS 客户端连接。链式 API。 */
-    public fun addForwardWs(url: String, accessToken: String): OneBotAdapter {
+    public fun addForwardWs(
+        url: String,
+        accessToken: String,
+        rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
+    ): OneBotAdapter {
         check(!started) { "OneBotAdapter 已启动，不能再添加连接" }
         connections += OneBotForwardWsClient(
             url = url,
             accessToken = accessToken,
             eventBus = eventBus,
             parentScope = parentScope,
+            rateLimit = rateLimit,
         )
         return this
     }
@@ -57,6 +62,7 @@ public class OneBotAdapter(
         port: Int,
         path: String,
         accessToken: String,
+        rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
     ): OneBotAdapter {
         check(!started) { "OneBotAdapter 已启动，不能再添加连接" }
         connections += OneBotReverseWsServer(
@@ -66,6 +72,7 @@ public class OneBotAdapter(
             accessToken = accessToken,
             eventBus = eventBus,
             parentScope = parentScope,
+            rateLimit = rateLimit,
         )
         return this
     }

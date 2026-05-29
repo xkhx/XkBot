@@ -186,6 +186,24 @@ export default function ConfigPage() {
             />
           </SectionCard>
 
+          <SectionCard title="协议 - OneBot 发送限流" path="protocol.onebot.sendRateLimit">
+            <Row
+              label="enabled"
+              value={config.protocol.onebot.sendRateLimit.enabled}
+              path="protocol.onebot.sendRateLimit.enabled"
+            />
+            <Row
+              label="perSecond"
+              value={config.protocol.onebot.sendRateLimit.perSecond}
+              path="protocol.onebot.sendRateLimit.perSecond"
+            />
+            <Row
+              label="burst"
+              value={config.protocol.onebot.sendRateLimit.burst}
+              path="protocol.onebot.sendRateLimit.burst"
+            />
+          </SectionCard>
+
           <SectionCard title="Web 控制台" path="webConsole">
             <Row label="enabled" value={config.webConsole.enabled} path="webConsole.enabled" />
             <Row label="host" value={config.webConsole.host} path="webConsole.host" />

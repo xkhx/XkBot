@@ -64,6 +64,7 @@ internal class OneBotReverseWsServer(
     private val accessToken: String,
     private val eventBus: EventBus,
     parentScope: CoroutineScope? = null,
+    private val rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
 ) : OneBotConnection {
 
     private val logger = LoggerFactory.getLogger(OneBotReverseWsServer::class.java)
@@ -161,6 +162,7 @@ internal class OneBotReverseWsServer(
             mergedFlow = mergedFlow,
             onSelfIdResolved = { lastBotId = it },
             onHeartbeat = { lastHeartbeatMs = System.currentTimeMillis() },
+            rateLimit = rateLimit,
         )
         activeInboundCount++
         try {
@@ -208,6 +210,7 @@ private class ReverseConnection(
     private val mergedFlow: MutableSharedFlow<BotPresence>,
     private val onSelfIdResolved: (Long) -> Unit = {},
     private val onHeartbeat: () -> Unit = {},
+    private val rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
 ) : OneBotActionSender {
 
     private val logger = LoggerFactory.getLogger(ReverseConnection::class.java)
@@ -216,7 +219,14 @@ private class ReverseConnection(
     private val seq = AtomicLong()
 
     private val currentBot = MutableStateFlow<Bot?>(null)
-    private val client: BotClient = OneBotBotClient(this)
+    // 每条入站连接（= 一个账号）独立限流；启用时 sender 包一层 RateLimitedActionSender（仅节流 send_*）。
+    private val client: BotClient = OneBotBotClient(
+        if (rateLimit.enabled) {
+            RateLimitedActionSender(this, SendRateLimiter(rateLimit.perSecond, rateLimit.burst, sessionLabel))
+        } else {
+            this
+        },
+    )
 
     suspend fun run() {
         // selfId 优先来自 header

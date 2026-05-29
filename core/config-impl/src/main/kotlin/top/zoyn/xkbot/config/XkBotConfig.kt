@@ -63,6 +63,26 @@ public data class ProtocolConfig(
 public data class OneBotConfig(
     val forwardWs: ForwardWsConfig = ForwardWsConfig(),
     val reverseWs: ReverseWsConfig = ReverseWsConfig(),
+    val sendRateLimit: SendRateLimitConfig = SendRateLimitConfig(),
+)
+
+/**
+ * OneBot 消息发送限流（按账号独立的令牌桶）。
+ *
+ * 仅作用于 `send_*` 类动作（发送消息 / 合并转发），查询与管理动作不受影响。
+ * 排队不丢弃：令牌不足时 [acquire] 会挂起等待，消息只是被延迟发出。
+ *
+ * 默认开启 + 温和值（每秒 5 条、突发 10 条），适用于多数场景；批量群发场景可调高，
+ * 自家私服或测试可设 [enabled] = false 关闭。
+ *
+ * @property enabled 是否启用限流；false 时零开销直通
+ * @property perSecond 每秒平均允许发送条数，必须 > 0
+ * @property burst 允许的突发条数（令牌桶容量），至少 1
+ */
+public data class SendRateLimitConfig(
+    val enabled: Boolean = true,
+    val perSecond: Double = 5.0,
+    val burst: Int = 10,
 )
 
 public data class ForwardWsConfig(

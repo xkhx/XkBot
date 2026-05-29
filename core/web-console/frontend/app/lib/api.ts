@@ -119,6 +119,11 @@ export interface ConfigDto {
         path: string
         accessToken: string
       }
+      sendRateLimit: {
+        enabled: boolean
+        perSecond: number
+        burst: number
+      }
     }
   }
   webConsole: {

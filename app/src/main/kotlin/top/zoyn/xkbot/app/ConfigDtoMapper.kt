@@ -53,6 +53,11 @@ internal object ConfigDtoMapper {
                         path = cfg.protocol.onebot.reverseWs.path,
                         accessToken = mask(cfg.protocol.onebot.reverseWs.accessToken),
                     ),
+                    sendRateLimit = top.zoyn.xkbot.web.service.SendRateLimitDto(
+                        enabled = cfg.protocol.onebot.sendRateLimit.enabled,
+                        perSecond = cfg.protocol.onebot.sendRateLimit.perSecond,
+                        burst = cfg.protocol.onebot.sendRateLimit.burst,
+                    ),
                 ),
             ),
             webConsole = top.zoyn.xkbot.web.service.WebConsoleDto(

@@ -56,6 +56,7 @@ internal class OneBotForwardWsClient(
     private val accessToken: String,
     private val eventBus: EventBus,
     parentScope: CoroutineScope? = null,
+    rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
 ) : OneBotConnection, OneBotActionSender {
 
     private val logger = LoggerFactory.getLogger(OneBotForwardWsClient::class.java)
@@ -86,8 +87,15 @@ internal class OneBotForwardWsClient(
     @Volatile
     private var currentSession: WebSocketSession? = null
 
-    /** 内部 BotClient 单例: 构造一次就复用，所有 sendAction 都走当前 [currentSession]。 */
-    private val client: BotClient = OneBotBotClient(this)
+    /** 内部 BotClient 单例: 构造一次就复用，所有 sendAction 都走当前 [currentSession]。
+     *  启用发送限流时，sender 包一层 [RateLimitedActionSender]（仅节流 send_* 动作）。 */
+    private val client: BotClient = OneBotBotClient(
+        if (rateLimit.enabled) {
+            RateLimitedActionSender(this, SendRateLimiter(rateLimit.perSecond, rateLimit.burst, "forward:$url"))
+        } else {
+            this
+        },
+    )
 
     override val sessionLabel: String = "forward:$url"
     override val botFlow: Flow<BotPresence> = botPresenceFlow.asSharedFlow()

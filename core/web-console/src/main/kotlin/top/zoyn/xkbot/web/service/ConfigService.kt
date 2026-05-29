@@ -73,6 +73,7 @@ public data class ProtocolDto(
 public data class OneBotDto(
     val forwardWs: ForwardWsDto,
     val reverseWs: ReverseWsDto,
+    val sendRateLimit: SendRateLimitDto,
 )
 
 @Serializable
@@ -90,6 +91,13 @@ public data class ReverseWsDto(
     val port: Int,
     val path: String,
     val accessToken: String,
+)
+
+@Serializable
+public data class SendRateLimitDto(
+    val enabled: Boolean,
+    val perSecond: Double,
+    val burst: Int,
 )
 
 @Serializable
