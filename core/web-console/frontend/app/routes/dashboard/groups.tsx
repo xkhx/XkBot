@@ -273,13 +273,14 @@ function GroupCard({ group: g }: { group: GroupDto }) {
           {g.maxMemberCount > 0 ? ` / ${g.maxMemberCount}` : ""}
         </Badge>
         <Button
-          variant="outline"
+          variant="default"
           size="sm"
           onClick={() => setOpen(true)}
           title="发送消息"
+          className="shrink-0"
         >
           <MessageSquare className="size-3.5" />
-          发送
+          发送消息
         </Button>
       </CardContent>
 
