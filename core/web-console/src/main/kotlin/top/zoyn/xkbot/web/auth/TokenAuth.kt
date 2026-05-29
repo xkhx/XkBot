@@ -11,6 +11,19 @@ import top.zoyn.xkbot.web.account.AccountStore
 import java.util.concurrent.ConcurrentHashMap
 
 /**
+ * 鉴权失败原因，供 audit log 区分场景：
+ *
+ * - [IP_NOT_ALLOWED]：来源 IP 不在白名单，被第一道防线 403 拦下。这种条目通常来自
+ *   公网扫描器，不构成实际安全风险（白名单已挡住）；运营在审计页可直接过滤掉
+ * - [TOKEN_INVALID]：来源 IP 通过白名单，但 token 缺失 / 过期 / 不存在，401 拦下。
+ *   这种条目更值得关注：可能是用户 token 过期，也可能是有人在白名单内尝试爆破
+ */
+public enum class AuthFailReason {
+    IP_NOT_ALLOWED,
+    TOKEN_INVALID,
+}
+
+/**
  * Session 鉴权 + 公网防护。
  *
  * 校验 `Authorization: Bearer <token>` 头或 `?token=<token>` query；token 通过
@@ -29,8 +42,10 @@ import java.util.concurrent.ConcurrentHashMap
  * - 审计回调做 (ip, path) 去重降噪，避免扫描器刷屏淹没真实告警
  *
  * @param accountStore 账号 / 会话存储
- * @param onAuthFailed 鉴权失败回调；可用于审计日志埋点。回调接收 (path, ip) 两个参数；
- *  回调内不应抛异常。已做降噪：同一 (ip, path) 在 [auditDedupMillis] 内只回调一次
+ * @param onAuthFailed 鉴权失败回调；可用于审计日志埋点。回调接收 (path, ip, reason) 三个参数；
+ *  回调内不应抛异常。已做降噪：同一 (ip, path, reason) 在 [auditDedupMillis] 内只回调一次。
+ *  `reason` 区分白名单拒绝 ([AuthFailReason.IP_NOT_ALLOWED]) 与 token 校验失败
+ *  ([AuthFailReason.TOKEN_INVALID])，便于运营在审计页过滤
  * @param onIpBanned IP 被封禁瞬间的回调（首次跨过封禁阈值时触发），用于打安全告警
  * @param rateLimiter 可选的速率限制器；非 null 时鉴权失败会计数 + 超限 / 封禁返回 429
  * @param ipAllowChecker IP 白名单校验：返回 true 表示放行。默认 `{ true }`（不启用）。
@@ -40,7 +55,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 public class TokenAuth(
     private val accountStore: AccountStore,
-    private val onAuthFailed: ((path: String, ip: String) -> Unit)? = null,
+    private val onAuthFailed: ((path: String, ip: String, reason: AuthFailReason) -> Unit)? = null,
     private val onIpBanned: ((ip: String) -> Unit)? = null,
     private val rateLimiter: LoginRateLimiter? = null,
     private val ipAllowChecker: (String) -> Boolean = { true },
@@ -81,7 +96,7 @@ public class TokenAuth(
 
         // 1. IP 白名单：不在名单内直接 403，连 token / 限流都不暴露
         if (!ipAllowChecker(ip)) {
-            maybeAudit(call.request.path(), ip)
+            maybeAudit(call.request.path(), ip, AuthFailReason.IP_NOT_ALLOWED)
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Forbidden"))
             return false
         }
@@ -105,7 +120,7 @@ public class TokenAuth(
         if (banned) {
             runCatching { onIpBanned?.invoke(ip) }
         }
-        maybeAudit(call.request.path(), ip)
+        maybeAudit(call.request.path(), ip, AuthFailReason.TOKEN_INVALID)
         call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Unauthorized", "path" to call.request.path()))
         return false
     }
@@ -127,19 +142,19 @@ public class TokenAuth(
     }
 
     /**
-     * 审计降噪：同一 (ip, path) 在 [auditDedupMillis] 内只回调一次。
-     * 避免扫描器对几十个端点连续打 401 把审计页刷爆、淹没真实异常。
+     * 审计降噪：同一 (ip, path, reason) 在 [auditDedupMillis] 内只回调一次。
+     * 避免扫描器对几十个端点连续打 401 / 403 把审计页刷爆、淹没真实异常。
      */
-    private fun maybeAudit(path: String, ip: String) {
+    private fun maybeAudit(path: String, ip: String, reason: AuthFailReason) {
         val cb = onAuthFailed ?: return
-        val key = "$ip|$path"
+        val key = "$ip|$path|${reason.name}"
         val now = System.currentTimeMillis()
         val last = lastAuditAt[key]
         if (last != null && now - last < auditDedupMillis) return
         lastAuditAt[key] = now
         // 简单防膨胀：条目过多时清空（扫描器会打很多不同 path）
         if (lastAuditAt.size > 4096) lastAuditAt.clear()
-        runCatching { cb(path, ip) }
+        runCatching { cb(path, ip, reason) }
     }
 
     /**

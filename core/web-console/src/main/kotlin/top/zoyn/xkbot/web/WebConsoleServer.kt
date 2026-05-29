@@ -97,16 +97,22 @@ public class WebConsoleServer(
         val rateLimiter = LoginRateLimiter()
         val auth = TokenAuth(
             accountStore = accountStore,
-            onAuthFailed = { path, ip ->
-                // 401 经常是 token 过期 / 浏览器无 token 时的"轮询拉数据"，静态资源也会触发；
-                // 只记 path 在 api / ws 前缀下的"明显失败"。TokenAuth 已对 (ip,path) 做降噪聚合。
+            onAuthFailed = { path, ip, reason ->
+                // 401 / 403 经常是 token 过期 / 浏览器无 token 时的"轮询拉数据"，静态资源也会触发；
+                // 只记 path 在 api / ws 前缀下的"明显失败"。TokenAuth 已对 (ip, path, reason) 做降噪聚合。
                 if (path.startsWith("/api/") || path.startsWith("/ws/")) {
+                    val (auditType, auditMsg) = when (reason) {
+                        top.zoyn.xkbot.web.auth.AuthFailReason.IP_NOT_ALLOWED ->
+                            "auth.deny" to "IP 不在白名单，已 403 拒绝"
+                        top.zoyn.xkbot.web.auth.AuthFailReason.TOKEN_INVALID ->
+                            "auth.fail" to "Token 鉴权失败"
+                    }
                     auditLogService.record(
                         source = "web",
-                        type = "auth.fail",
+                        type = auditType,
                         target = "$path from $ip",
                         ok = false,
-                        message = "Token 鉴权失败",
+                        message = auditMsg,
                     )
                 }
             },
