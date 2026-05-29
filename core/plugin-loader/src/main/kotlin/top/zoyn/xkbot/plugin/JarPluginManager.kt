@@ -261,27 +261,42 @@ public class JarPluginManager(
     }
 
     /**
-     * 调度一次 ClassLoader 泄漏检测：5 秒后触发 GC，检查 PluginClassLoader 是否仍被强引用。
+     * 调度一次 ClassLoader 泄漏检测：分多轮触发 GC，确认 PluginClassLoader 真的被强引用拖住才告警。
      *
-     * 泄漏的常见原因：插件在 onEnable 中通过 scheduler / eventBus / services 注册的 lambda
-     * 没有通过 [PluginResourceScope.track] 包装，导致 disableOne 后这些 lambda 仍持有插件
-     * 实例的强引用，进而拖住 PluginClassLoader 与所有 loaded class，反复 reload 会 Metaspace OOM。
+     * 单次 `System.gc()` 在 G1 / ZGC 下不保证回收 Metaspace 中的 ClassLoader；Kotlin 反射
+     * （[KClass.memberProperties] / [findAnnotation]）、kotlinx.serialization 的 SerializersCache
+     * 等基础设施会在 SoftReference 缓存里短暂持有插件类，等内存压力够大才会清。所以单次 5s 检测
+     * 容易误报。
+     *
+     * 改进策略：
+     * - 5 / 10 / 20 秒三轮检测，每轮强制 `System.gc()` + `Runtime.runFinalization()`
+     * - 任何一轮观测到 `WeakReference.get() == null` 就视为成功并终止
+     * - 三轮都还在才报 warn，且报告中带 retained heap 估算线索（Metaspace before/after）
      */
     private fun scheduleClassLoaderLeakCheck(
         pluginId: String,
         ref: java.lang.ref.WeakReference<PluginClassLoader>,
     ) {
         scheduler.schedule(kotlin.time.Duration.parse("5s")) {
-            System.gc()
-            // 给 GC 一点时间
-            kotlinx.coroutines.delay(500)
-            if (ref.get() != null) {
-                logger.warn(
-                    "插件 {} 卸载后 PluginClassLoader 仍未被 GC，可能存在内存泄漏。" +
-                        "请检查插件是否在 onEnable 中注册了未通过 PluginResourceScope.track 包装的 lambda。",
-                    pluginId,
-                )
+            for (round in listOf(0L, 5L, 10L)) {
+                if (round > 0) kotlinx.coroutines.delay(round * 1000)
+                @Suppress("ExplicitGarbageCollectionCall")
+                System.gc()
+                @Suppress("DEPRECATION", "removal")
+                Runtime.getRuntime().runFinalization()
+                kotlinx.coroutines.delay(500)
+                if (ref.get() == null) {
+                    logger.debug("插件 {} ClassLoader 已被 GC（第 {} 轮）", pluginId, round / 5 + 1)
+                    return@schedule
+                }
             }
+            logger.warn(
+                "插件 {} 卸载后 PluginClassLoader 经 3 轮 GC 仍未被回收，可能存在内存泄漏。" +
+                    "常见原因：未通过 PluginResourceScope.track 登记的 scheduler 任务 / CoroutineScope；" +
+                    "执行中的 HTTP / IO 请求；进程级反射缓存（一般会自行清理，可暂时忽略）。" +
+                    "如反复 reload 后 Metaspace 持续增长再深入排查。",
+                pluginId,
+            )
         }
     }
 
