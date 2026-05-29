@@ -1,0 +1,1 @@
+function h(f){const s=Math.floor(f/1e3),t=Math.floor(s/86400),n=Math.floor(s%86400/3600),r=Math.floor(s%3600/60),c=s%60,o=[];return t>0&&o.push(`${t}天`),(n>0||t>0)&&o.push(`${n}时`),o.push(`${r}分`),t===0&&n===0&&o.push(`${c}秒`),o.join(" ")}export{h as f};

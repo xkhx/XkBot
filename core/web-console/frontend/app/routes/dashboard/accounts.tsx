@@ -365,8 +365,8 @@ function CreateAccountButton({ onCreated }: { onCreated: () => Promise<void> }) 
       toast.error("用户名仅允许字母 / 数字 / _ / -，长度 3–30")
       return
     }
-    if (password.length < 8) {
-      toast.error("密码至少 8 位")
+    if (password.length < 10) {
+      toast.error("密码至少 10 位")
       return
     }
     setSubmitting(true)
@@ -423,7 +423,7 @@ function CreateAccountButton({ onCreated }: { onCreated: () => Promise<void> }) 
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="至少 8 位"
+              placeholder="至少 10 位 / 含两类字符"
               disabled={submitting}
             />
           </div>
@@ -479,8 +479,8 @@ function ResetPasswordDialog({
   }
 
   async function submit() {
-    if (newPw.length < 8) {
-      toast.error("新密码至少 8 位")
+    if (newPw.length < 10) {
+      toast.error("新密码至少 10 位")
       return
     }
     if (newPw !== confirmPw) {
@@ -518,7 +518,7 @@ function ResetPasswordDialog({
         </AlertDialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label htmlFor="rp-new">新密码（至少 8 位）</Label>
+            <Label htmlFor="rp-new">新密码（至少 10 位 / 含两类字符）</Label>
             <Input
               id="rp-new"
               type="password"

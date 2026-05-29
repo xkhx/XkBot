@@ -62,7 +62,7 @@ class AccountStoreTest {
     fun `创建普通账号 用户名重复抛 DuplicateUsernameException`() {
         val ds = newDs()
         val store = AccountStore(ds, "tok")
-        store.createAccount("alice", "password123", AccountStore.ROLE_USER)
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
         assertThrows(DuplicateUsernameException::class.java) {
             store.createAccount("alice", "anotherpw1", AccountStore.ROLE_USER)
         }
@@ -73,16 +73,16 @@ class AccountStoreTest {
         val ds = newDs()
         val store = AccountStore(ds, "tok")
         assertThrows(IllegalArgumentException::class.java) {
-            store.createAccount("ab", "password123", AccountStore.ROLE_USER) // 用户名太短
+            store.createAccount("ab", "Pwd-x9zMnq", AccountStore.ROLE_USER) // 用户名太短
         }
         assertThrows(IllegalArgumentException::class.java) {
-            store.createAccount("alice has space", "password123", AccountStore.ROLE_USER)
+            store.createAccount("alice has space", "Pwd-x9zMnq", AccountStore.ROLE_USER)
         }
         assertThrows(IllegalArgumentException::class.java) {
             store.createAccount("alice", "short", AccountStore.ROLE_USER) // 密码太短
         }
         assertThrows(IllegalArgumentException::class.java) {
-            store.createAccount("alice", "password123", "superuser") // 非法角色
+            store.createAccount("alice", "Pwd-x9zMnq", "superuser") // 非法角色
         }
     }
 
@@ -90,10 +90,10 @@ class AccountStoreTest {
     fun `登录成功 同步刷新 last_login_at 并返回 session token`() {
         val ds = newDs()
         val store = AccountStore(ds, "tok")
-        store.createAccount("alice", "password123", AccountStore.ROLE_USER)
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
         val before = store.findByUsername("alice")!!.lastLoginAt
         Thread.sleep(2)
-        val r = store.login("alice", "password123", "ua", "127.0.0.1")
+        val r = store.login("alice", "Pwd-x9zMnq", "ua", "127.0.0.1")
         assertTrue(r is LoginResult.Success)
         val success = r as LoginResult.Success
         assertEquals("alice", success.account.username)
@@ -117,8 +117,8 @@ class AccountStoreTest {
         val ds = newDs()
         // 1 ms idle，立即过期
         val store = AccountStore(ds, "tok", sessionIdleMillis = 1)
-        store.createAccount("alice", "password123", AccountStore.ROLE_USER)
-        val token = (store.login("alice", "password123", null, null) as LoginResult.Success).sessionToken
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        val token = (store.login("alice", "Pwd-x9zMnq", null, null) as LoginResult.Success).sessionToken
         Thread.sleep(50)
         assertNull(store.lookupSession(token))
         // 同一 token 第二次查仍然 null（已被清理）
@@ -129,15 +129,15 @@ class AccountStoreTest {
     fun `改密 keepSessionToken 保留指定 session 删掉其它`() {
         val ds = newDs()
         val store = AccountStore(ds, "tok")
-        val acc = store.createAccount("alice", "password123", AccountStore.ROLE_USER)
-        val tokenA = (store.login("alice", "password123", null, null) as LoginResult.Success).sessionToken
-        val tokenB = (store.login("alice", "password123", null, null) as LoginResult.Success).sessionToken
+        val acc = store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        val tokenA = (store.login("alice", "Pwd-x9zMnq", null, null) as LoginResult.Success).sessionToken
+        val tokenB = (store.login("alice", "Pwd-x9zMnq", null, null) as LoginResult.Success).sessionToken
         // 改密保留 A
         assertTrue(store.updatePassword(acc.id, "newpassword456", keepSessionToken = tokenA))
         assertNotNull(store.lookupSession(tokenA), "A 应保留")
         assertNull(store.lookupSession(tokenB), "B 应被删")
         // 老密码失败、新密码成功
-        assertEquals(LoginResult.Failure, store.login("alice", "password123", null, null))
+        assertEquals(LoginResult.Failure, store.login("alice", "Pwd-x9zMnq", null, null))
         assertTrue(store.login("alice", "newpassword456", null, null) is LoginResult.Success)
     }
 
@@ -145,8 +145,8 @@ class AccountStoreTest {
     fun `删除账号 同时清掉所有 session`() {
         val ds = newDs()
         val store = AccountStore(ds, "tok")
-        val acc = store.createAccount("alice", "password123", AccountStore.ROLE_USER)
-        val token = (store.login("alice", "password123", null, null) as LoginResult.Success).sessionToken
+        val acc = store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        val token = (store.login("alice", "Pwd-x9zMnq", null, null) as LoginResult.Success).sessionToken
         assertTrue(store.deleteAccount(acc.id))
         assertNull(store.lookupSession(token))
         assertNull(store.findByUsername("alice"))
@@ -157,7 +157,7 @@ class AccountStoreTest {
         val ds = newDs()
         val store = AccountStore(ds, "tok")
         assertEquals(1, store.countAdmins()) // 迁移产生的 admin
-        val u = store.createAccount("user1", "password123", AccountStore.ROLE_USER)
+        val u = store.createAccount("user1", "Pwd-x9zMnq", AccountStore.ROLE_USER)
         assertEquals(1, store.countAdmins())
         store.updateRole(u.id, AccountStore.ROLE_ADMIN)
         assertEquals(2, store.countAdmins())
@@ -167,8 +167,8 @@ class AccountStoreTest {
     fun `purgeExpiredSessions 启动时清掉过期 不影响活跃 session`() {
         val ds = newDs()
         val store = AccountStore(ds, "tok", sessionIdleMillis = 50)
-        store.createAccount("alice", "password123", AccountStore.ROLE_USER)
-        val activeToken = (store.login("alice", "password123", null, null) as LoginResult.Success).sessionToken
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        val activeToken = (store.login("alice", "Pwd-x9zMnq", null, null) as LoginResult.Success).sessionToken
         Thread.sleep(80)
         // 此时 activeToken 已过期，但 lookupSession 才会清；purgeExpiredSessions 主动清
         val n = store.purgeExpiredSessions()
@@ -180,15 +180,15 @@ class AccountStoreTest {
     fun `用户不存在的登录失败 不抛异常 等同密码错误`() {
         val ds = newDs()
         val store = AccountStore(ds, "tok")
-        assertEquals(LoginResult.Failure, store.login("nobody", "password123", null, null))
+        assertEquals(LoginResult.Failure, store.login("nobody", "Pwd-x9zMnq", null, null))
     }
 
     @Test
     fun `lookupSession 命中时刷新 last_used_at`() {
         val ds = newDs()
         val store = AccountStore(ds, "tok", sessionIdleMillis = 60_000)
-        store.createAccount("alice", "password123", AccountStore.ROLE_USER)
-        val token = (store.login("alice", "password123", null, null) as LoginResult.Success).sessionToken
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        val token = (store.login("alice", "Pwd-x9zMnq", null, null) as LoginResult.Success).sessionToken
         // 先查一次
         assertNotNull(store.lookupSession(token))
         Thread.sleep(20)
@@ -214,5 +214,88 @@ class AccountStoreTest {
         val store = AccountStore(ds, adminTokenForMigration = "")
         // 不能用空字符串登录
         assertEquals(LoginResult.Failure, store.login("admin", "", null, null))
+    }
+
+    // ---------------- 密码策略 ----------------
+
+    @Test
+    fun `密码策略 - 长度不足 10 位被拒`() {
+        val store = AccountStore(newDs(), "tok")
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            store.createAccount("alice", "Short9!a", AccountStore.ROLE_USER) // 8 位
+        }
+        assertTrue(ex.message!!.contains("长度"), "错误信息应提示长度: ${ex.message}")
+    }
+
+    @Test
+    fun `密码策略 - 单一字符类被拒`() {
+        val store = AccountStore(newDs(), "tok")
+        // 12 位纯小写：长度过 但只有一类
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            store.createAccount("alice", "abcdefghijkl", AccountStore.ROLE_USER)
+        }
+        assertTrue(ex.message!!.contains("两类"), "错误信息应提示字符类: ${ex.message}")
+    }
+
+    @Test
+    fun `密码策略 - 弱密码黑名单被拒`() {
+        val store = AccountStore(newDs(), "tok")
+        // password123 长度 11 + 两类，但在黑名单
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            store.createAccount("alice", "password123", AccountStore.ROLE_USER)
+        }
+        assertTrue(ex.message!!.contains("常见"), "错误信息应提示常见: ${ex.message}")
+    }
+
+    @Test
+    fun `密码策略 - 弱密码大小写不敏感`() {
+        val store = AccountStore(newDs(), "tok")
+        // PASSWORD123 大写形式仍命中黑名单
+        assertThrows(IllegalArgumentException::class.java) {
+            store.createAccount("alice", "PASSWORD123", AccountStore.ROLE_USER)
+        }
+    }
+
+    @Test
+    fun `密码策略 - 密码包含用户名被拒`() {
+        val store = AccountStore(newDs(), "tok")
+        // alice123-Pwd 含 "alice"
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            store.createAccount("alice", "alice123-Pwd", AccountStore.ROLE_USER)
+        }
+        assertTrue(ex.message!!.contains("用户名"), "错误信息应提示用户名: ${ex.message}")
+    }
+
+    @Test
+    fun `密码策略 - 短用户名 不触发包含检查`() {
+        val store = AccountStore(newDs(), "tok")
+        // 用户名 "a-b" 长度 3 < 阈值，"a-b" 又是常见短串，跳过包含检查
+        // 这里验证：用户名长度 ≥ 3 时才查 contains（实际逻辑是 < 3 跳过）
+        // 我们用合法用户名 "abc"（3 位），密码可以含 abc
+        val ok = store.createAccount("abc", "abcDefGh1!", AccountStore.ROLE_USER)
+        assertNotNull(ok)
+    }
+
+    @Test
+    fun `密码策略 - 改密走新规则`() {
+        val store = AccountStore(newDs(), "tok")
+        val acc = store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        // 改密用弱密码应被拒
+        assertThrows(IllegalArgumentException::class.java) {
+            store.updatePassword(acc.id, "password123", keepSessionToken = null)
+        }
+        // 改密用合法密码 OK
+        assertTrue(store.updatePassword(acc.id, "GoodPwd-99x", keepSessionToken = null))
+    }
+
+    @Test
+    fun `密码策略 - login 路径不重检 老密码仍可登录`() {
+        val ds = newDs()
+        // 用 token 路径建一个"老密码"账号——adminTokenForMigration 会绕过 validate
+        // weak-but-set 是弱密码（在黑名单 weakened 形式），但通过 migration 写入
+        val weakLegacy = "letmeinpls" // 黑名单内
+        val store = AccountStore(ds, adminTokenForMigration = weakLegacy)
+        // login 路径不做强度校验，老密码登录应成功
+        assertTrue(store.login("admin", weakLegacy, null, null) is LoginResult.Success)
     }
 }
