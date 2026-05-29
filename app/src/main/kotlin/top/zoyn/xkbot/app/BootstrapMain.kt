@@ -377,7 +377,25 @@ public object BootstrapMain {
 
             // 6.6 启动 Web 控制台（可选）
             if (config.webConsole.enabled) {
-                val auditLogService = top.zoyn.xkbot.web.service.AuditLogService()
+                // 关键安全事件审计持久化（auth.* / account.login* 等异步落盘，30 天保留 + 10 万行兜底）
+                val auditPersistence = top.zoyn.xkbot.web.service.AuditPersistence(
+                    dataSource = storage.dataSource(),
+                    parentScope = context.scope,
+                )
+                val auditLogService = top.zoyn.xkbot.web.service.AuditLogService(
+                    persistence = auditPersistence,
+                )
+                // 每天清理一次老审计条目；首次延迟 10-60 分钟随机抖动，避免多实例齐刷刷
+                run {
+                    val initialMinutes = 10L +
+                        java.util.concurrent.ThreadLocalRandom.current().nextLong(0L, 50L)
+                    context.scheduler.repeat(
+                        initialDelay = kotlin.time.Duration.parse("${initialMinutes}m"),
+                        period = kotlin.time.Duration.parse("1d"),
+                    ) {
+                        runCatching { auditPersistence.purgeOld() }
+                    }
+                }
                 // 把审计服务暴露给 BrigadierCommandRegistry，让 QQ 群命令 / 控制台 stdin
                 // 也能写入审计；进程退出 / Web 关停时会通过 ref.set(null) 清回收
                 auditLogServiceRef.set(auditLogService)
@@ -668,6 +686,7 @@ public object BootstrapMain {
                     auditLogService = auditLogService,
                     luckPermsService = luckPermsService,
                     ipAllowStore = allowStore,
+                    auditPersistence = auditPersistence,
                 ).also { it.start() }
                 // 启动事件本身记一条；让审计页打开就有内容
                 auditLogService.record(

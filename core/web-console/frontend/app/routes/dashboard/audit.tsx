@@ -10,6 +10,7 @@ import {
 
 import { Card, CardContent } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
+import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
 import { cn } from "~/lib/utils"
 import {
@@ -35,22 +36,40 @@ const TYPE_FILTERS: Array<{ label: string; value: string }> = [
   { label: "系统", value: "framework." },
 ]
 
+const PAGE_SIZE = 200
+
 export default function AuditPage() {
   const navigate = useNavigate()
+  const [source, setSource] = useState<"memory" | "persistent">("memory")
   const [entries, setEntries] = useState<AuditEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [typeFilter, setTypeFilter] = useState("")
   const [query, setQuery] = useState("")
+  const [reachedEnd, setReachedEnd] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
 
-  // 筛选条件变化时立即重拉；非筛选场景 5 秒一次
+  // 切换 source / 筛选时重置 + 清空，避免持久化模式累积无关数据
+  useEffect(() => {
+    setReachedEnd(false)
+    setEntries(null)
+  }, [source, typeFilter, query])
+
+  // 实时模式（memory）5 秒轮询；持久化模式只在筛选 / 切 source 时拉一次
   useEffect(() => {
     let cancelled = false
     async function load() {
       try {
-        const list = await fetchAudit({ limit: 500, type: typeFilter, q: query })
+        const list = await fetchAudit({
+          limit: PAGE_SIZE,
+          type: typeFilter,
+          q: query,
+          source,
+          offset: 0,
+        })
         if (!cancelled) {
           setEntries(list)
           setError(null)
+          setReachedEnd(list.length < PAGE_SIZE)
         }
       } catch (err) {
         if (cancelled) return
@@ -62,12 +81,17 @@ export default function AuditPage() {
       }
     }
     load()
-    const id = setInterval(load, 5000)
+    if (source === "memory") {
+      const id = setInterval(load, 5000)
+      return () => {
+        cancelled = true
+        clearInterval(id)
+      }
+    }
     return () => {
       cancelled = true
-      clearInterval(id)
     }
-  }, [navigate, typeFilter, query])
+  }, [navigate, source, typeFilter, query])
 
   const successCount = useMemo(
     () => entries?.filter((e) => e.ok).length ?? 0,
@@ -78,6 +102,31 @@ export default function AuditPage() {
     [entries],
   )
 
+  async function loadMore() {
+    if (source !== "persistent" || reachedEnd || loadingMore || entries === null) return
+    const nextOffset = entries.length
+    setLoadingMore(true)
+    try {
+      const more = await fetchAudit({
+        limit: PAGE_SIZE,
+        type: typeFilter,
+        q: query,
+        source,
+        offset: nextOffset,
+      })
+      setEntries([...entries, ...more])
+      setReachedEnd(more.length < PAGE_SIZE)
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
+      }
+      setError((err as Error).message)
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
       <header>
@@ -86,7 +135,7 @@ export default function AuditPage() {
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
           {entries
-            ? `共 ${entries.length} 条（成功 ${successCount} / 失败 ${failedCount}），最近 5 秒一次刷新`
+            ? `共 ${entries.length} 条（成功 ${successCount} / 失败 ${failedCount}）${source === "memory" ? "，最近 5 秒一次刷新" : "，持久化保留 30 天"}`
             : error
               ? "加载失败"
               : "加载中…"}
@@ -95,6 +144,33 @@ export default function AuditPage() {
 
       <Card>
         <CardContent className="flex flex-col gap-3 p-4">
+          {/* 数据源切换 */}
+          <div className="flex gap-1 self-start rounded-md border p-1">
+            <button
+              type="button"
+              onClick={() => setSource("memory")}
+              className={cn(
+                "rounded px-3 py-1 text-xs transition-colors",
+                source === "memory"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              实时（内存）
+            </button>
+            <button
+              type="button"
+              onClick={() => setSource("persistent")}
+              className={cn(
+                "rounded px-3 py-1 text-xs transition-colors",
+                source === "persistent"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              持久化（安全事件）
+            </button>
+          </div>
           {/* 类型筛选 chip */}
           <div className="flex flex-wrap gap-1.5">
             {TYPE_FILTERS.map((f) => (
@@ -147,7 +223,9 @@ export default function AuditPage() {
             </div>
             <p className="text-foreground text-sm font-medium">暂无审计记录</p>
             <p className="text-muted-foreground text-xs">
-              在 Web 控制台执行写操作后这里会出现条目
+              {source === "memory"
+                ? "在 Web 控制台执行写操作后这里会出现条目"
+                : "持久化只记录安全事件（鉴权 / 账号 / 白名单等）"}
             </p>
           </CardContent>
         </Card>
@@ -159,6 +237,18 @@ export default function AuditPage() {
                 <Row key={entry.id} entry={entry} />
               ))}
             </ul>
+            {source === "persistent" && !reachedEnd ? (
+              <div className="flex justify-center p-4">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={loadMore}
+                  disabled={loadingMore}
+                >
+                  {loadingMore ? <Loader2 className="size-3.5 animate-spin" /> : "加载更多"}
+                </Button>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       )}

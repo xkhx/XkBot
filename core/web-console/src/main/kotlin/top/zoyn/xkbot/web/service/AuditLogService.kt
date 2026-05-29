@@ -27,18 +27,22 @@ public data class AuditEntry(
 )
 
 /**
- * 操作审计日志（内存环形缓冲）。
+ * 操作审计日志（内存环形缓冲 + 可选持久化）。
  *
  * **范围**：仅记录写操作类的"执行结果"事件，**不**记录每条 API 读取（避免刷屏）。
  *
- * **存储**：进程内环形 [java.util.ArrayDeque]，固定容量 [capacity]；超过后丢弃最旧。
- * 重启清空——审计日志主要服务于"刚才发生了什么"，不做 KV 持久化（避免高频写盘）。
- * 真正的持久化诊断走日志文件 / 操作系统层面。
+ * **存储**：
+ * - 内存：进程内环形 [java.util.ArrayDeque]，固定容量 [capacity]；超过后丢弃最旧。
+ *   服务于"实时审计面板"，重启清空
+ * - 持久化：可选注入 [persistence]，命中 [AuditPersistence.isSecurityEvent] 的关键安全事件
+ *   会异步落盘（`auth.*` / `account.login*` / `account.password*` / `web.ip.*` 等），
+ *   重启不丢，可事后追溯。普通事件（plugin.reload 等）只进内存
  *
  * **线程安全**：所有访问通过 [lock] 串行；并发写不会丢条目，但顺序保证仅在单进程内。
  */
 public class AuditLogService(
     public val capacity: Int = 1000,
+    private val persistence: AuditPersistence? = null,
 ) {
     private val logger = LoggerFactory.getLogger(AuditLogService::class.java)
     private val lock = Any()
@@ -70,6 +74,10 @@ public class AuditLogService(
             synchronized(lock) {
                 if (buffer.size >= capacity) buffer.removeFirst()
                 buffer.addLast(entry)
+            }
+            // 关键安全事件落盘（异步）。普通事件（plugin.reload 等）只进内存，避免高频写盘。
+            if (persistence != null && AuditPersistence.isSecurityEvent(type)) {
+                persistence.record(entry)
             }
         } catch (t: Throwable) {
             logger.warn("写审计日志失败 type={} target={}", type, target, t)

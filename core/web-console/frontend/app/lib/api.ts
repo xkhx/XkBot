@@ -412,11 +412,15 @@ export async function fetchAudit(opts?: {
   limit?: number
   type?: string
   q?: string
+  source?: "memory" | "persistent"
+  offset?: number
 }): Promise<AuditEntry[]> {
   const params = new URLSearchParams()
   if (opts?.limit) params.set("limit", String(opts.limit))
   if (opts?.type) params.set("type", opts.type)
   if (opts?.q) params.set("q", opts.q)
+  if (opts?.source) params.set("source", opts.source)
+  if (opts?.offset) params.set("offset", String(opts.offset))
   const qs = params.toString()
   return request<AuditEntry[]>(`/api/audit${qs ? `?${qs}` : ""}`)
 }
@@ -562,6 +566,30 @@ export async function login(
 
 export async function logout(): Promise<AccountActionResult> {
   return request<AccountActionResult>("/api/auth/logout", { method: "POST" })
+}
+
+// ----- 会话管理（自助）-----
+
+export interface SessionDto {
+  id: number
+  createdAt: number
+  lastUsedAt: number
+  userAgent: string | null
+  remoteAddr: string | null
+  isCurrent: boolean
+}
+
+export interface RevokeSessionResult {
+  ok: boolean
+  message: string
+}
+
+export async function fetchMySessions(): Promise<SessionDto[]> {
+  return request<SessionDto[]>("/api/auth/sessions")
+}
+
+export async function revokeSession(id: number): Promise<RevokeSessionResult> {
+  return request<RevokeSessionResult>(`/api/auth/sessions/${id}`, { method: "DELETE" })
 }
 
 export async function fetchMe(): Promise<MeDto> {
