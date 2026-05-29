@@ -1,5 +1,6 @@
 package top.zoyn.xkbot.plugin
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.BotClient
@@ -208,10 +209,11 @@ public class JarPluginManager(
     // ======================== 内部方法 ========================
 
     override fun close() {
-        synchronized(loaded) {
-            loaded.forEach { runCatching { it.classLoader.close() } }
-            loaded.clear()
-        }
+        // 复用完整卸载流程（onDisable + resourceScope.closeAll + configCloseables + 权限 / 命令注销 +
+        // classLoader.close），而不是只 close classLoader——否则残留命令、事件订阅、权限、配置监听，
+        // 且 lambda 仍强引用插件实例导致 ClassLoader 泄漏。关停路径用 runBlocking 桥接 suspend。
+        runCatching { runBlocking { disableAll() } }
+            .onFailure { logger.warn("关闭插件管理器时清理资源失败", it) }
     }
 
     /**
@@ -336,59 +338,74 @@ public class JarPluginManager(
             apiClassLoader = JarPluginManager::class.java.classLoader,
         )
 
-        // 在 instance 创建之前跑插件 migration，确保 onLoad 看到 schema 已 ready
-        migrationRunner.migratePlugin(record.description.id, classLoader)
+        // 加载过程中分配的资源，失败时需要回滚释放（否则反复 reload 失败会 Metaspace OOM / 残留监听）。
+        var registeredPermissionNodes: List<String> = emptyList()
+        var configCloseables: List<AutoCloseable> = emptyList()
+        var resourceScope: PluginResourceScope? = null
+        try {
+            // 在 instance 创建之前跑插件 migration，确保 onLoad 看到 schema 已 ready
+            migrationRunner.migratePlugin(record.description.id, classLoader)
 
-        val mainClass = classLoader.loadClass(record.description.main)
-        val instance = mainClass.getDeclaredConstructor().newInstance()
-        require(instance is XkBotPlugin) { "${record.description.main} 必须继承 XkBotPlugin" }
+            val mainClass = classLoader.loadClass(record.description.main)
+            val instance = mainClass.getDeclaredConstructor().newInstance()
+            require(instance is XkBotPlugin) { "${record.description.main} 必须继承 XkBotPlugin" }
 
-        val permissionNodes = record.description.permissions.map { it.node }
-        record.description.permissions.forEach(permissionRegistry::register)
+            val permissionNodes = record.description.permissions.map { it.node }
+            record.description.permissions.forEach(permissionRegistry::register)
+            registeredPermissionNodes = permissionNodes
 
-        val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
-        // logger name 用 `Permission.LuckPerms` / `Plugin.echo` 这种点分前缀，
-        // 与 logback `%logger{0}` 取末段的渲染规则配合，控制台显示成 [LuckPerms] / [echo]，
-        // 同时 `%logger{1}` 等更长截断也能保留 `Plugin.` 前缀，方便后续过滤。
-        val pluginLogger = LoggerFactory.getLogger("Plugin.${record.description.id}")
-        val resourceScope = PluginResourceScope(record.description.id, pluginLogger)
+            val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
+            // logger name 用 `Permission.LuckPerms` / `Plugin.echo` 这种点分前缀，
+            // 与 logback `%logger{0}` 取末段的渲染规则配合，控制台显示成 [LuckPerms] / [echo]，
+            // 同时 `%logger{1}` 等更长截断也能保留 `Plugin.` 前缀，方便后续过滤。
+            val pluginLogger = LoggerFactory.getLogger("Plugin.${record.description.id}")
+            val scope = PluginResourceScope(record.description.id, pluginLogger)
+            resourceScope = scope
 
-        val context = DefaultPluginContext(
-            description = record.description,
-            dataDirectory = dataDir,
-            logger = pluginLogger,
-            bot = bot,
-            eventBus = eventBus,
-            commands = commands,
-            permissionService = permissionService,
-            permissionRegistry = permissionRegistry,
-            configLoader = configLoader,
-            configSerializer = configSerializer,
-            storage = storage,
-            scheduler = scheduler,
-            services = services,
-            resourceScope = resourceScope,
-        )
-        // 1) 注入 context（之后插件内可读 logger / dataDir 等）
-        instance.injectContext(context)
+            val context = DefaultPluginContext(
+                description = record.description,
+                dataDirectory = dataDir,
+                logger = pluginLogger,
+                bot = bot,
+                eventBus = eventBus,
+                commands = commands,
+                permissionService = permissionService,
+                permissionRegistry = permissionRegistry,
+                configLoader = configLoader,
+                configSerializer = configSerializer,
+                storage = storage,
+                scheduler = scheduler,
+                services = services,
+                resourceScope = scope,
+            )
+            // 1) 注入 context（之后插件内可读 logger / dataDir 等）
+            instance.injectContext(context)
 
-        // 2) 注入 @Config 字段并注册热重载监听
-        val configCloseables = ConfigInjector.inject(
-            instance = instance,
-            pluginId = record.description.id,
-            dataDirectory = dataDir,
-            configLoader = configLoader,
-            configSerializer = configSerializer,
-            watchService = configWatchService,
-        )
+            // 2) 注入 @Config 字段并注册热重载监听
+            configCloseables = ConfigInjector.inject(
+                instance = instance,
+                pluginId = record.description.id,
+                dataDirectory = dataDir,
+                configLoader = configLoader,
+                configSerializer = configSerializer,
+                watchService = configWatchService,
+            )
 
-        // 3) 走 onLoad（让插件准备好被其他插件用）
-        instance.onLoad()
+            // 3) 走 onLoad（让插件准备好被其他插件用）
+            instance.onLoad()
 
-        synchronized(loaded) {
-            loaded += Loaded(record.description, instance, classLoader, resourceScope, configCloseables, permissionNodes)
+            synchronized(loaded) {
+                loaded += Loaded(record.description, instance, classLoader, scope, configCloseables, permissionNodes)
+            }
+            logger.info("已加载插件 {} v{}", record.description.id, record.description.version)
+        } catch (t: Throwable) {
+            // 回滚已分配资源，避免 classLoader / 监听 / 权限节点泄漏
+            configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
+            runCatching { resourceScope?.closeAll() }
+            registeredPermissionNodes.forEach { node -> runCatching { permissionRegistry.unregister(node) } }
+            runCatching { classLoader.close() }
+            throw t
         }
-        logger.info("已加载插件 {} v{}", record.description.id, record.description.version)
     }
 
     private data class Record(val jar: Path, val description: PluginDescription)
