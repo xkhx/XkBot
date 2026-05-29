@@ -128,3 +128,21 @@
     @apply font-sans;
     }
 }
+
+/*
+ * 主题切换全局渐变：仅在 .theme-transition 临时存在期间（约 280ms）激活，
+ * 让所有元素的颜色 / 边框 / 阴影同步过渡。常态下不挂这个 class，避免输入框、
+ * hover 反馈被全局 280ms transition 拖慢。
+ *
+ * 仅覆盖颜色相关 transition；不动 transform / opacity，所以 dropdown / dialog
+ * 的 enter/exit 动画（基于 keyframes 与 transform）不会被影响。
+ */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition: background-color 280ms ease, border-color 280ms ease,
+              color 280ms ease, fill 280ms ease, stroke 280ms ease,
+              box-shadow 280ms ease !important;
+  transition-delay: 0s !important;
+}

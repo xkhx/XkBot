@@ -2,11 +2,12 @@ import { useEffect, useState } from "react"
 import { NavLink, Outlet, useNavigate } from "react-router"
 import {
   Activity,
-  ChevronsUpDown,
   FileText,
   History,
   KeyRound,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Puzzle,
   Settings,
   ShieldCheck,
@@ -39,6 +40,7 @@ import { ThemeToggle } from "~/components/theme-toggle"
 import { toast } from "~/components/toast"
 import { cn } from "~/lib/utils"
 import { clearToken, getToken } from "~/lib/auth"
+import { useSidebarCollapsed } from "~/lib/sidebar"
 import { useVisibleInterval } from "~/lib/useVisibleInterval"
 import {
   changeOwnPassword,
@@ -82,6 +84,7 @@ export default function DashboardLayout() {
   const [status, setStatus] = useState<StatusDto | null>(null)
   const [statusError, setStatusError] = useState(false)
   const [me, setMe] = useState<MeDto | null>(null)
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed()
 
   // 守卫：未登录直接跳回登录页
   useEffect(() => {
@@ -143,56 +146,103 @@ export default function DashboardLayout() {
 
   return (
     <div className="bg-background flex min-h-svh">
-      {/* 侧边栏 */}
-      <aside className="bg-card flex w-60 shrink-0 flex-col border-r">
-        <div className="flex h-14 items-center gap-2.5 px-5">
-          <div className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-lg">
+      {/* 侧边栏：sticky 固定在视窗左侧，主区独立滚动；宽度展开/收起带 200ms 过渡 */}
+      <aside
+        className={cn(
+          "bg-card sticky top-0 flex h-svh shrink-0 flex-col border-r",
+          "transition-[width] duration-200 ease-out",
+          collapsed ? "w-14" : "w-60",
+        )}
+      >
+        <div
+          className={cn(
+            "flex h-14 items-center gap-2.5",
+            collapsed ? "justify-center px-2" : "px-5",
+          )}
+        >
+          <div className="bg-primary text-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-lg">
             <Terminal className="size-3.5" />
           </div>
-          <div className="flex flex-col leading-tight">
-            <span className="text-sm font-semibold tracking-tight">XkBot</span>
-            <span className="text-muted-foreground text-[10px]">
-              {status?.version ?? "—"}
-            </span>
-          </div>
+          {!collapsed && (
+            <div className="flex min-w-0 flex-col leading-tight">
+              <span className="text-sm font-semibold tracking-tight">XkBot</span>
+              <span className="text-muted-foreground truncate text-[10px]">
+                {status?.version ?? "—"}
+              </span>
+            </div>
+          )}
         </div>
 
         <Separator />
 
-        <nav className="flex flex-1 flex-col gap-0.5 px-3 py-3">
+        <nav
+          className={cn(
+            "flex flex-1 flex-col gap-0.5 py-3",
+            collapsed ? "px-2" : "px-3",
+          )}
+        >
           {visibleNav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
+              title={collapsed ? item.label : undefined}
               className={({ isActive }) =>
                 cn(
-                  "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors",
+                  "group flex items-center gap-2.5 rounded-md text-sm transition-colors",
+                  collapsed ? "justify-center px-0 py-2" : "px-2.5 py-2",
                   isActive
                     ? "bg-secondary text-secondary-foreground"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 )
               }
             >
-              <item.icon className="size-4" />
-              {item.label}
+              <item.icon className="size-4 shrink-0" />
+              {!collapsed && <span className="truncate">{item.label}</span>}
             </NavLink>
           ))}
         </nav>
 
         <Separator />
 
-        {/* 用户胶囊：用户名 + 角色徽章 + 改密码 / 登出 */}
+        {/* 用户胶囊：用户名 + 角色徽章 + 改密码 / 登出（收起态精简为单列图标） */}
         <UserPanel
           me={me}
           status={status}
           statusError={statusError}
           onLogout={handleLogout}
+          collapsed={collapsed}
         />
+
+        <Separator />
+
+        {/* 折叠按钮：底部独立一行，全宽显示 */}
+        <div className={cn("py-2", collapsed ? "px-2" : "px-3")}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={toggleCollapsed}
+            title={collapsed ? "展开侧栏" : "收起侧栏"}
+            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            className={cn(
+              "text-muted-foreground hover:text-foreground w-full",
+              collapsed ? "justify-center px-0" : "justify-start",
+            )}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-4" />
+            ) : (
+              <>
+                <PanelLeftClose className="size-4" />
+                <span>收起</span>
+              </>
+            )}
+          </Button>
+        </div>
       </aside>
 
-      {/* 主内容 */}
-      <main className="min-w-0 flex-1">
+      {/* 主内容：独立滚动区，避免侧栏被一起带走 */}
+      <main className="h-svh min-w-0 flex-1 overflow-y-auto">
         <Outlet context={{ status, statusError, me }} />
       </main>
     </div>
@@ -206,13 +256,92 @@ function UserPanel({
   status,
   statusError,
   onLogout,
+  collapsed,
 }: {
   me: MeDto | null
   status: StatusDto | null
   statusError: boolean
   onLogout: () => void
+  collapsed: boolean
 }) {
   const [pwOpen, setPwOpen] = useState(false)
+
+  const statusDot = (
+    <span
+      className={cn(
+        "size-2 rounded-full transition-colors",
+        statusError
+          ? "bg-destructive animate-pulse"
+          : status?.running
+            ? "bg-emerald-500 shadow-[0_0_6px] shadow-emerald-500/60"
+            : "bg-muted-foreground",
+      )}
+      title={statusError ? "离线" : status?.running ? "在线" : "等待"}
+    />
+  )
+
+  const statusLabel = statusError ? "离线" : status?.running ? "在线" : "等待"
+
+  // 改密 + 登出 按钮在两种态下复用，避免重复定义
+  const changePwBtn = me && (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      onClick={() => setPwOpen(true)}
+      title="修改密码"
+      aria-label="修改密码"
+    >
+      <KeyRound className="size-3" />
+    </Button>
+  )
+
+  const logoutBtn = (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          title="登出"
+          aria-label="登出"
+        >
+          <LogOut className="size-3" />
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>退出登录？</AlertDialogTitle>
+          <AlertDialogDescription>
+            当前 session 将被吊销，需要重新输入用户名密码登录。
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogAction variant="default" onClick={onLogout}>
+            退出
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+
+  if (collapsed) {
+    // 收起态：单列垂直堆叠 状态点 + 主题 + 改密 + 登出
+    // 用户名 / 角色徽章通过原生 title 提示，hover 即可看到
+    return (
+      <div
+        className="flex flex-col items-center gap-1 px-2 py-3"
+        title={me ? `${me.username} · ${me.role}` : undefined}
+      >
+        <div className="flex h-6 items-center justify-center" title={statusLabel}>
+          {statusDot}
+        </div>
+        <ThemeToggle />
+        {changePwBtn}
+        {logoutBtn}
+        <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-2 px-3 py-3">
@@ -240,59 +369,13 @@ function UserPanel({
       {/* 状态条：在线/离线点 + 主题 + 改密 + 登出 */}
       <div className="bg-muted/50 flex items-center justify-between rounded-md px-2.5 py-2 text-xs">
         <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              "size-2 rounded-full transition-colors",
-              statusError
-                ? "bg-destructive animate-pulse"
-                : status?.running
-                  ? "bg-emerald-500 shadow-[0_0_6px] shadow-emerald-500/60"
-                  : "bg-muted-foreground",
-            )}
-          />
-          <span className="text-muted-foreground">
-            {statusError ? "离线" : status?.running ? "在线" : "等待"}
-          </span>
+          {statusDot}
+          <span className="text-muted-foreground">{statusLabel}</span>
         </div>
         <div className="flex items-center gap-0.5">
           <ThemeToggle />
-          {me && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setPwOpen(true)}
-              title="修改密码"
-              aria-label="修改密码"
-            >
-              <KeyRound className="size-3" />
-            </Button>
-          )}
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                title="登出"
-                aria-label="登出"
-              >
-                <LogOut className="size-3" />
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>退出登录？</AlertDialogTitle>
-                <AlertDialogDescription>
-                  当前 session 将被吊销，需要重新输入用户名密码登录。
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>取消</AlertDialogCancel>
-                <AlertDialogAction variant="default" onClick={onLogout}>
-                  退出
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          {changePwBtn}
+          {logoutBtn}
         </div>
       </div>
 
