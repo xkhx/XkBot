@@ -40,11 +40,11 @@ import { toast } from "~/components/toast"
 import { cn } from "~/lib/utils"
 import { clearToken } from "~/lib/auth"
 import { formatAbsolute, formatRelative } from "~/lib/format"
+import { useRequireAdmin } from "~/lib/useRequireAdmin"
 import {
   createAccount,
   deleteAccount,
   fetchAccounts,
-  fetchMe,
   resetAccountPassword,
   updateAccountRole,
   UnauthorizedError,
@@ -69,35 +69,11 @@ export function meta() {
 
 export default function AccountsPage() {
   const navigate = useNavigate()
-  const [me, setMe] = useState<MeDto | null>(null)
+  // admin / superadmin 都放行；非这两类身份会被 hook 跳走
+  const me = useRequireAdmin()
   const [accounts, setAccounts] = useState<AccountDto[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState("")
-
-  // 路由保护：非 admin 直接跳回 /dashboard；尚未拉到 me 时先 loading
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      try {
-        const m = await fetchMe()
-        if (cancelled) return
-        if (m.role !== "admin") {
-          navigate("/dashboard", { replace: true })
-          return
-        }
-        setMe(m)
-      } catch (err) {
-        if (cancelled) return
-        if (err instanceof UnauthorizedError) {
-          clearToken()
-          navigate("/", { replace: true })
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [navigate])
 
   async function refresh() {
     setLoading(true)

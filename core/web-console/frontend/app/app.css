@@ -130,12 +130,15 @@
 }
 
 /*
- * 主题切换全局渐变：仅在 .theme-transition 临时存在期间（约 280ms）激活，
- * 让所有元素的颜色 / 边框 / 阴影同步过渡。常态下不挂这个 class，避免输入框、
- * hover 反馈被全局 280ms transition 拖慢。
+ * 主题切换全局渐变（fallback 路径）：仅在 .theme-transition 临时存在期间（约
+ * 280ms）激活，让所有元素的颜色 / 边框 / 阴影同步过渡。常态下不挂这个 class，
+ * 避免输入框、hover 反馈被全局 280ms transition 拖慢。
  *
  * 仅覆盖颜色相关 transition；不动 transform / opacity，所以 dropdown / dialog
  * 的 enter/exit 动画（基于 keyframes 与 transform）不会被影响。
+ *
+ * 现代浏览器走 View Transitions API（下面的 ::view-transition-* 规则），
+ * 这条规则只对不支持 VT 的环境（旧 Firefox 等）生效。
  */
 html.theme-transition,
 html.theme-transition *,
@@ -145,4 +148,45 @@ html.theme-transition *::after {
               color 280ms ease, fill 280ms ease, stroke 280ms ease,
               box-shadow 280ms ease !important;
   transition-delay: 0s !important;
+}
+
+/*
+ * 主题切换圆形扩散动画（View Transitions API 路径）。
+ *
+ * - 旧快照（::view-transition-old(root)）保持原样；新快照
+ *   （::view-transition-new(root)）从点击点开始 clip-path 圆形扩散
+ * - 扩散圆心 / 最大半径由 JS 写入 `--theme-vt-x/y/radius` 变量
+ * - 默认 cross-fade 关掉，让纯粹的 clip 扩散接管视觉
+ *
+ * 减弱动画偏好（prefers-reduced-motion）下回到 cross-fade，避免引发不适。
+ */
+@keyframes theme-vt-clip-in {
+  from {
+    clip-path: circle(0 at var(--theme-vt-x) var(--theme-vt-y));
+  }
+  to {
+    clip-path: circle(var(--theme-vt-radius) at var(--theme-vt-x) var(--theme-vt-y));
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  /* 底层保留旧主题画面，不参与动画 */
+  z-index: 0;
+}
+
+::view-transition-new(root) {
+  z-index: 1;
+  animation: theme-vt-clip-in 480ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    animation: none;
+  }
 }
