@@ -351,7 +351,7 @@ public object BootstrapMain {
             }
             pluginManager = JarPluginManager(
                 pluginsDirectory = pluginsDir,
-                bot = oneBotBotClientOrNoOp(),
+                botProvider = ::oneBotBotClientOrNoOp,
                 eventBus = context.eventBus,
                 commands = commandRegistry,
                 permissionService = permissionManager.service,

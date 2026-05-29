@@ -4,11 +4,18 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.BotClient
+import top.zoyn.xkbot.api.bot.BotLoginInfo
+import top.zoyn.xkbot.api.bot.ForwardNode
+import top.zoyn.xkbot.api.bot.GroupInfo
+import top.zoyn.xkbot.api.bot.GroupMemberInfo
+import top.zoyn.xkbot.api.bot.MessageDetail
+import top.zoyn.xkbot.api.bot.MessageReceipt
 import top.zoyn.xkbot.api.command.CommandRegistry
 import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
 import top.zoyn.xkbot.api.config.ConfigLoader
 import top.zoyn.xkbot.api.config.ConfigSerializer
 import top.zoyn.xkbot.api.event.EventBus
+import top.zoyn.xkbot.api.message.Message
 import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.plugin.PluginDescription
@@ -44,7 +51,7 @@ import kotlin.io.path.extension
  */
 public class JarPluginManager(
     private val pluginsDirectory: Path,
-    private val bot: BotClient,
+    private val botProvider: () -> BotClient,
     private val eventBus: EventBus,
     private val commands: CommandRegistry,
     private val permissionService: PermissionService,
@@ -61,6 +68,16 @@ public class JarPluginManager(
     private val logger = LoggerFactory.getLogger(JarPluginManager::class.java)
     private val json = Json { ignoreUnknownKeys = true }
     private val loaded = mutableListOf<Loaded>()
+
+    /**
+     * 暴露给所有插件的 BotClient 代理：每次方法调用都会现场重新解析当前真实的
+     * BotClient。解决"启动早期 Bot 还没连，构造时只能拿到 NoopBotClient，之后
+     * Bot 上线插件仍然持有 stale 引用"的问题。
+     *
+     * 测试场景下 [botProvider] 通常返回固定 stub，行为与之前传入 `bot: BotClient`
+     * 一致。生产场景下 [botProvider] 会动态查询当前 [Bot] 列表，自动跟随重连 / 多 Bot。
+     */
+    private val pluginBot: BotClient = LazyBotClient(botProvider)
 
     /**
      * 列出当前已加载的插件描述符快照。供控制台命令等只读用途。
@@ -366,7 +383,7 @@ public class JarPluginManager(
                 description = record.description,
                 dataDirectory = dataDir,
                 logger = pluginLogger,
-                bot = bot,
+                bot = pluginBot,
                 eventBus = eventBus,
                 commands = commands,
                 permissionService = permissionService,
@@ -421,4 +438,65 @@ public class JarPluginManager(
         /** 该插件注册的顶层命令名（含别名），从 resourceScope 获取。 */
         val commandNames: List<String> get() = resourceScope.commandNames
     }
+}
+
+/**
+ * 把所有 [BotClient] 调用透传到 [provider] 现取的实例。
+ *
+ * 用途：让插件持有的 `context.bot` 始终对应当前真实的 [BotClient]。
+ * 避免在框架启动早期（OneBot 还没连）固化 NoopBotClient 后，等连上时
+ * 仍然走默认实现抛 [UnsupportedOperationException]。
+ *
+ * 仅做透传，不缓存；多次调用同一方法每次都重解析，开销可忽略。
+ */
+private class LazyBotClient(private val provider: () -> BotClient) : BotClient {
+    override suspend fun sendPrivateMessage(userId: Long, message: Message): MessageReceipt =
+        provider().sendPrivateMessage(userId, message)
+
+    override suspend fun sendGroupMessage(groupId: Long, message: Message): MessageReceipt =
+        provider().sendGroupMessage(groupId, message)
+
+    override suspend fun getLoginInfo(): BotLoginInfo = provider().getLoginInfo()
+
+    override suspend fun getGroupMemberInfo(
+        groupId: Long,
+        userId: Long,
+        noCache: Boolean,
+    ): GroupMemberInfo? = provider().getGroupMemberInfo(groupId, userId, noCache)
+
+    override suspend fun getGroupMemberList(groupId: Long): List<GroupMemberInfo> =
+        provider().getGroupMemberList(groupId)
+
+    override suspend fun getGroupList(): List<GroupInfo> = provider().getGroupList()
+
+    override suspend fun getMessage(messageId: String): MessageDetail? =
+        provider().getMessage(messageId)
+
+    override suspend fun deleteMessage(messageId: String): Unit =
+        provider().deleteMessage(messageId)
+
+    override suspend fun setGroupBan(groupId: Long, userId: Long, durationSeconds: Long): Unit =
+        provider().setGroupBan(groupId, userId, durationSeconds)
+
+    override suspend fun setGroupKick(groupId: Long, userId: Long, rejectAddRequest: Boolean): Unit =
+        provider().setGroupKick(groupId, userId, rejectAddRequest)
+
+    override suspend fun setGroupWholeBan(groupId: Long, enable: Boolean): Unit =
+        provider().setGroupWholeBan(groupId, enable)
+
+    override suspend fun handleFriendRequest(flag: String, approve: Boolean, remark: String?): Unit =
+        provider().handleFriendRequest(flag, approve, remark)
+
+    override suspend fun handleGroupRequest(
+        flag: String,
+        subType: String,
+        approve: Boolean,
+        reason: String?,
+    ): Unit = provider().handleGroupRequest(flag, subType, approve, reason)
+
+    override suspend fun sendGroupForwardMsg(groupId: Long, nodes: List<ForwardNode>): Unit =
+        provider().sendGroupForwardMsg(groupId, nodes)
+
+    override suspend fun sendPrivateForwardMsg(userId: Long, nodes: List<ForwardNode>): Unit =
+        provider().sendPrivateForwardMsg(userId, nodes)
 }

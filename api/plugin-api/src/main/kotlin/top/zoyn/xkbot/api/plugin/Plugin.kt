@@ -302,6 +302,16 @@ public interface PluginContext {
     public val description: PluginDescription
     public val dataDirectory: Path
     public val logger: Logger
+
+    /**
+     * 主动操作通道。
+     *
+     * 注意：这是一个**懒解析代理**，每次方法调用都会重新解析当前活跃的 [BotClient]。
+     * 因此在 `onLoad` / `onEnable` 阶段保存引用是安全的——即便那时 OneBot 还未连接、
+     * 拿到的是 NoopBotClient，运行时实际调用 `bot.xxx(...)` 时仍会走到真正连上的实例。
+     *
+     * 多 Bot 场景下当前实现取第一个连接的 Bot；如需指定 Bot，请用 [BotEvent.bot.client]。
+     */
     public val bot: BotClient
     public val eventBus: EventBus
     public val commands: CommandRegistry

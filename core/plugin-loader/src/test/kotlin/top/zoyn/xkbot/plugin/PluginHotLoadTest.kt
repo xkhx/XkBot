@@ -79,7 +79,7 @@ class PluginHotLoadTest {
             .also { it.start() }
         manager = JarPluginManager(
             pluginsDirectory = pluginsDir,
-            bot = NoopBotClient(),
+            botProvider = { NoopBotClient() },
             eventBus = eventBus,
             commands = commandRegistry,
             permissionService = NoopPermissionService(),
