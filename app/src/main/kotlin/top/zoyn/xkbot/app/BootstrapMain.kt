@@ -194,7 +194,10 @@ public object BootstrapMain {
         private var pluginCommandHandle: AutoCloseable? = null
         private var statusCommandHandle: AutoCloseable? = null
         private var lpCommandHandle: AutoCloseable? = null
+        private var webCommandHandle: AutoCloseable? = null
         private var webConsoleServer: top.zoyn.xkbot.web.WebConsoleServer? = null
+        /** Web 控制台 IP 白名单存储；webConsole 启用时构造，供 /web 命令操作。 */
+        private var ipAllowStore: top.zoyn.xkbot.web.auth.IpAllowStore? = null
         private val startTime = System.currentTimeMillis()
 
         suspend fun start() {
@@ -633,6 +636,12 @@ public object BootstrapMain {
                     dataSource = storage.dataSource(),
                     adminTokenForMigration = config.webConsole.adminToken,
                 )
+                // IP 白名单存储：静态规则来自 config，动态规则 /web 命令增删并持久化到 H2
+                val allowStore = top.zoyn.xkbot.web.auth.IpAllowStore(
+                    dataSource = storage.dataSource(),
+                    staticRules = config.webConsole.ipAllowList,
+                )
+                ipAllowStore = allowStore
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
                     port = config.webConsole.port,
@@ -649,7 +658,7 @@ public object BootstrapMain {
                     commandExecService = commandExecService,
                     auditLogService = auditLogService,
                     luckPermsService = luckPermsService,
-                    ipAllowList = config.webConsole.ipAllowList,
+                    ipAllowStore = allowStore,
                 ).also { it.start() }
                 // 启动事件本身记一条；让审计页打开就有内容
                 auditLogService.record(
@@ -683,6 +692,62 @@ public object BootstrapMain {
                     },
                 )
             )
+            // /web 命令：仅在 Web 控制台启用时注册，操作 IP 白名单
+            ipAllowStore?.let { allowStore ->
+                webCommandHandle = commandRegistry.register(
+                    ConsoleBuiltinCommands.web(
+                        addAction = { ip, addedBy ->
+                            when (allowStore.add(ip, addedBy)) {
+                                top.zoyn.xkbot.web.auth.IpAllowStore.AddResult.OK -> {
+                                    auditLogServiceRef.get()?.record(
+                                        source = "command",
+                                        type = "web.ip.allow",
+                                        target = "ip=$ip by=${addedBy ?: "?"}",
+                                        ok = true,
+                                        message = "已加入 IP 白名单",
+                                    )
+                                    "已将 $ip 加入 Web 控制台白名单。白名单生效中，仅名单内 IP（含本机）可访问。"
+                                }
+                                top.zoyn.xkbot.web.auth.IpAllowStore.AddResult.INVALID ->
+                                    "格式不合法：$ip。请填精确 IP（如 1.2.3.4）或 CIDR 网段（如 1.2.3.0/24）。"
+                                top.zoyn.xkbot.web.auth.IpAllowStore.AddResult.ALREADY_EXISTS ->
+                                    "$ip 已在白名单中，无需重复添加。"
+                            }
+                        },
+                        removeAction = { ip ->
+                            if (allowStore.remove(ip)) {
+                                auditLogServiceRef.get()?.record(
+                                    source = "command",
+                                    type = "web.ip.remove",
+                                    target = "ip=$ip",
+                                    ok = true,
+                                    message = "已从 IP 白名单移除",
+                                )
+                                val emptied = if (allowStore.allowAll) "（白名单已空，恢复放行所有）" else ""
+                                "已从白名单移除 $ip。$emptied"
+                            } else {
+                                "$ip 不在动态白名单中（注意：config 里的静态规则无法用命令删除）。"
+                            }
+                        },
+                        listAction = {
+                            val listing = allowStore.list()
+                            buildString {
+                                if (allowStore.allowAll) {
+                                    append("Web 控制台白名单：未启用（放行所有）。用 /web allow <ip> 添加后即生效。")
+                                } else {
+                                    append("Web 控制台白名单（生效中，loopback 永久放行）：")
+                                    if (listing.staticRules.isNotEmpty()) {
+                                        append("\n  [静态/config] ").append(listing.staticRules.joinToString(", "))
+                                    }
+                                    if (listing.dynamicRules.isNotEmpty()) {
+                                        append("\n  [动态/命令] ").append(listing.dynamicRules.joinToString(", "))
+                                    }
+                                }
+                            }
+                        },
+                    )
+                )
+            }
             consoleReader = ConsoleCommandReader(
                 registry = commandRegistry,
                 onExitRequested = { stop() },
@@ -719,6 +784,7 @@ public object BootstrapMain {
             pluginCommandHandle?.runCatching { close() }
             statusCommandHandle?.runCatching { close() }
             lpCommandHandle?.runCatching { close() }
+            webCommandHandle?.runCatching { close() }
             pluginManager?.disableAll()
             configWatchService?.runCatching { close() }
             oneBotAdapter?.stop()

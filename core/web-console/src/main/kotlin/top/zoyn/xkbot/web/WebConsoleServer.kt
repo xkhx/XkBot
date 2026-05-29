@@ -19,7 +19,7 @@ import io.ktor.http.ContentType
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.web.account.AccountStore
-import top.zoyn.xkbot.web.auth.IpAllowList
+import top.zoyn.xkbot.web.auth.IpAllowStore
 import top.zoyn.xkbot.web.auth.LoginRateLimiter
 import top.zoyn.xkbot.web.auth.TokenAuth
 import top.zoyn.xkbot.web.route.accountRoutes
@@ -73,7 +73,7 @@ public class WebConsoleServer(
     private val commandExecService: CommandExecService,
     private val auditLogService: AuditLogService,
     private val luckPermsService: LuckPermsService,
-    private val ipAllowList: List<String> = emptyList(),
+    private val ipAllowStore: IpAllowStore,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -82,13 +82,12 @@ public class WebConsoleServer(
     public fun start() {
         val effectiveHost = resolveHost()
 
-        val allowList = IpAllowList.of(ipAllowList)
-        if (!allowList.allowAll) {
-            logger.info("Web 控制台已启用 IP 白名单（{} 条规则），名单外来源一律 403", ipAllowList.size)
+        if (!ipAllowStore.allowAll) {
+            logger.info("Web 控制台已启用 IP 白名单，名单外来源一律 403（loopback 永久放行）")
         } else if (allowRemote) {
             logger.warn(
-                "Web 控制台允许远程访问但未配置 ip-allow-list；公网暴露会持续遭遇扫描 / 爆破，" +
-                    "强烈建议配置白名单或放在反向代理 / 防火墙后",
+                "Web 控制台允许远程访问但白名单为空（放行所有）；公网暴露会持续遭遇扫描 / 爆破，" +
+                    "强烈建议用 /web allow <ip> 添加白名单或放在反向代理 / 防火墙后",
             )
         }
 
@@ -119,7 +118,7 @@ public class WebConsoleServer(
                 )
             },
             rateLimiter = rateLimiter,
-            ipAllowList = allowList,
+            ipAllowChecker = ipAllowStore::isAllowed,
         )
         val logStream = LogStreamService.instance
 
@@ -144,7 +143,7 @@ public class WebConsoleServer(
             }
             routing {
                 // auth / accounts 必须最早注册：登录路径自身不要求已登录态
-                authRoutes(auth, accountStore, auditLogService, rateLimiter, allowList)
+                authRoutes(auth, accountStore, auditLogService, rateLimiter, ipAllowStore::isAllowed)
                 accountRoutes(auth, accountStore, auditLogService)
                 statusRoutes(auth, statusService)
                 pluginRoutes(auth, pluginService)

@@ -34,6 +34,12 @@ public class IpAllowList private constructor(
             return IpAllowList(rules)
         }
 
+        /**
+         * 校验一条规则字符串是否合法（精确 IP 或 CIDR 网段，IPv4/IPv6）。
+         * 给命令 / API 在写入白名单前做输入校验用，避免存入无法解析的脏数据。
+         */
+        public fun isValidRule(entry: String): Boolean = parseRule(entry.trim()) != null
+
         private fun parseRule(entry: String): Rule? {
             if (entry.isEmpty()) return null
             val slash = entry.indexOf('/')

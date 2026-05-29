@@ -143,8 +143,7 @@ public object ConsoleBuiltinCommands {
      * - `/perms list` — 列出所有已注册的权限节点
      * - `/perms check <user> <node>` — 检查指定用户是否拥有某权限
      */
-    public fun perms(
-        allPermissions: () -> List<top.zoyn.xkbot.api.permission.PermissionDeclaration>,
+    public fun perms(        allPermissions: () -> List<top.zoyn.xkbot.api.permission.PermissionDeclaration>,
         checkPermission: suspend (userId: Long, node: String) -> Boolean,
     ): LiteralCommandNode<CommandSource> {
         CommandDescriptionRegistry.register("perms", "权限节点查询")
@@ -193,6 +192,101 @@ public object ConsoleBuiltinCommands {
                                         Command.SINGLE_SUCCESS
                                     }
                             )
+                    )
+            )
+            .build()
+    }
+
+    /**
+     * `web` 命令树: Web 控制台 IP 白名单管理。
+     *
+     * 子命令: 
+     * - `/web list` — 列出当前白名单（静态 + 动态）
+     * - `/web allow <ip>` — 添加 IP / CIDR 到动态白名单
+     * - `/web remove <ip>` — 从动态白名单移除
+     *
+     * **来源限制**: 仅允许控制台（`channel=console`）与私聊（`channel=private`）触发；
+     * 群聊里执行直接拒绝——白名单是访问控制，不应在群里公开操作。
+     *
+     * **权限**: `xkbot.web.admin`。控制台 `hasPermission` 永真天然拥有；私聊需显式授权。
+     *
+     * 三个操作通过 lambda 注入（返回人类可读结果），避免 console-impl 依赖 web-console。
+     *
+     * @param addAction (ip, addedBy) → 结果消息
+     * @param removeAction (ip) → 结果消息
+     * @param listAction () → 结果消息
+     */
+    public fun web(
+        addAction: suspend (ip: String, addedBy: String?) -> String,
+        removeAction: suspend (ip: String) -> String,
+        listAction: suspend () -> String,
+    ): LiteralCommandNode<CommandSource> {
+        CommandDescriptionRegistry.register("web", "Web 控制台 IP 白名单管理")
+        CommandDescriptionRegistry.register("web/list", "列出 IP 白名单")
+        CommandDescriptionRegistry.register("web/allow", "添加 IP 到白名单")
+        CommandDescriptionRegistry.register("web/remove", "从白名单移除 IP")
+
+        // 群聊拒绝：channel 为 group 时不放行。返回 null 表示允许，非 null 是拒绝原因。
+        fun rejectIfGroup(source: CommandSource): String? {
+            val channel = source.defaultContext.toMap()["channel"]
+            return if (channel == "group") "该命令不能在群聊中使用，请用私聊或服务器控制台。" else null
+        }
+
+        // 操作者标识：控制台用 "console"，其它用 subject.userId
+        fun actorOf(source: CommandSource): String {
+            val channel = source.defaultContext.toMap()["channel"]
+            return if (channel == "console") "console" else source.subject.userId.toString()
+        }
+
+        return LiteralArgumentBuilder.literal<CommandSource>("web")
+            .requires { src -> runBlocking { src.hasPermission("xkbot.web.admin") } }
+            // /web list
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("list")
+                    .executes { ctx ->
+                        rejectIfGroup(ctx.source)?.let { reason ->
+                            runBlocking { ctx.source.reply(reason) }
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        val text = runBlocking { listAction() }
+                        runBlocking { ctx.source.reply(text) }
+                        Command.SINGLE_SUCCESS
+                    }
+            )
+            // /web allow <ip>
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("allow")
+                    .then(
+                        com.mojang.brigadier.builder.RequiredArgumentBuilder
+                            .argument<CommandSource, String>("ip", StringArgumentType.string())
+                            .executes { ctx: CommandContext<CommandSource> ->
+                                rejectIfGroup(ctx.source)?.let { reason ->
+                                    runBlocking { ctx.source.reply(reason) }
+                                    return@executes Command.SINGLE_SUCCESS
+                                }
+                                val ip = StringArgumentType.getString(ctx, "ip")
+                                val result = runBlocking { addAction(ip, actorOf(ctx.source)) }
+                                runBlocking { ctx.source.reply(result) }
+                                Command.SINGLE_SUCCESS
+                            }
+                    )
+            )
+            // /web remove <ip>
+            .then(
+                LiteralArgumentBuilder.literal<CommandSource>("remove")
+                    .then(
+                        com.mojang.brigadier.builder.RequiredArgumentBuilder
+                            .argument<CommandSource, String>("ip", StringArgumentType.string())
+                            .executes { ctx: CommandContext<CommandSource> ->
+                                rejectIfGroup(ctx.source)?.let { reason ->
+                                    runBlocking { ctx.source.reply(reason) }
+                                    return@executes Command.SINGLE_SUCCESS
+                                }
+                                val ip = StringArgumentType.getString(ctx, "ip")
+                                val result = runBlocking { removeAction(ip) }
+                                runBlocking { ctx.source.reply(result) }
+                                Command.SINGLE_SUCCESS
+                            }
                     )
             )
             .build()

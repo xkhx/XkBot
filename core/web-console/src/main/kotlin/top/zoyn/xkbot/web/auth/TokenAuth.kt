@@ -33,7 +33,9 @@ import java.util.concurrent.ConcurrentHashMap
  *  回调内不应抛异常。已做降噪：同一 (ip, path) 在 [auditDedupMillis] 内只回调一次
  * @param onIpBanned IP 被封禁瞬间的回调（首次跨过封禁阈值时触发），用于打安全告警
  * @param rateLimiter 可选的速率限制器；非 null 时鉴权失败会计数 + 超限 / 封禁返回 429
- * @param ipAllowList IP 白名单；[IpAllowList.allowAll] 时不启用（放行所有）
+ * @param ipAllowChecker IP 白名单校验：返回 true 表示放行。默认 `{ true }`（不启用）。
+ *  传入 [IpAllowStore.isAllowed]（动态白名单，命令可增删），其内部已处理"空=放行所有"
+ *  与 loopback 永久放行语义
  * @param auditDedupMillis 审计降噪窗口（默认 60s）
  */
 public class TokenAuth(
@@ -41,7 +43,7 @@ public class TokenAuth(
     private val onAuthFailed: ((path: String, ip: String) -> Unit)? = null,
     private val onIpBanned: ((ip: String) -> Unit)? = null,
     private val rateLimiter: LoginRateLimiter? = null,
-    private val ipAllowList: IpAllowList = IpAllowList.of(emptyList()),
+    private val ipAllowChecker: (String) -> Boolean = { true },
     private val auditDedupMillis: Long = 60_000L,
 ) {
 
@@ -78,7 +80,7 @@ public class TokenAuth(
         val ip = clientIp(call)
 
         // 1. IP 白名单：不在名单内直接 403，连 token / 限流都不暴露
-        if (!ipAllowList.allowAll && !ipAllowList.isAllowed(ip)) {
+        if (!ipAllowChecker(ip)) {
             maybeAudit(call.request.path(), ip)
             call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Forbidden"))
             return false
