@@ -7,19 +7,20 @@ import { Input } from "~/components/ui/input"
 import { Label } from "~/components/ui/label"
 import { ThemeToggle } from "~/components/theme-toggle"
 import { getToken, setToken, clearToken } from "~/lib/auth"
-import { verifyToken, UnauthorizedError } from "~/lib/api"
+import { login, verifyToken, UnauthorizedError } from "~/lib/api"
 
 export function meta() {
   return [{ title: "登录 — XkBot" }]
 }
 
 export default function Login() {
-  const [token, setLocalToken] = useState("")
+  const [username, setUsername] = useState("")
+  const [password, setPassword] = useState("")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const navigate = useNavigate()
 
-  // 已登录则直接跳转
+  // 已有有效 token 直接跳转
   useEffect(() => {
     const existing = getToken()
     if (!existing) return
@@ -41,18 +42,25 @@ export default function Login() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!token.trim()) {
-      setError("请输入 Token")
+    if (!username.trim() || !password) {
+      setError("请输入用户名和密码")
       return
     }
     setPending(true)
     setError(null)
-    setToken(token.trim())
     try {
+      const resp = await login(username.trim(), password)
+      if (!resp.ok || !resp.token) {
+        setError(resp.message || "登录失败")
+        setPending(false)
+        return
+      }
+      setToken(resp.token)
+      // 二次确认 token 真能访问 me；防御后端短暂不一致状态
       const ok = await verifyToken()
       if (!ok) {
         clearToken()
-        setError("Token 无效")
+        setError("登录后会话校验失败，请重试")
         setPending(false)
         return
       }
@@ -61,7 +69,7 @@ export default function Login() {
       clearToken()
       setError(
         err instanceof UnauthorizedError
-          ? "Token 无效"
+          ? "用户名或密码错误"
           : `连接失败: ${(err as Error).message}`,
       )
       setPending(false)
@@ -102,16 +110,33 @@ export default function Login() {
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="token">访问 Token</Label>
+            <Label htmlFor="username">用户名</Label>
             <Input
-              id="token"
+              id="username"
+              type="text"
+              autoComplete="username"
+              autoFocus
+              placeholder="admin"
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value)
+                setError(null)
+              }}
+              disabled={pending}
+              aria-invalid={error ? true : undefined}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="password">密码</Label>
+            <Input
+              id="password"
               type="password"
               autoComplete="current-password"
-              autoFocus
-              placeholder="config.conf 中配置的 admin-token"
-              value={token}
+              placeholder="账号密码"
+              value={password}
               onChange={(e) => {
-                setLocalToken(e.target.value)
+                setPassword(e.target.value)
                 setError(null)
               }}
               disabled={pending}
@@ -127,12 +152,12 @@ export default function Login() {
 
           <Button type="submit" size="lg" disabled={pending} className="w-full">
             {pending && <Loader2 className="size-4 animate-spin" />}
-            {pending ? "验证中…" : "进入控制台"}
+            {pending ? "登录中…" : "登录"}
           </Button>
         </div>
 
         <p className="text-muted-foreground mt-6 text-center text-xs">
-          Token 仅保存在本地浏览器
+          首次登录请用 admin 账号；启动日志中会打印初始密码
         </p>
       </form>
     </div>

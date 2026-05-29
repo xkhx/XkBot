@@ -22,6 +22,8 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
+    // 账号 store 测试用 H2 in-memory；运行时无依赖（生产由 storage-impl 提供 DataSource）
+    testImplementation(libs.h2)
 }
 
 // ----------------------------------------------------------------------------

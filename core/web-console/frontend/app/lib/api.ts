@@ -468,13 +468,128 @@ export async function setGroupInheritance(
   )
 }
 
+// ----- 账号 / 会话 -----
+
+export interface MeDto {
+  id: number
+  username: string
+  role: "admin" | "user"
+  createdAt: number
+  lastLoginAt: number | null
+}
+
+export interface LoginResponse {
+  ok: boolean
+  message?: string
+  token?: string
+}
+
+export interface AccountDto {
+  id: number
+  username: string
+  role: "admin" | "user"
+  createdAt: number
+  lastLoginAt: number | null
+}
+
+export interface AccountActionResult {
+  ok: boolean
+  message: string
+}
+
+export interface CreateAccountResponse {
+  ok: boolean
+  message: string
+  account: AccountDto | null
+}
+
+export async function login(
+  username: string,
+  password: string,
+): Promise<LoginResponse> {
+  // login 不带现有 token，但走 fetch 直接打过去；request() 会自动加 Authorization 头
+  // 即便 token 过期也无所谓——后端 /api/auth/login 不校验
+  const resp = await fetch(`${API_BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!resp.ok && resp.status !== 200) {
+    // 429 / 5xx 等：仍尝试解析 body，让 UI 显示后端 message
+  }
+  return (await resp.json()) as LoginResponse
+}
+
+export async function logout(): Promise<AccountActionResult> {
+  return request<AccountActionResult>("/api/auth/logout", { method: "POST" })
+}
+
+export async function fetchMe(): Promise<MeDto> {
+  return request<MeDto>("/api/auth/me")
+}
+
+export async function changeOwnPassword(
+  oldPassword: string,
+  newPassword: string,
+): Promise<AccountActionResult> {
+  return request<AccountActionResult>("/api/auth/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ oldPassword, newPassword }),
+  })
+}
+
+export async function fetchAccounts(): Promise<AccountDto[]> {
+  return request<AccountDto[]>("/api/accounts")
+}
+
+export async function createAccount(
+  username: string,
+  password: string,
+  role: "admin" | "user",
+): Promise<CreateAccountResponse> {
+  return request<CreateAccountResponse>("/api/accounts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password, role }),
+  })
+}
+
+export async function deleteAccount(id: number): Promise<AccountActionResult> {
+  return request<AccountActionResult>(`/api/accounts/${id}`, {
+    method: "DELETE",
+  })
+}
+
+export async function updateAccountRole(
+  id: number,
+  role: "admin" | "user",
+): Promise<AccountActionResult> {
+  return request<AccountActionResult>(`/api/accounts/${id}/role`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  })
+}
+
+export async function resetAccountPassword(
+  id: number,
+  newPassword: string,
+): Promise<AccountActionResult> {
+  return request<AccountActionResult>(`/api/accounts/${id}/password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ newPassword }),
+  })
+}
+
 /**
  * 用于登录页验证 token：成功返回 true，token 错误返回 false，
- * 网络错误等其他异常向上抛。
+ * 网络错误等其他异常向上抛。改用 /api/auth/me，比 /api/status 语义更准。
  */
 export async function verifyToken(): Promise<boolean> {
   try {
-    await fetchStatus()
+    await fetchMe()
     return true
   } catch (err) {
     if (err instanceof UnauthorizedError) return false

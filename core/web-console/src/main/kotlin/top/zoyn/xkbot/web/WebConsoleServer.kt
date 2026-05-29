@@ -18,9 +18,12 @@ import io.ktor.server.websocket.WebSockets
 import io.ktor.http.ContentType
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.web.account.AccountStore
 import top.zoyn.xkbot.web.auth.LoginRateLimiter
 import top.zoyn.xkbot.web.auth.TokenAuth
+import top.zoyn.xkbot.web.route.accountRoutes
 import top.zoyn.xkbot.web.route.auditRoutes
+import top.zoyn.xkbot.web.route.authRoutes
 import top.zoyn.xkbot.web.route.botRoutes
 import top.zoyn.xkbot.web.route.commandExecRoutes
 import top.zoyn.xkbot.web.route.configRoutes
@@ -56,9 +59,9 @@ import top.zoyn.xkbot.web.service.StatusService
 public class WebConsoleServer(
     private val host: String,
     private val port: Int,
-    private val adminToken: String,
     private val allowRemote: Boolean,
     private val enableLogStream: Boolean,
+    private val accountStore: AccountStore,
     private val statusService: StatusService,
     private val pluginService: PluginService,
     private val commandStatsService: CommandStatsService,
@@ -76,11 +79,10 @@ public class WebConsoleServer(
 
     public fun start() {
         val effectiveHost = resolveHost()
-        warnIfWeakToken()
 
         val rateLimiter = LoginRateLimiter()
         val auth = TokenAuth(
-            expectedToken = adminToken,
+            accountStore = accountStore,
             onAuthFailed = { path, remoteAddr ->
                 // 401 经常是 token 过期 / 浏览器无 token 时的"轮询拉数据"，静态资源也会触发；
                 // 只记 path 不在静态前缀里且不是 GET / 的"明显失败"
@@ -118,6 +120,9 @@ public class WebConsoleServer(
                 }
             }
             routing {
+                // auth / accounts 必须最早注册：登录路径自身不要求已登录态
+                authRoutes(auth, accountStore, auditLogService, rateLimiter)
+                accountRoutes(auth, accountStore, auditLogService)
                 statusRoutes(auth, statusService)
                 pluginRoutes(auth, pluginService)
                 statsRoutes(auth, commandStatsService)
@@ -156,32 +161,6 @@ public class WebConsoleServer(
             return "127.0.0.1"
         }
         return host
-    }
-
-    private fun warnIfWeakToken() {
-        if (adminToken == "change-me") {
-            logger.warn(
-                "Web 控制台 adminToken 仍是默认值 'change-me'，生产环境请务必修改。" +
-                    "建议生成方式：openssl rand -hex 32 或 head -c 32 /dev/urandom | base64",
-            )
-            return
-        }
-        if (adminToken.length < 16) {
-            // 即便仅本地访问，弱 token 也存在 CSRF / 其它本地恶意进程窃取风险
-            logger.warn(
-                "Web 控制台 adminToken 长度仅 {} 字符，存在被暴力破解风险。" +
-                    "建议至少 16 字符，生成方式：openssl rand -hex 32",
-                adminToken.length,
-            )
-            return
-        }
-        if (allowRemote && adminToken.length < 32) {
-            // 远程访问时建议至少 32 字符（约 256 bit 熵）
-            logger.warn(
-                "Web 控制台允许远程访问但 adminToken 长度 {} 字符，建议至少 32 字符以提高熵值",
-                adminToken.length,
-            )
-        }
     }
 
     private fun guessContentType(filename: String): ContentType {

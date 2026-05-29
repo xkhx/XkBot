@@ -586,12 +586,18 @@ public object BootstrapMain {
                     result
                 }
                 val luckPermsService = buildLuckPermsService(auditLogService)
+                // 账号 / 会话存储：复用 storage 的主 H2 DataSource；首启用 adminToken 迁移
+                // （非 'change-me' 时 admin 账号密码 = 原 token；否则随机生成并日志显眼打印）
+                val accountStore = top.zoyn.xkbot.web.account.AccountStore(
+                    dataSource = storage.dataSource(),
+                    adminTokenForMigration = config.webConsole.adminToken,
+                )
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
                     port = config.webConsole.port,
-                    adminToken = config.webConsole.adminToken,
                     allowRemote = config.webConsole.allowRemote,
                     enableLogStream = config.webConsole.enableLogStream,
+                    accountStore = accountStore,
                     statusService = statusService,
                     pluginService = pluginService,
                     commandStatsService = statsService,
