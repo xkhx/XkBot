@@ -45,46 +45,49 @@ const EMPTY_STYLE: AnsiTextStyle = {
 /**
  * SGR 颜色码到 Tailwind class 的映射。
  *
- * 选色考量：日志容器固定深底，所以这里用偏亮的色阶（400/500），保证在 oklch(0.16) 背景上
- * 都有足够对比度。亮色变体（90-97 / 100-107）用更亮的 300 色阶。
+ * 双主题选色：
+ * - 浅色主题（默认色阶 700）：在 bg-zinc-50 浅底上有足够对比度
+ * - 深色主题（dark: 前缀，色阶 400/300）：在 bg-zinc-950 深底上保留终端"亮色"感
+ *
+ * 这样无论日志 / 命令输出区域哪个主题都能读清。
  */
 const FG_COLORS: Record<number, string> = {
-  30: "text-zinc-500", // black（深底上太暗，上拉到 zinc-500）
-  31: "text-rose-400",
-  32: "text-emerald-400",
-  33: "text-amber-300",
-  34: "text-sky-400",
-  35: "text-fuchsia-400",
-  36: "text-cyan-400",
-  37: "text-zinc-200", // white
+  30: "text-zinc-700 dark:text-zinc-500", // black
+  31: "text-rose-700 dark:text-rose-400",
+  32: "text-emerald-700 dark:text-emerald-400",
+  33: "text-amber-700 dark:text-amber-300",
+  34: "text-sky-700 dark:text-sky-400",
+  35: "text-fuchsia-700 dark:text-fuchsia-400",
+  36: "text-cyan-700 dark:text-cyan-400",
+  37: "text-zinc-800 dark:text-zinc-200", // white
   // 亮色变体
-  90: "text-zinc-400",
-  91: "text-rose-300",
-  92: "text-emerald-300",
-  93: "text-amber-200",
-  94: "text-sky-300",
-  95: "text-fuchsia-300",
-  96: "text-cyan-300",
-  97: "text-white",
+  90: "text-zinc-600 dark:text-zinc-400",
+  91: "text-rose-600 dark:text-rose-300",
+  92: "text-emerald-600 dark:text-emerald-300",
+  93: "text-amber-600 dark:text-amber-200",
+  94: "text-sky-600 dark:text-sky-300",
+  95: "text-fuchsia-600 dark:text-fuchsia-300",
+  96: "text-cyan-600 dark:text-cyan-300",
+  97: "text-zinc-900 dark:text-white",
 }
 
 const BG_COLORS: Record<number, string> = {
-  40: "bg-zinc-800/50",
-  41: "bg-rose-500/30",
-  42: "bg-emerald-500/30",
-  43: "bg-amber-500/30",
-  44: "bg-sky-500/30",
-  45: "bg-fuchsia-500/30",
-  46: "bg-cyan-500/30",
-  47: "bg-zinc-300/30",
-  100: "bg-zinc-700/50",
-  101: "bg-rose-400/30",
-  102: "bg-emerald-400/30",
-  103: "bg-amber-400/30",
-  104: "bg-sky-400/30",
-  105: "bg-fuchsia-400/30",
-  106: "bg-cyan-400/30",
-  107: "bg-zinc-200/30",
+  40: "bg-zinc-300/40 dark:bg-zinc-800/50",
+  41: "bg-rose-500/20 dark:bg-rose-500/30",
+  42: "bg-emerald-500/20 dark:bg-emerald-500/30",
+  43: "bg-amber-500/20 dark:bg-amber-500/30",
+  44: "bg-sky-500/20 dark:bg-sky-500/30",
+  45: "bg-fuchsia-500/20 dark:bg-fuchsia-500/30",
+  46: "bg-cyan-500/20 dark:bg-cyan-500/30",
+  47: "bg-zinc-200/40 dark:bg-zinc-300/30",
+  100: "bg-zinc-400/40 dark:bg-zinc-700/50",
+  101: "bg-rose-400/20 dark:bg-rose-400/30",
+  102: "bg-emerald-400/20 dark:bg-emerald-400/30",
+  103: "bg-amber-400/20 dark:bg-amber-400/30",
+  104: "bg-sky-400/20 dark:bg-sky-400/30",
+  105: "bg-fuchsia-400/20 dark:bg-fuchsia-400/30",
+  106: "bg-cyan-400/20 dark:bg-cyan-400/30",
+  107: "bg-zinc-100/40 dark:bg-zinc-200/30",
 }
 
 /** 解析单条 SGR 参数序列，更新累积样式。 */
