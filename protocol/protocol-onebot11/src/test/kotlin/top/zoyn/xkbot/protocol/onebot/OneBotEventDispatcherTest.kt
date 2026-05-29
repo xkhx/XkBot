@@ -101,6 +101,62 @@ class OneBotEventDispatcherTest {
     }
 
     @Test
+    fun groupRecallReusesCachedOriginalMessage() {
+        // 先发一条群消息，让 dispatcher 把内容入缓存
+        feed(
+            """
+            {"post_type":"message","message_type":"group","group_id":1,
+             "user_id":2,"sender":{"nickname":"alice"},
+             "message":"原始内容","message_id":"mid-recall-1"}
+            """.trimIndent()
+        )
+        // 再发撤回事件，断言 originalMessage 被回填
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_recall",
+             "group_id":1,"user_id":2,"operator_id":3,"message_id":"mid-recall-1"}
+            """.trimIndent()
+        )
+        val recall = bus.captured.last() as GroupMessageRecallEvent
+        assertEquals("mid-recall-1", recall.messageId)
+        assertEquals(Message.text("原始内容"), recall.originalMessage)
+    }
+
+    @Test
+    fun privateRecallReusesCachedOriginalMessage() {
+        feed(
+            """
+            {"post_type":"message","message_type":"private",
+             "user_id":2,"sender":{"nickname":"bob"},
+             "message":"私聊原文","message_id":"mid-recall-2"}
+            """.trimIndent()
+        )
+        feed(
+            """
+            {"post_type":"notice","notice_type":"friend_recall",
+             "user_id":2,"message_id":"mid-recall-2"}
+            """.trimIndent()
+        )
+        val recall = bus.captured.last() as PrivateMessageRecallEvent
+        assertEquals("mid-recall-2", recall.messageId)
+        assertEquals(Message.text("私聊原文"), recall.originalMessage)
+    }
+
+    @Test
+    fun groupRecallWithoutCacheReturnsNullOriginal() {
+        // 直接撤回，缓存里没有这个 messageId
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_recall",
+             "group_id":1,"user_id":2,"operator_id":3,"message_id":"never-cached"}
+            """.trimIndent()
+        )
+        val recall = bus.captured.last() as GroupMessageRecallEvent
+        assertEquals("never-cached", recall.messageId)
+        org.junit.jupiter.api.Assertions.assertNull(recall.originalMessage)
+    }
+
+    @Test
     fun friendRecallEvent() {
         feed(
             """

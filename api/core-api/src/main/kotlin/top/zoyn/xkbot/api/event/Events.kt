@@ -127,6 +127,12 @@ public data class GroupMessageRecallEvent(
     public val userId: Long,
     public val operatorId: Long,
     public val messageId: String,
+    /**
+     * 被撤回的原消息内容。框架按 `messageId` 从近期消息缓存（10 分钟 / 2000 条）回查；
+     * 缓存命中即填充，未命中（消息超出窗口、框架重启、缓存被驱逐）为 null。
+     * 用于"防撤回"类插件直接拿到原文。
+     */
+    public val originalMessage: top.zoyn.xkbot.api.message.Message? = null,
     override val timestamp: Long = System.currentTimeMillis(),
 ) : NoticeEvent
 
@@ -135,6 +141,8 @@ public data class PrivateMessageRecallEvent(
     override val bot: Bot,
     public val userId: Long,
     public val messageId: String,
+    /** 见 [GroupMessageRecallEvent.originalMessage]。 */
+    public val originalMessage: top.zoyn.xkbot.api.message.Message? = null,
     override val timestamp: Long = System.currentTimeMillis(),
 ) : NoticeEvent
 

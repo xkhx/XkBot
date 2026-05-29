@@ -86,6 +86,8 @@ internal class OneBotEventDispatcher(
         val senderId = (json["user_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
         val messageId = (json["message_id"] as? JsonPrimitive)?.content ?: ""
         val content: Message = MessageCodec.decodeStringOrArray(json["message"])
+        // 入近期消息缓存：撤回事件回填原文用；空 messageId 由缓存层自身过滤
+        top.zoyn.xkbot.core.message.RecentMessageCache.put(messageId, content)
 
         when (messageType) {
             "group" -> {
@@ -189,6 +191,7 @@ internal class OneBotEventDispatcher(
                         userId = userId,
                         operatorId = operatorId,
                         messageId = messageId,
+                        originalMessage = top.zoyn.xkbot.core.message.RecentMessageCache.get(messageId),
                     )
                 )
             }
@@ -201,6 +204,7 @@ internal class OneBotEventDispatcher(
                         bot = bot,
                         userId = userId,
                         messageId = messageId,
+                        originalMessage = top.zoyn.xkbot.core.message.RecentMessageCache.get(messageId),
                     )
                 )
             }
