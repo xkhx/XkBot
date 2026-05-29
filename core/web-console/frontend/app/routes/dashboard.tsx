@@ -133,8 +133,12 @@ export default function DashboardLayout() {
   }
 
   // 按 role 过滤可见菜单；me 还没拉到时把要求 admin 的项隐藏，避免短暂闪烁
+  // superadmin 是 admin 的超集，requireRole=admin 时也对其放行
   const visibleNav = NAV_ITEMS.filter(
-    (item) => !item.requireRole || me?.role === item.requireRole,
+    (item) =>
+      !item.requireRole ||
+      me?.role === item.requireRole ||
+      (item.requireRole === "admin" && me?.role === "superadmin"),
   )
 
   return (
@@ -221,9 +225,11 @@ function UserPanel({
             variant="outline"
             className={cn(
               "ml-auto h-4 shrink-0 px-1.5 font-mono text-[9px]",
-              me.role === "admin"
-                ? "border-sky-500/30 text-sky-700 dark:text-sky-300"
-                : "border-muted-foreground/30 text-muted-foreground",
+              me.role === "superadmin"
+                ? "border-amber-500/40 text-amber-700 dark:border-amber-400/40 dark:text-amber-300"
+                : me.role === "admin"
+                  ? "border-sky-500/30 text-sky-700 dark:text-sky-300"
+                  : "border-muted-foreground/30 text-muted-foreground",
             )}
           >
             {me.role}

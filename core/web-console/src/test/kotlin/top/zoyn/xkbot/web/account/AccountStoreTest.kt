@@ -27,12 +27,13 @@ class AccountStoreTest {
     }
 
     @Test
-    fun `首启 admin-token 非默认值时复用为 admin 密码`() {
+    fun `首启 admin-token 非默认值时复用为 admin 密码 角色 superadmin`() {
         val ds = newDs()
         val store = AccountStore(ds, adminTokenForMigration = "my-secret-token")
         val admin = store.findByUsername("admin")
         assertNotNull(admin)
-        assertEquals(AccountStore.ROLE_ADMIN, admin!!.role)
+        // 三级角色后，首个迁移账号应为 superadmin（最高权限），保证升级后仍能管理 admin
+        assertEquals(AccountStore.ROLE_SUPERADMIN, admin!!.role)
         // 用原 token 能登录
         val r = store.login("admin", "my-secret-token", null, null)
         assertTrue(r is LoginResult.Success, "原 token 应能登录: $r")
@@ -297,5 +298,104 @@ class AccountStoreTest {
         val store = AccountStore(ds, adminTokenForMigration = weakLegacy)
         // login 路径不做强度校验，老密码登录应成功
         assertTrue(store.login("admin", weakLegacy, null, null) is LoginResult.Success)
+    }
+
+    // ---------------- superadmin 三级角色 ----------------
+
+    @Test
+    fun `三级角色 - validateRole 接受 superadmin`() {
+        val store = AccountStore(newDs(), "tok")
+        // 不应抛
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_SUPERADMIN)
+        store.createAccount("bob", "Pwd-x9zMnq", AccountStore.ROLE_ADMIN)
+        store.createAccount("carol", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        // 非法角色仍被拒
+        assertThrows(IllegalArgumentException::class.java) {
+            store.createAccount("dave", "Pwd-x9zMnq", "root")
+        }
+    }
+
+    @Test
+    fun `三级角色 - countSuperadmins 与 countAdmins 区分`() {
+        val ds = newDs()
+        val store = AccountStore(ds, "tok") // 迁移：admin 是 superadmin
+        assertEquals(1, store.countSuperadmins())
+        assertEquals(1, store.countAdmins(), "countAdmins 含 superadmin")
+
+        // 加一个普通 admin
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_ADMIN)
+        assertEquals(1, store.countSuperadmins())
+        assertEquals(2, store.countAdmins())
+
+        // 加一个 user
+        store.createAccount("bob", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        assertEquals(1, store.countSuperadmins())
+        assertEquals(2, store.countAdmins())
+    }
+
+    @Test
+    fun `三级角色 - Account isAdmin 对 superadmin 也返回 true`() {
+        val store = AccountStore(newDs(), "tok")
+        val sa = store.findByUsername("admin")!!
+        assertTrue(sa.isAdmin, "superadmin 应在 isAdmin 检查中通过")
+        assertTrue(sa.isSuperadmin)
+
+        store.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_ADMIN)
+        val a = store.findByUsername("alice")!!
+        assertTrue(a.isAdmin)
+        assertFalse(a.isSuperadmin)
+
+        store.createAccount("bob", "Pwd-x9zMnq", AccountStore.ROLE_USER)
+        val u = store.findByUsername("bob")!!
+        assertFalse(u.isAdmin)
+        assertFalse(u.isSuperadmin)
+    }
+
+    @Test
+    fun `升级迁移 - 老库无 superadmin 时把 admin 升为 superadmin`() {
+        val ds = newDs()
+        // 模拟老库：先建一份只含 admin 角色的账号表
+        ds.connection.use { conn ->
+            conn.autoCommit = true
+            conn.createStatement().use { stmt ->
+                stmt.executeUpdate(
+                    """
+                    CREATE TABLE IF NOT EXISTS xkbot_web_accounts (
+                        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        username VARCHAR(64) NOT NULL,
+                        password_hash VARCHAR(256) NOT NULL,
+                        role VARCHAR(16) NOT NULL,
+                        created_at BIGINT NOT NULL,
+                        last_login_at BIGINT
+                    )
+                    """.trimIndent(),
+                )
+                stmt.executeUpdate(
+                    """
+                    INSERT INTO xkbot_web_accounts(username, password_hash, role, created_at)
+                    VALUES ('legacy-admin', 'pbkdf2:1:00:00', 'admin', 1000),
+                           ('legacy-user', 'pbkdf2:1:00:00', 'user', 1000)
+                    """.trimIndent(),
+                )
+            }
+        }
+        // 构造 store：触发迁移
+        val store = AccountStore(ds, "tok")
+        val legacyAdmin = store.findByUsername("legacy-admin")!!
+        val legacyUser = store.findByUsername("legacy-user")!!
+        assertEquals(AccountStore.ROLE_SUPERADMIN, legacyAdmin.role, "老 admin 应升级为 superadmin")
+        assertEquals(AccountStore.ROLE_USER, legacyUser.role, "user 不应被改动")
+    }
+
+    @Test
+    fun `升级迁移 - 已存在 superadmin 时不重复升级 admin`() {
+        val ds = newDs()
+        val store1 = AccountStore(ds, "tok") // 首次：admin 账号成 superadmin
+        // 后续手动加一个普通 admin
+        store1.createAccount("alice", "Pwd-x9zMnq", AccountStore.ROLE_ADMIN)
+        // 重建 store（模拟重启）：已有 superadmin，alice 不应被升级
+        val store2 = AccountStore(ds, "tok")
+        val alice = store2.findByUsername("alice")!!
+        assertEquals(AccountStore.ROLE_ADMIN, alice.role, "已有 superadmin 时不应自动提升其它 admin")
     }
 }

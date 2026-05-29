@@ -52,6 +52,17 @@ import {
   type MeDto,
 } from "~/lib/api"
 
+/**
+ * 三级权限的可写顺序（值越大权限越高），与后端 [AccountStore.ROLE_RANK] 对齐。
+ * 用于前端做"是否有权操作目标"的可视化判断（按钮是否显示 / 禁用），
+ * 后端有相同规则做最终兜底。
+ */
+const ROLE_RANK: Record<string, number> = {
+  user: 1,
+  admin: 2,
+  superadmin: 3,
+}
+
 export function meta() {
   return [{ title: "账号 — XkBot" }]
 }
@@ -110,9 +121,13 @@ export default function AccountsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me])
 
-  // 防自锁：删除 / 降级最后一个 admin 时禁用按钮，前端 + 后端双校验
+  // 防自锁：删除 / 降级最后一个 superadmin 时禁用按钮，前端 + 后端双校验
   const adminCount = useMemo(
-    () => (accounts ?? []).filter((a) => a.role === "admin").length,
+    () => (accounts ?? []).filter((a) => a.role === "admin" || a.role === "superadmin").length,
+    [accounts],
+  )
+  const superadminCount = useMemo(
+    () => (accounts ?? []).filter((a) => a.role === "superadmin").length,
     [accounts],
   )
 
@@ -148,10 +163,10 @@ export default function AccountsPage() {
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">
             创建、删除、升降角色、重置密码。共 {accounts?.length ?? "—"} 个账号；
-            管理员 {adminCount}
+            管理员 {adminCount}（其中超管 {superadminCount}）
           </p>
         </div>
-        <CreateAccountButton onCreated={refresh} />
+        <CreateAccountButton me={me} onCreated={refresh} />
       </header>
 
       <Card>
@@ -197,8 +212,9 @@ export default function AccountsPage() {
                 <AccountRow
                   key={a.id}
                   account={a}
+                  me={me}
                   isSelf={a.id === me.id}
-                  isLastAdmin={a.role === "admin" && adminCount <= 1}
+                  isLastSuperadmin={a.role === "superadmin" && superadminCount <= 1}
                   topBorder={i > 0}
                   onChanged={refresh}
                 />
@@ -213,28 +229,47 @@ export default function AccountsPage() {
 
 function AccountRow({
   account,
+  me,
   isSelf,
-  isLastAdmin,
+  isLastSuperadmin,
   topBorder,
   onChanged,
 }: {
   account: AccountDto
+  me: MeDto
   isSelf: boolean
-  isLastAdmin: boolean
+  isLastSuperadmin: boolean
   topBorder: boolean
   onChanged: () => Promise<void>
 }) {
   const [resetOpen, setResetOpen] = useState(false)
+  const isSuperadmin = account.role === "superadmin"
   const isAdmin = account.role === "admin"
 
-  async function handleToggleRole() {
-    const next = isAdmin ? "user" : "admin"
-    if (isAdmin && isLastAdmin) {
-      toast.error("不能降级最后一个管理员")
+  // 是否能操作此账号：me 严格高于 account 的 rank（同级互不能操作）
+  const canManage = ROLE_RANK[me.role] > ROLE_RANK[account.role]
+
+  // 升降级目标：me 能赋予的角色集合（不含 account.role 当前值）
+  const availableRoles: Array<"user" | "admin" | "superadmin"> = []
+  if (canManage) {
+    if (me.role === "superadmin") {
+      // superadmin 可设置 user/admin/superadmin（含同级）
+      const all: Array<"user" | "admin" | "superadmin"> = ["user", "admin", "superadmin"]
+      availableRoles.push(...all.filter((r) => r !== account.role))
+    } else if (me.role === "admin") {
+      // admin 只能赋予 user（严格低于）；若 account 已是 user，则无可改角色
+      // 实际上 admin 操作 user 时唯一可选目标就是 user → 等于不可改 → 不显示按钮
+      // 这里留空数组，UI 不显示升降级按钮
+    }
+  }
+
+  async function handleSetRole(role: "user" | "admin" | "superadmin") {
+    if (isSuperadmin && role !== "superadmin" && isLastSuperadmin) {
+      toast.error("不能降级最后一个超级管理员")
       return
     }
     try {
-      const r = await updateAccountRole(account.id, next)
+      const r = await updateAccountRole(account.id, role)
       if (!r.ok) {
         toast.error(r.message || "更新失败")
         return
@@ -251,8 +286,8 @@ function AccountRow({
       toast.error("不能删除自己")
       return
     }
-    if (isLastAdmin) {
-      toast.error("不能删除最后一个管理员")
+    if (isSuperadmin && isLastSuperadmin) {
+      toast.error("不能删除最后一个超级管理员")
       return
     }
     try {
@@ -290,9 +325,11 @@ function AccountRow({
             variant="outline"
             className={cn(
               "h-4 px-1.5 font-mono text-[9px]",
-              isAdmin
-                ? "border-sky-500/30 text-sky-700 dark:text-sky-300"
-                : "border-muted-foreground/30 text-muted-foreground",
+              isSuperadmin
+                ? "border-amber-500/40 text-amber-700 dark:border-amber-400/40 dark:text-amber-300"
+                : isAdmin
+                  ? "border-sky-500/30 text-sky-700 dark:text-sky-300"
+                  : "border-muted-foreground/30 text-muted-foreground",
             )}
           >
             {account.role}
@@ -315,71 +352,80 @@ function AccountRow({
         </p>
       </div>
 
-      {/* 升降级 */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleToggleRole}
-        disabled={isAdmin && isLastAdmin}
-        title={isAdmin ? "降级为普通用户" : "升级为管理员"}
-      >
-        {isAdmin ? (
-          <ShieldOff className="size-3.5" />
-        ) : (
-          <ShieldCheck className="size-3.5" />
-        )}
-        {isAdmin ? "降级" : "升级"}
-      </Button>
+      {/* 改角色：dropdown 选目标。无可改目标时不显示。 */}
+      {availableRoles.length > 0 && (
+        <Select onValueChange={(v) => handleSetRole(v as typeof availableRoles[number])}>
+          <SelectTrigger size="sm" className="w-28">
+            <SelectValue placeholder="改角色" />
+          </SelectTrigger>
+          <SelectContent>
+            {availableRoles.map((r) => (
+              <SelectItem
+                key={r}
+                value={r}
+                disabled={
+                  // 防自锁：若当前是最后一个 superadmin，不能选其它角色
+                  isSuperadmin && isLastSuperadmin && r !== "superadmin"
+                }
+              >
+                设为 {r}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
 
-      {/* 重置密码 */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setResetOpen(true)}
-        title="重置密码"
-      >
-        <KeyRound className="size-3.5" />
-        重置
-      </Button>
+      {/* 重置密码：canManage 才显示 */}
+      {canManage && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setResetOpen(true)}
+          title="重置密码"
+        >
+          <KeyRound className="size-3.5" />
+          重置
+        </Button>
+      )}
 
-      {/* 删除 */}
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            disabled={isSelf || isLastAdmin}
-            title={
-              isSelf
-                ? "不能删除自己"
-                : isLastAdmin
-                  ? "不能删除最后一个管理员"
+      {/* 删除：canManage 且非自己 才显示 */}
+      {canManage && !isSelf && (
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={isSuperadmin && isLastSuperadmin}
+              title={
+                isSuperadmin && isLastSuperadmin
+                  ? "不能删除最后一个超级管理员"
                   : "删除账号"
-            }
-            aria-label="删除账号"
-          >
-            <Trash2 className="size-3 text-destructive" />
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              删除账号「{account.username}」？
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <span className="text-foreground/90 block">
-                该账号的所有 session 也会被清除，操作不可逆。
-              </span>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>
-              确认删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              }
+              aria-label="删除账号"
+            >
+              <Trash2 className="size-3 text-destructive" />
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                删除账号「{account.username}」？
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                <span className="text-foreground/90 block">
+                  该账号的所有 session 也会被清除，操作不可逆。
+                </span>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogAction onClick={handleDelete}>
+                确认删除
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
 
       <ResetPasswordDialog
         account={account}
@@ -391,12 +437,18 @@ function AccountRow({
   )
 }
 
-function CreateAccountButton({ onCreated }: { onCreated: () => Promise<void> }) {
+function CreateAccountButton({ me, onCreated }: { me: MeDto; onCreated: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
-  const [role, setRole] = useState<"admin" | "user">("user")
+  const [role, setRole] = useState<"admin" | "user" | "superadmin">("user")
   const [submitting, setSubmitting] = useState(false)
+
+  // 当前操作者能创建哪些角色：
+  // - admin 只能创建 user（不能创建同级 admin / 上级 superadmin）
+  // - superadmin 可创建 user / admin / superadmin
+  const allowedRoles: Array<"user" | "admin" | "superadmin"> =
+    me.role === "superadmin" ? ["user", "admin", "superadmin"] : ["user"]
 
   function reset() {
     setUsername("")
@@ -473,15 +525,30 @@ function CreateAccountButton({ onCreated }: { onCreated: () => Promise<void> }) 
           </div>
           <div className="space-y-1.5">
             <Label>角色</Label>
-            <Select value={role} onValueChange={(v) => setRole(v as "admin" | "user")}>
+            <Select
+              value={role}
+              onValueChange={(v) => setRole(v as "admin" | "user" | "superadmin")}
+            >
               <SelectTrigger size="sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="user">普通用户</SelectItem>
-                <SelectItem value="admin">管理员</SelectItem>
+                {allowedRoles.includes("user") && (
+                  <SelectItem value="user">普通用户</SelectItem>
+                )}
+                {allowedRoles.includes("admin") && (
+                  <SelectItem value="admin">管理员</SelectItem>
+                )}
+                {allowedRoles.includes("superadmin") && (
+                  <SelectItem value="superadmin">超级管理员</SelectItem>
+                )}
               </SelectContent>
             </Select>
+            {me.role === "admin" && (
+              <p className="text-muted-foreground text-[11px]">
+                普通管理员只能创建普通用户。如需创建管理员请联系超级管理员。
+              </p>
+            )}
           </div>
         </div>
         <AlertDialogFooter>

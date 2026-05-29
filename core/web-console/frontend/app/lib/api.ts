@@ -517,7 +517,7 @@ export async function setGroupInheritance(
 export interface MeDto {
   id: number
   username: string
-  role: "admin" | "user"
+  role: "admin" | "user" | "superadmin"
   createdAt: number
   lastLoginAt: number | null
 }
@@ -531,7 +531,7 @@ export interface LoginResponse {
 export interface AccountDto {
   id: number
   username: string
-  role: "admin" | "user"
+  role: "admin" | "user" | "superadmin"
   createdAt: number
   lastLoginAt: number | null
 }
@@ -614,7 +614,7 @@ export async function fetchAccounts(): Promise<AccountDto[]> {
 export async function createAccount(
   username: string,
   password: string,
-  role: "admin" | "user",
+  role: "admin" | "user" | "superadmin",
 ): Promise<CreateAccountResponse> {
   return request<CreateAccountResponse>("/api/accounts", {
     method: "POST",
@@ -631,7 +631,7 @@ export async function deleteAccount(id: number): Promise<AccountActionResult> {
 
 export async function updateAccountRole(
   id: number,
-  role: "admin" | "user",
+  role: "admin" | "user" | "superadmin",
 ): Promise<AccountActionResult> {
   return request<AccountActionResult>(`/api/accounts/${id}/role`, {
     method: "POST",

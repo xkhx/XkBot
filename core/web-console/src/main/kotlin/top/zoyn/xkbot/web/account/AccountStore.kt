@@ -39,8 +39,16 @@ public class AccountStore(
         public val USERNAME_REGEX: Regex = Regex("[a-zA-Z0-9_-]{3,30}")
         public const val MIN_PASSWORD_LEN: Int = 10
 
+        public const val ROLE_SUPERADMIN: String = "superadmin"
         public const val ROLE_ADMIN: String = "admin"
         public const val ROLE_USER: String = "user"
+
+        /** 三级权限的可写顺序（值越大权限越高），用于 [canManage] 判定。 */
+        public val ROLE_RANK: Map<String, Int> = mapOf(
+            ROLE_USER to 1,
+            ROLE_ADMIN to 2,
+            ROLE_SUPERADMIN to 3,
+        )
 
         /**
          * 弱密码黑名单。常见前 N 名 + 项目相关弱口令。
@@ -67,6 +75,7 @@ public class AccountStore(
     init {
         ensureSchema()
         migrateOnFirstRun()
+        promoteAdminsToSuperadminIfNone()
         purgeExpiredSessions()
     }
 
@@ -156,7 +165,7 @@ public class AccountStore(
             ).use { ps ->
                 ps.setString(1, "admin")
                 ps.setString(2, hash)
-                ps.setString(3, ROLE_ADMIN)
+                ps.setString(3, ROLE_SUPERADMIN)
                 ps.setLong(4, now)
                 ps.executeUpdate()
             }
@@ -368,13 +377,61 @@ public class AccountStore(
         }
     }
 
+    /**
+     * 统计"管理员级别"账号总数（admin + superadmin）。
+     *
+     * 命名保留 `countAdmins` 以兼容老调用方；语义上"管理员"自三级角色起同时包含 admin
+     * 与 superadmin。需要单独统计最高级时用 [countSuperadmins]。
+     */
     public fun countAdmins(): Int {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "SELECT COUNT(*) FROM xkbot_web_accounts WHERE role IN (?, ?)",
+            ).use { ps ->
+                ps.setString(1, ROLE_ADMIN)
+                ps.setString(2, ROLE_SUPERADMIN)
+                ps.executeQuery().use { rs -> rs.next(); return rs.getInt(1) }
+            }
+        }
+    }
+
+    /** 统计 superadmin 数量；防自锁逻辑用——至少要保留一个 superadmin。 */
+    public fun countSuperadmins(): Int {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 "SELECT COUNT(*) FROM xkbot_web_accounts WHERE role = ?",
             ).use { ps ->
-                ps.setString(1, ROLE_ADMIN)
+                ps.setString(1, ROLE_SUPERADMIN)
                 ps.executeQuery().use { rs -> rs.next(); return rs.getInt(1) }
+            }
+        }
+    }
+
+    /**
+     * 升级迁移：当前部署若**没有任何 superadmin** 但**有 admin**，把所有 admin 升级为
+     * superadmin。
+     *
+     * 触发场景：从 v1.x（仅有 admin/user 两级）升级到含 superadmin 三级版本。
+     * 旧库里的 admin 若不升级就成了"二级管理员"，导致整个系统无人能管理 admin 账号。
+     *
+     * 幂等：只要库里已经有 superadmin 就跳过，不会反复改动。
+     */
+    private fun promoteAdminsToSuperadminIfNone() {
+        if (countSuperadmins() > 0) return
+        dataSource.connection.use { conn ->
+            val updated = conn.prepareStatement(
+                "UPDATE xkbot_web_accounts SET role = ? WHERE role = ?",
+            ).use { ps ->
+                ps.setString(1, ROLE_SUPERADMIN)
+                ps.setString(2, ROLE_ADMIN)
+                ps.executeUpdate()
+            }
+            if (updated > 0) {
+                logger.info(
+                    "升级迁移：检测到 0 个 superadmin，已把 {} 个 admin 升级为 superadmin。" +
+                        "如需恢复某账号为普通管理员，请用 superadmin 登录后改回。",
+                    updated,
+                )
             }
         }
     }
@@ -685,8 +742,8 @@ public class AccountStore(
     }
 
     private fun validateRole(role: String) {
-        require(role == ROLE_ADMIN || role == ROLE_USER) {
-            "非法角色：$role（仅支持 $ROLE_ADMIN / $ROLE_USER）"
+        require(role in ROLE_RANK) {
+            "非法角色：$role（仅支持 $ROLE_USER / $ROLE_ADMIN / $ROLE_SUPERADMIN）"
         }
     }
 }
@@ -699,7 +756,14 @@ public data class Account(
     public val createdAt: Long,
     public val lastLoginAt: Long?,
 ) {
-    public val isAdmin: Boolean get() = role == AccountStore.ROLE_ADMIN
+    /**
+     * 是否管理员级别（admin 或 superadmin）。保持向后兼容：原有 `verifyAdmin` 路由
+     * 对 superadmin 自动放行，因为 superadmin 是 admin 的超集。
+     */
+    public val isAdmin: Boolean get() = role == AccountStore.ROLE_ADMIN || role == AccountStore.ROLE_SUPERADMIN
+
+    /** 是否最高级超级管理员；账号管理路由用此细分判断越级。 */
+    public val isSuperadmin: Boolean get() = role == AccountStore.ROLE_SUPERADMIN
 }
 
 public sealed interface LoginResult {
