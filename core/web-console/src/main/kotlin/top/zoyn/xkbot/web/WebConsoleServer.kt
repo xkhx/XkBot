@@ -19,6 +19,7 @@ import io.ktor.http.ContentType
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.web.account.AccountStore
+import top.zoyn.xkbot.web.auth.IpAllowList
 import top.zoyn.xkbot.web.auth.LoginRateLimiter
 import top.zoyn.xkbot.web.auth.TokenAuth
 import top.zoyn.xkbot.web.route.accountRoutes
@@ -72,6 +73,7 @@ public class WebConsoleServer(
     private val commandExecService: CommandExecService,
     private val auditLogService: AuditLogService,
     private val luckPermsService: LuckPermsService,
+    private val ipAllowList: List<String> = emptyList(),
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(WebConsoleServer::class.java)
@@ -80,23 +82,44 @@ public class WebConsoleServer(
     public fun start() {
         val effectiveHost = resolveHost()
 
+        val allowList = IpAllowList.of(ipAllowList)
+        if (!allowList.allowAll) {
+            logger.info("Web 控制台已启用 IP 白名单（{} 条规则），名单外来源一律 403", ipAllowList.size)
+        } else if (allowRemote) {
+            logger.warn(
+                "Web 控制台允许远程访问但未配置 ip-allow-list；公网暴露会持续遭遇扫描 / 爆破，" +
+                    "强烈建议配置白名单或放在反向代理 / 防火墙后",
+            )
+        }
+
         val rateLimiter = LoginRateLimiter()
         val auth = TokenAuth(
             accountStore = accountStore,
-            onAuthFailed = { path, remoteAddr ->
+            onAuthFailed = { path, ip ->
                 // 401 经常是 token 过期 / 浏览器无 token 时的"轮询拉数据"，静态资源也会触发；
-                // 只记 path 不在静态前缀里且不是 GET / 的"明显失败"
+                // 只记 path 在 api / ws 前缀下的"明显失败"。TokenAuth 已对 (ip,path) 做降噪聚合。
                 if (path.startsWith("/api/") || path.startsWith("/ws/")) {
                     auditLogService.record(
                         source = "web",
                         type = "auth.fail",
-                        target = "$path from $remoteAddr",
+                        target = "$path from $ip",
                         ok = false,
                         message = "Token 鉴权失败",
                     )
                 }
             },
+            onIpBanned = { ip ->
+                logger.warn("Web 控制台已封禁来源 IP {}（鉴权失败次数过高，疑似爆破 / 扫描）", ip)
+                auditLogService.record(
+                    source = "web",
+                    type = "auth.ban",
+                    target = "ip=$ip",
+                    ok = false,
+                    message = "鉴权失败累计超阈值，已临时封禁该 IP",
+                )
+            },
             rateLimiter = rateLimiter,
+            ipAllowList = allowList,
         )
         val logStream = LogStreamService.instance
 
@@ -121,7 +144,7 @@ public class WebConsoleServer(
             }
             routing {
                 // auth / accounts 必须最早注册：登录路径自身不要求已登录态
-                authRoutes(auth, accountStore, auditLogService, rateLimiter)
+                authRoutes(auth, accountStore, auditLogService, rateLimiter, allowList)
                 accountRoutes(auth, accountStore, auditLogService)
                 statusRoutes(auth, statusService)
                 pluginRoutes(auth, pluginService)

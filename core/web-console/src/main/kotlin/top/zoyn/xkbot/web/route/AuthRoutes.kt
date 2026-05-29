@@ -10,10 +10,12 @@ import kotlinx.serialization.Serializable
 import top.zoyn.xkbot.web.account.Account
 import top.zoyn.xkbot.web.account.AccountStore
 import top.zoyn.xkbot.web.account.LoginResult
+import top.zoyn.xkbot.web.auth.IpAllowList
 import top.zoyn.xkbot.web.auth.LoginRateLimiter
 import top.zoyn.xkbot.web.auth.TokenAuth
 import top.zoyn.xkbot.web.auth.currentAccount
 import top.zoyn.xkbot.web.auth.currentSessionToken
+import top.zoyn.xkbot.web.auth.stripPort
 import top.zoyn.xkbot.web.service.AuditLogService
 
 @Serializable
@@ -57,9 +59,15 @@ public fun Route.authRoutes(
     accountStore: AccountStore,
     auditLogService: AuditLogService,
     rateLimiter: LoginRateLimiter,
+    ipAllowList: IpAllowList = IpAllowList.of(emptyList()),
 ) {
     post("/api/auth/login") {
-        val remoteAddr = call.request.local.remoteAddress
+        val remoteAddr = stripPort(call.request.local.remoteAddress)
+        // IP 白名单：登录接口同样受白名单约束，把爆破挡在最外层
+        if (!ipAllowList.allowAll && !ipAllowList.isAllowed(remoteAddr)) {
+            call.respond(HttpStatusCode.Forbidden, LoginResponse(false, "Forbidden"))
+            return@post
+        }
         // 登录路径独立速率限制：与一般 token 鉴权失败共用 rateLimiter，避免被刷
         if (rateLimiter.isLimited(remoteAddr)) {
             call.respond(

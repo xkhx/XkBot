@@ -649,6 +649,7 @@ public object BootstrapMain {
                     commandExecService = commandExecService,
                     auditLogService = auditLogService,
                     luckPermsService = luckPermsService,
+                    ipAllowList = config.webConsole.ipAllowList,
                 ).also { it.start() }
                 // 启动事件本身记一条；让审计页打开就有内容
                 auditLogService.record(

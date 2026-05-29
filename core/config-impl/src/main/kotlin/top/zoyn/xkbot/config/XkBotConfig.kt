@@ -85,6 +85,9 @@ public data class ReverseWsConfig(
  * Web 控制台配置。
  *
  * 默认关闭、仅监听本地。生产部署如需开放公网请放在 HTTPS 反向代理后并设置强 token。
+ *
+ * [ipAllowList] 暴露公网时强烈建议配置：只放行白名单内来源（精确 IP 或 CIDR 网段），
+ * 把扫描器 / 爆破挡在鉴权之前。空列表 = 不启用白名单（放行所有）。
  */
 public data class WebConsoleConfig(
     val enabled: Boolean = false,
@@ -93,6 +96,7 @@ public data class WebConsoleConfig(
     val adminToken: String = "change-me",
     val allowRemote: Boolean = false,
     val enableLogStream: Boolean = true,
+    val ipAllowList: List<String> = emptyList(),
 )
 
 /**
