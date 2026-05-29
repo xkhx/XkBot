@@ -2,6 +2,8 @@ package top.zoyn.xkbot.cooldown
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
@@ -47,6 +49,19 @@ internal class CaffeineCooldown(
         .maximumSize(10_000)
         .build()
 
+    /**
+     * 每个桶 key 对应的 [Mutex]，给 [commit] 的 peek+扣减重检串行化用。
+     *
+     * 单独一个 cache 而不是塞进桶里：
+     * - 不改 [CooldownBucket] 接口（三种策略实现保持不变）
+     * - 与桶 cache 用同样的过期参数，Mutex 随活跃度自动清理，避免长跑下基数膨胀
+     *   （和 [PersistentBucketStore.mutexes] 同样的处理思路）
+     */
+    private val keyMutexes: Cache<String, Mutex> = Caffeine.newBuilder()
+        .expireAfterAccess(java.time.Duration.ofMillis(windowMs * 4))
+        .maximumSize(10_000)
+        .build()
+
     private fun newBucket(): CooldownBucket = when (spec.strategy) {
         CooldownStrategy.FIXED_WINDOW -> FixedWindowBucket(spec.capacity, windowMs)
         CooldownStrategy.TOKEN_BUCKET -> TokenBucketImpl(spec.capacity, windowMs)
@@ -60,36 +75,52 @@ internal class CaffeineCooldown(
         return if (bucket.peek(now)) 0L else bucket.remainMs(now)
     }
 
+    /**
+     * 真正扣减一个额度。在 per-key [Mutex] 内做 peek 重检 + tryAcquire，避免
+     * predict-then-commit 两步之间被并发同 key 命令击穿限额。
+     *
+     * **契约**：调用方应在 [peek] 通过后再 commit。如果 predict 与 commit 之间被另
+     * 一个协程抢先扣完，本次 commit 会**静默跳过**（不抛错、不消费），保证不超发。
+     */
     override suspend fun commit(source: CommandSource) {
         val keyStr = CooldownKeyEncoder.encode(spec.keyExtractor(source))
-        val bucket = cache.get(keyStr) { newBucket() }
-        val now = System.currentTimeMillis()
-        if (bucket.tryAcquire(now)) {
-            persistIfNeeded(keyStr, bucket)
+        val mutex = keyMutexes.get(keyStr) { Mutex() }
+        mutex.withLock {
+            val bucket = cache.get(keyStr) { newBucket() }
+            val now = System.currentTimeMillis()
+            // 重检：mutex 内 peek 再 tryAcquire，避免并发击穿
+            if (!bucket.peek(now)) return
+            if (bucket.tryAcquire(now)) {
+                persistIfNeeded(keyStr, bucket)
+            }
         }
     }
 
     override suspend fun tryAcquire(source: CommandSource): CooldownAcquireResult {
         val keyStr = CooldownKeyEncoder.encode(spec.keyExtractor(source))
-        val bucket = cache.get(keyStr) { newBucket() }
-        val now = System.currentTimeMillis()
-        val acquired = bucket.tryAcquire(now)
-        if (acquired) {
-            persistIfNeeded(keyStr, bucket)
-            return CooldownAcquireResult.Acquired
+        val mutex = keyMutexes.get(keyStr) { Mutex() }
+        mutex.withLock {
+            val bucket = cache.get(keyStr) { newBucket() }
+            val now = System.currentTimeMillis()
+            val acquired = bucket.tryAcquire(now)
+            if (acquired) {
+                persistIfNeeded(keyStr, bucket)
+                return CooldownAcquireResult.Acquired
+            }
+            val remain = bucket.remainMs(now)
+            var handled = false
+            spec.coolingHandler?.let { handler ->
+                runCatching { handler.invoke(source, remain) }
+                    .onSuccess { handled = true }
+                    .onFailure { logger.warn("cooldown {} onCooling 抛异常", spec.name, it) }
+            }
+            return CooldownAcquireResult.Cooling(remain, handled)
         }
-        val remain = bucket.remainMs(now)
-        var handled = false
-        spec.coolingHandler?.let { handler ->
-            runCatching { handler.invoke(source, remain) }
-                .onSuccess { handled = true }
-                .onFailure { logger.warn("cooldown {} onCooling 抛异常", spec.name, it) }
-        }
-        return CooldownAcquireResult.Cooling(remain, handled)
     }
 
     override fun resetAll() {
         cache.invalidateAll()
+        keyMutexes.invalidateAll()
     }
 
     /**
@@ -99,6 +130,7 @@ internal class CaffeineCooldown(
     override fun resetKey(keyEncoded: String): Boolean {
         val existed = cache.asMap().containsKey(keyEncoded)
         cache.invalidate(keyEncoded)
+        keyMutexes.invalidate(keyEncoded)
         if (spec.persistent && store != null) {
             store.scheduleDelete(PersistentBucketStore.keyFor(spec.name, keyEncoded))
         }

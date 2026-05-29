@@ -1,5 +1,7 @@
 package top.zoyn.xkbot.cooldown
 
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +26,10 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 写入 / 回填 [KeyValueStore] 的 [FixedWindowSnapshot] 持久化层。
  *
- * 设计: 
+ * 设计:
  * - **write-through 异步**: [scheduleWrite] 立刻返回，真正的 KV.put 走 [scope] 异步执行。
- * - **同 key 串行**: 每个 KV key 一个 [Mutex]，避免乱序写入；不同 key 完全并行。
+ * - **同 key 串行**: 每个 KV key 一个 [Mutex]（挂在 Caffeine cache 里随活跃度过期，避免长跑
+ *   下基数膨胀），不同 key 完全并行。
  * - **关停 join**: [joinPending] 在 BootstrapMain.shutdown 中调用，等所有在途写完成（带超时）。
  *
  * KV key 形如 `cooldown:<name>:<keyHash>`，便于按前缀 list。
@@ -40,12 +43,21 @@ internal class PersistentBucketStore(
     private val supervisor = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + supervisor + CoroutineName("cooldown-store"))
     private val cbor = Cbor { encodeDefaults = true }
-    private val mutexes = ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * 同 key 串行用的 [Mutex]，挂在 Caffeine cache 上随活跃度自动过期 + 容量兜底。
+     * 用 `ConcurrentHashMap` 累积曾经导致长跑内存泄漏：高基数 key（如 `u:<userId>:<botId>`）
+     * 会无限增长。Caffeine 的 expireAfterAccess + maximumSize 让 mutex 跟随访问活跃度回收。
+     */
+    private val mutexes: Cache<String, Mutex> = Caffeine.newBuilder()
+        .expireAfterAccess(java.time.Duration.ofMinutes(10))
+        .maximumSize(10_000)
+        .build()
     private val pending = ConcurrentHashMap.newKeySet<Job>()
 
     fun scheduleWrite(kvKey: String, snapshot: FixedWindowSnapshot) {
         val job = scope.launch(Dispatchers.IO) {
-            val mutex = mutexes.computeIfAbsent(kvKey) { Mutex() }
+            val mutex = mutexes.get(kvKey) { Mutex() }
             mutex.withLock {
                 runCatching { kv.put(kvKey, cbor.encodeToByteArray(FixedWindowSnapshot.serializer(), snapshot)) }
                     .onFailure { logger.warn("写入冷却快照失败 key={} 原因={}", kvKey, it.message) }
@@ -63,7 +75,7 @@ internal class PersistentBucketStore(
      */
     fun scheduleDelete(kvKey: String) {
         val job = scope.launch(Dispatchers.IO) {
-            val mutex = mutexes.computeIfAbsent(kvKey) { Mutex() }
+            val mutex = mutexes.get(kvKey) { Mutex() }
             mutex.withLock {
                 runCatching { kv.remove(kvKey) }
                     .onFailure { logger.warn("删除冷却快照失败 key={} 原因={}", kvKey, it.message) }
