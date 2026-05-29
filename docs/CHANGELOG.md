@@ -8,6 +8,7 @@
   - Token 鉴权（HTTP Authorization 头 + WebSocket query 参数）
   - 实时日志通过 WebSocket 推送，自定义 logback `MemoryLogAppender` 收集
   - 默认关闭、仅监听本地，配置见 `xkbot.web-console`
+  - IP 白名单（`ip-allow-list`）：公网暴露时名单外来源直接 403；可用 `/web allow|list|remove` 命令运行时动态增删并持久化到 H2，loopback 永久放行、控制台命令不受限作为逃生通道，权限节点 `xkbot.web.admin`（群聊禁用）
 - **插件 description 字段**: `xkbot-plugin.json` 新增可选 `description` 字段，用于展示插件描述
 - **Flag 可选参数**: 命令支持末尾 `-key value` 语法的可选参数，通过 DSL `flag()` / `booleanFlag()` 声明，`ctx.flag()` / `ctx.flagLong()` / `ctx.hasFlag()` 读取
 - **命令执行统计**: 记录每个命令的调用次数，持久化到 KV 存储，在 `/status` 中展示 top 10

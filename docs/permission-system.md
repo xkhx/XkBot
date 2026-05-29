@@ -54,6 +54,7 @@ XkBot 权限系统采用 SPI（Service Provider Interface）架构，核心由�
 |------|------|
 | `xkbot.plugin` | 允许使用 `/plugin` 命令 |
 | `xkbot.lp` | 允许使用 `/lp` 命令 |
+| `xkbot.web.admin` | 允许使用 `/web` 命令管理 IP 白名单 |
 | `cooldown.bypass.ping` | 豁免名为 `ping` 的冷却规则 |
 | `cooldown.bypass.*` | 豁免所有匿名冷却规则 |
 | `samples.echo.ping` | 允许使用 echo 插件的 `/ping` 命令 |
@@ -212,6 +213,7 @@ permission {
 |------|--------|------|
 | `xkbot.plugin` | — | 允许使用 `/plugin` 命令（list / load / unload / reload） |
 | `xkbot.lp` | — | 允许使用 `/lp` 命令（LuckPerms 管理） |
+| `xkbot.web.admin` | — | 允许使用 `/web` 命令管理 Web 控制台 IP 白名单（allow / list / remove；仅控制台与私聊，群聊禁用） |
 | `cooldown.bypass.<name>` | — | 豁免指定具名冷却规则 |
 | `cooldown.bypass.*` | — | 豁免所有匿名冷却规则（name 以 `anon-` 开头的规则） |
 

@@ -154,6 +154,7 @@ public interface PluginContext {
     val permissionService: PermissionService
     val permissionRegistry: PermissionRegistry
     val configLoader: ConfigLoader
+    val configSerializer: ConfigSerializer  // HOCON 渲染（saveConfig 使用）
     val storage: StorageService      // KV 存储 + DataSource
     val scheduler: Scheduler         // 定时任务
     val services: ServiceRegistry    // 跨插件服务

@@ -93,6 +93,9 @@ XkBot 作为服务端，等待 OneBot 实现端连接。
 | `web-console.admin-token` | String | `"change-me"` | 访问令牌（生产务必修改）|
 | `web-console.allow-remote` | Boolean | `false` | 是否允许远程访问；`false` 时若 host 设为 `0.0.0.0` 强制改回 `127.0.0.1` |
 | `web-console.enable-log-stream` | Boolean | `true` | 是否启用 WebSocket 实时日志推送 |
+| `web-console.ip-allow-list` | List\<String\> | `[]` | IP 白名单（静态），精确 IP 或 CIDR 网段（IPv4/IPv6）；留空 = 不限制（放行所有）。也可用 `/web allow` 命令动态追加，详见 [web-console.md](web-console.md) |
+
+> **白名单语义**：静态（config）与动态（命令）规则合并，全空时放行所有；一旦非空即生效，名单外来源直接 403。loopback（`127.0.0.1` / `::1`）永久放行，避免把自己锁在外面。config 里的静态规则不可通过命令删除，需改配置文件并重启。
 
 ---
 
@@ -170,6 +173,9 @@ xkbot {
     admin-token = "change-me"
     allow-remote = false
     enable-log-stream = true
+    # IP 白名单（静态）：精确 IP 或 CIDR 网段，留空 = 不限制。
+    # 也可在控制台 / 授权私聊用 /web allow <ip> 动态追加（持久化，重启不丢）。
+    ip-allow-list = []
   }
 
   cooldowns {
