@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router"
-import { Loader2, Timer, Trash2, X } from "lucide-react"
+import { Loader2, Search, Timer, Trash2, X } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
+import { Input } from "~/components/ui/input"
 import { Separator } from "~/components/ui/separator"
 import {
   AlertDialog,
@@ -43,6 +44,7 @@ export default function CooldownsPage() {
   const [snap, setSnap] = useState<RuleSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const [search, setSearch] = useState("")
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   async function load() {
@@ -84,6 +86,18 @@ export default function CooldownsPage() {
   }, [])
 
   const totalActive = snap?.rules.reduce((sum, r) => sum + r.activeEntries.length, 0) ?? 0
+
+  /** 按规则名 / 桶 keyEncoded 大小写不敏感过滤。 */
+  const visibleRules = useMemo(() => {
+    if (!snap) return null
+    const q = search.trim().toLowerCase()
+    if (!q) return snap.rules
+    return snap.rules.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.activeEntries.some((e) => e.keyEncoded.toLowerCase().includes(q)),
+    )
+  }, [snap, search])
 
   async function handleResetAll() {
     try {
@@ -172,17 +186,43 @@ export default function CooldownsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-3">
-          {snap.rules.map((rule) => (
-            <RuleCard
-              key={rule.name}
-              rule={rule}
-              now={now}
-              fetchedAt={snap.fetchedAt}
-              onChanged={load}
-            />
-          ))}
-        </div>
+        <>
+          <Card>
+            <CardContent className="flex items-center gap-2 p-3">
+              <Search className="text-muted-foreground size-4" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜索规则名 / 桶 key..."
+                className="h-7 flex-1"
+              />
+              {search && (
+                <span className="text-muted-foreground text-xs">
+                  {visibleRules?.length ?? 0} / {snap.rules.length}
+                </span>
+              )}
+            </CardContent>
+          </Card>
+          {visibleRules && visibleRules.length === 0 ? (
+            <Card>
+              <CardContent className="text-muted-foreground py-12 text-center text-sm">
+                无匹配规则
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-3">
+              {(visibleRules ?? []).map((rule) => (
+                <RuleCard
+                  key={rule.name}
+                  rule={rule}
+                  now={now}
+                  fetchedAt={snap.fetchedAt}
+                  onChanged={load}
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   )

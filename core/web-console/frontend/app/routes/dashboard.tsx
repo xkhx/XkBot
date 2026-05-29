@@ -39,6 +39,7 @@ import { ThemeToggle } from "~/components/theme-toggle"
 import { toast } from "~/components/toast"
 import { cn } from "~/lib/utils"
 import { clearToken, getToken } from "~/lib/auth"
+import { useVisibleInterval } from "~/lib/useVisibleInterval"
 import {
   changeOwnPassword,
   fetchMe,
@@ -109,34 +110,20 @@ export default function DashboardLayout() {
     }
   }, [navigate])
 
-  // 5 秒轮询状态（壳层级，让侧栏的状态点常亮）
-  useEffect(() => {
-    let cancelled = false
-
-    async function tick() {
-      try {
-        const s = await fetchStatus()
-        if (!cancelled) {
-          setStatus(s)
-          setStatusError(false)
-        }
-      } catch (err) {
-        if (cancelled) return
-        if (err instanceof UnauthorizedError) {
-          navigate("/", { replace: true })
-          return
-        }
-        setStatusError(true)
+  // 5 秒轮询状态（壳层级，让侧栏的状态点常亮）；切到后台 tab 时自动停止省请求
+  useVisibleInterval(async () => {
+    try {
+      const s = await fetchStatus()
+      setStatus(s)
+      setStatusError(false)
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        navigate("/", { replace: true })
+        return
       }
+      setStatusError(true)
     }
-
-    tick()
-    const id = setInterval(tick, 5000)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [navigate])
+  }, 5000)
 
   async function handleLogout() {
     // 服务端吊销 session；忽略失败（最多就是 session 留空记录，下次过期清理会处理）

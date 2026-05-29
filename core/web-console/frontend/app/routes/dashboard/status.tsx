@@ -9,6 +9,7 @@ import {
   Server,
   Terminal,
   Timer,
+  Users,
 } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card"
@@ -304,6 +305,7 @@ function BotRow({
   busy: boolean
   onReconnect: () => void
 }) {
+  const navigate = useNavigate()
   const dotColor = bot.connected
     ? "bg-emerald-500 shadow-[0_0_4px] shadow-emerald-500/60"
     : "bg-muted-foreground"
@@ -361,6 +363,16 @@ function BotRow({
             {bot.connected ? "在线" : "离线"}
           </span>
         </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => navigate(`/dashboard/groups?bot=${bot.id}`)}
+          disabled={!bot.connected}
+          title={bot.connected ? "查看该 Bot 的群列表" : "Bot 离线"}
+          aria-label="查看群列表"
+        >
+          <Users className="size-3.5" />
+        </Button>
         <Button
           variant="outline"
           size="icon-sm"

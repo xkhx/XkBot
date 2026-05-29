@@ -4,6 +4,7 @@ import {
   KeyRound,
   Loader2,
   Plus,
+  Search,
   ShieldCheck,
   ShieldOff,
   Trash2,
@@ -60,6 +61,7 @@ export default function AccountsPage() {
   const [me, setMe] = useState<MeDto | null>(null)
   const [accounts, setAccounts] = useState<AccountDto[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const [search, setSearch] = useState("")
 
   // 路由保护：非 admin 直接跳回 /dashboard；尚未拉到 me 时先 loading
   useEffect(() => {
@@ -114,6 +116,16 @@ export default function AccountsPage() {
     [accounts],
   )
 
+  /** 按用户名 / 角色 大小写不敏感过滤。 */
+  const visibleAccounts = useMemo(() => {
+    if (!accounts) return null
+    const q = search.trim().toLowerCase()
+    if (!q) return accounts
+    return accounts.filter(
+      (a) => a.username.toLowerCase().includes(q) || a.role.includes(q),
+    )
+  }, [accounts, search])
+
   if (!me) {
     return (
       <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
@@ -144,7 +156,25 @@ export default function AccountsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-medium">账号列表</CardTitle>
+          <CardTitle className="flex items-center justify-between gap-2 text-sm font-medium">
+            <span>账号列表</span>
+            {accounts && accounts.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <Search className="text-muted-foreground size-3.5" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="搜索用户名 / 角色..."
+                  className="h-7 w-44 text-xs"
+                />
+                {search && (
+                  <span className="text-muted-foreground text-xs">
+                    {visibleAccounts?.length ?? 0} / {accounts.length}
+                  </span>
+                )}
+              </div>
+            ) : null}
+          </CardTitle>
         </CardHeader>
         <Separator />
         <CardContent className="p-0">
@@ -157,9 +187,13 @@ export default function AccountsPage() {
             <div className="text-muted-foreground py-16 text-center text-sm">
               暂无账号
             </div>
+          ) : visibleAccounts && visibleAccounts.length === 0 ? (
+            <div className="text-muted-foreground py-12 text-center text-sm">
+              无匹配账号
+            </div>
           ) : (
             <ul>
-              {accounts.map((a, i) => (
+              {(visibleAccounts ?? []).map((a, i) => (
                 <AccountRow
                   key={a.id}
                   account={a}

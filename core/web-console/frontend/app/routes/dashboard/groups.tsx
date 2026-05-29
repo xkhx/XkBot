@@ -6,6 +6,13 @@ import { Card, CardContent } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select"
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -54,14 +61,19 @@ export default function GroupsPage() {
         const list = await fetchGroupBots()
         if (cancelled) return
         setBots(list)
-        // 优先恢复 localStorage；否则取第一个
+        // 优先级：URL query ?bot= → localStorage → 第一个
         if (list.length === 0) {
           setSelectedBot(null)
           return
         }
+        const fromQuery = Number(new URLSearchParams(window.location.search).get("bot"))
         const stored = Number(localStorage.getItem(SELECTED_BOT_KEY))
         const initial =
-          stored && list.includes(stored) ? stored : list[0]
+          fromQuery && list.includes(fromQuery)
+            ? fromQuery
+            : stored && list.includes(stored)
+              ? stored
+              : list[0]
         setSelectedBot(initial)
       } catch (err) {
         if (cancelled) return
@@ -137,17 +149,21 @@ export default function GroupsPage() {
           ) : bots.length === 0 ? (
             <span className="text-muted-foreground text-sm">暂无在线 Bot</span>
           ) : (
-            <select
-              value={selectedBot ?? ""}
-              onChange={(e) => setSelectedBot(Number(e.target.value))}
-              className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 rounded-lg border px-2 text-sm transition-colors outline-none focus-visible:ring-3 dark:bg-input/30"
+            <Select
+              value={selectedBot != null ? String(selectedBot) : ""}
+              onValueChange={(v) => setSelectedBot(Number(v))}
             >
-              {bots.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger size="sm" className="w-32 font-mono">
+                <SelectValue placeholder="选择 Bot" />
+              </SelectTrigger>
+              <SelectContent>
+                {bots.map((id) => (
+                  <SelectItem key={id} value={String(id)}>
+                    {id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
           <div className="flex-1" />
           <Button

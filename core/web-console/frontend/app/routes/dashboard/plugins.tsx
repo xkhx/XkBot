@@ -7,6 +7,7 @@ import {
   Plus,
   Puzzle,
   RotateCw,
+  Search,
   ShieldCheck,
   Trash2,
 } from "lucide-react"
@@ -50,6 +51,7 @@ export default function PluginsPage() {
   /** 正在执行的操作映射：key=id，value="reload"/"unload"/"load" */
   const [busy, setBusy] = useState<Record<string, string>>({})
   const [loadId, setLoadId] = useState("")
+  const [search, setSearch] = useState("")
 
   async function refresh() {
     try {
@@ -136,6 +138,19 @@ export default function PluginsPage() {
     return map
   }, [plugins])
 
+  /** 按 id / name / description 做大小写不敏感过滤。 */
+  const visiblePlugins = useMemo(() => {
+    if (!plugins) return null
+    const q = search.trim().toLowerCase()
+    if (!q) return plugins
+    return plugins.filter(
+      (p) =>
+        p.id.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        (p.description ?? "").toLowerCase().includes(q),
+    )
+  }, [plugins, search])
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
       <header>
@@ -199,22 +214,49 @@ export default function PluginsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-3">
-          {plugins.map((p) => (
-            <PluginCard
-              key={p.id}
-              plugin={p}
-              busy={busy[p.id]}
-              dependents={dependentMap.get(p.id) ?? []}
-              onReload={() =>
-                runAction(p.id, "reload", () => reloadPlugin(p.id))
-              }
-              onUnload={() =>
-                runAction(p.id, "unload", () => unloadPlugin(p.id))
+        <>
+          {/* 搜索框：> 0 条时才显示，避免空状态干扰 */}
+          <Card>
+            <CardContent className="flex items-center gap-2 p-3">
+              <Search className="text-muted-foreground size-4" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="按 id / 名称 / 描述搜索..."
+                className="h-7 flex-1"
+              />
+              {search && (
+                <span className="text-muted-foreground text-xs">
+                  {visiblePlugins?.length ?? 0} / {plugins.length}
+                </span>
+              )}
+            </CardContent>
+          </Card>
+          {visiblePlugins && visiblePlugins.length === 0 ? (
+            <Card>
+              <CardContent className="flex flex-col items-center gap-2 py-12">
+                <p className="text-muted-foreground text-sm">无匹配插件</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-3">
+              {(visiblePlugins ?? []).map((p) => (
+                <PluginCard
+                  key={p.id}
+                  plugin={p}
+                  busy={busy[p.id]}
+                  dependents={dependentMap.get(p.id) ?? []}
+                  onReload={() =>
+                    runAction(p.id, "reload", () => reloadPlugin(p.id))
+                  }
+                  onUnload={() =>
+                    runAction(p.id, "unload", () => unloadPlugin(p.id))
               }
             />
           ))}
-        </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   )

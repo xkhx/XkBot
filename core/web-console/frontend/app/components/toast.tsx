@@ -32,7 +32,9 @@ export interface ToastItem {
 }
 
 const MAX_TOASTS = 5
+/** 默认 5s 自动消失。错误信息往往更长，单独配 8s 避免用户读不完。 */
 const DEFAULT_DURATION_MS = 5000
+const ERROR_DURATION_MS = 8000
 
 // ----------------------------------------------------------------------------
 // 全局派发器：在 Provider 挂载时设置；之后任意位置调用 `toast.success(...)` 直接派发。
@@ -137,8 +139,11 @@ function ToastItemView({
   onDismiss: () => void
 }) {
   const cfg = VARIANT_CONFIG[item.variant]
+  // error 类延长到 8s；其它保持 5s。读完长错误信息更从容。
+  const duration = item.variant === "error" ? ERROR_DURATION_MS : DEFAULT_DURATION_MS
   return (
     <ToastPrimitive.Root
+      duration={duration}
       onOpenChange={(open) => {
         if (!open) onDismiss()
       }}

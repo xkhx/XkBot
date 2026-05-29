@@ -266,6 +266,9 @@ export default function AuditPage() {
 }
 
 function Row({ entry }: { entry: AuditEntry }) {
+  const navigate = useNavigate()
+  // type 前缀 → 跳转目标。点击 badge 时跳到对应资源页，方便从审计快速钻取
+  const jumpTarget = getJumpTarget(entry.type)
   return (
     <li className="grid grid-cols-[auto_auto_1fr_auto] items-center gap-3 px-4 py-2.5 text-xs">
       {/* 状态图标 */}
@@ -276,9 +279,25 @@ function Row({ entry }: { entry: AuditEntry }) {
       )}
       {/* 类型 + source badge */}
       <div className="flex shrink-0 items-center gap-1.5">
-        <Badge variant="secondary" className="font-mono text-[10px]">
-          {entry.type}
-        </Badge>
+        {jumpTarget ? (
+          <button
+            type="button"
+            onClick={() => navigate(jumpTarget)}
+            title={`跳转到 ${jumpTarget}`}
+            className="cursor-pointer"
+          >
+            <Badge
+              variant="secondary"
+              className="font-mono text-[10px] hover:bg-muted-foreground/20 transition-colors"
+            >
+              {entry.type}
+            </Badge>
+          </button>
+        ) : (
+          <Badge variant="secondary" className="font-mono text-[10px]">
+            {entry.type}
+          </Badge>
+        )}
         <span className="text-muted-foreground/70 text-[10px]">{entry.source}</span>
       </div>
       {/* target + message */}
@@ -310,5 +329,28 @@ function Row({ entry }: { entry: AuditEntry }) {
       </span>
     </li>
   )
+}
+
+/**
+ * 根据审计 type 前缀返回点击 badge 时的跳转目标。返回 null 表示该类型无对应页面，
+ * badge 渲染为不可点击的纯展示。
+ *
+ * 跳转规则：
+ * - plugin.* → /plugins
+ * - account.* → /accounts（admin 才能看到，普通 user 跳过去会被路由守卫弹回，可接受）
+ * - permission.* → /permissions
+ * - cooldown.* → /cooldowns
+ * - bot.* → /groups（bot 相关多是发消息 / 重连，跳群列表最合适）
+ * - web.ip.* / auth.* → /dashboard/account（自助页能看 IP 白名单 / session 状态）
+ * - framework.* / 其它 → null（无清晰落点）
+ */
+function getJumpTarget(type: string): string | null {
+  if (type.startsWith("plugin.")) return "/dashboard/plugins"
+  if (type.startsWith("account.")) return "/dashboard/accounts"
+  if (type.startsWith("permission.")) return "/dashboard/permissions"
+  if (type.startsWith("cooldown.")) return "/dashboard/cooldowns"
+  if (type.startsWith("bot.")) return "/dashboard/groups"
+  if (type.startsWith("web.ip.")) return "/dashboard/config"
+  return null
 }
 
