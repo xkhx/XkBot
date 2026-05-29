@@ -262,9 +262,17 @@ function UserPanel() {
           <User className="text-muted-foreground size-4" />
           <Input
             value={qqInput}
-            onChange={(e) => setQqInput(e.target.value)}
+            onChange={(e) => {
+              // 仅允许数字：避免黏贴中文 / 字母后查询 fail。type=text + inputMode 让
+              // 移动端弹数字键盘，又免掉 type=number 的右侧 spinner + 滚轮 ±1 副作用。
+              const digits = e.target.value.replace(/\D/g, "")
+              setQqInput(digits)
+            }}
             placeholder="输入 QQ 号"
-            type="number"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="off"
             onKeyDown={(e) => {
               if (e.key === "Enter") handleSearch()
             }}

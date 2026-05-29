@@ -12,6 +12,7 @@ import {
   type ConfigDto,
 } from "~/lib/api"
 import { useRequireAdmin } from "~/lib/useRequireAdmin"
+import { ErrorPanel } from "~/components/error-panel"
 
 export function meta() {
   return [{ title: "配置 — XkBot" }]
@@ -22,6 +23,7 @@ export default function ConfigPage() {
   const me = useRequireAdmin()
   const [config, setConfig] = useState<ConfigDto | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!me) return
@@ -48,7 +50,7 @@ export default function ConfigPage() {
       cancelled = true
       clearInterval(id)
     }
-  }, [navigate, me])
+  }, [navigate, me, reloadKey])
 
   if (!me) {
     return (
@@ -75,18 +77,22 @@ export default function ConfigPage() {
       </header>
 
       {config === null ? (
-        <Card>
-          <CardContent className="flex items-center justify-center gap-2 py-16">
-            {error ? (
-              <span className="text-destructive text-sm">{error}</span>
-            ) : (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                <span className="text-muted-foreground text-sm">加载中…</span>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        error ? (
+          <ErrorPanel
+            message={error}
+            onRetry={() => {
+              setError(null)
+              setReloadKey((k) => k + 1)
+            }}
+          />
+        ) : (
+          <Card>
+            <CardContent className="flex items-center justify-center gap-2 py-16">
+              <Loader2 className="size-4 animate-spin" />
+              <span className="text-muted-foreground text-sm">加载中…</span>
+            </CardContent>
+          </Card>
+        )
       ) : (
         <div className="grid gap-4">
           <SectionCard title="数据库" path="database">

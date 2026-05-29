@@ -18,6 +18,7 @@ import {
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog"
 import { toast } from "~/components/toast"
+import { ErrorPanel } from "~/components/error-panel"
 import { cn } from "~/lib/utils"
 import {
   fetchCooldowns,
@@ -142,18 +143,22 @@ export default function CooldownsPage() {
       </header>
 
       {snap === null ? (
-        <Card>
-          <CardContent className="flex items-center justify-center gap-2 py-16">
-            {error ? (
-              <span className="text-destructive text-sm">{error}</span>
-            ) : (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                <span className="text-muted-foreground text-sm">加载中…</span>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        error ? (
+          <ErrorPanel
+            message={error}
+            onRetry={() => {
+              setError(null)
+              load()
+            }}
+          />
+        ) : (
+          <Card>
+            <CardContent className="flex items-center justify-center gap-2 py-16">
+              <Loader2 className="size-4 animate-spin" />
+              <span className="text-muted-foreground text-sm">加载中…</span>
+            </CardContent>
+          </Card>
+        )
       ) : snap.rules.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 py-16">

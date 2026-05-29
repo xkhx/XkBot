@@ -13,6 +13,13 @@ export interface LogStreamOptions {
   onOpen?: () => void
   onClose?: () => void
   onError?: (err: Event) => void
+  /**
+   * 重连被调度时回调。
+   *
+   * @param attempt 第几次尝试（1 = 第一次重连）
+   * @param scheduledAt 下次重连发起的 epoch millis
+   */
+  onReconnectScheduled?: (attempt: number, scheduledAt: number) => void
 }
 
 export class LogStream {
@@ -40,6 +47,25 @@ export class LogStream {
       } catch {}
       this.ws = null
     }
+  }
+
+  /**
+   * 立即重连：取消挂起的退避定时器，立即跑一次 connect。
+   * 给前端"立即重连"按钮用——避免用户等到 30s 退避结束。
+   */
+  reconnectNow() {
+    if (this.closed) return
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    if (this.ws) {
+      try {
+        this.ws.close()
+      } catch {}
+      this.ws = null
+    }
+    this.connect()
   }
 
   private connect() {
@@ -87,6 +113,8 @@ export class LogStream {
     // 指数退避：1s → 2s → 4s → 8s ... 上限 30s
     const delay = Math.min(1000 * 2 ** this.reconnectAttempts, 30_000)
     this.reconnectAttempts++
+    const scheduledAt = Date.now() + delay
+    this.opts.onReconnectScheduled?.(this.reconnectAttempts, scheduledAt)
     this.reconnectTimer = setTimeout(() => this.connect(), delay)
   }
 }

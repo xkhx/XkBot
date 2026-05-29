@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Pause, Play, Trash2 } from "lucide-react"
+import { Pause, Play, RotateCw, Search, Trash2 } from "lucide-react"
 
 import { Button } from "~/components/ui/button"
 import { Card } from "~/components/ui/card"
+import { Input } from "~/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -44,10 +45,16 @@ export default function LogsPage() {
   const [autoScroll, setAutoScroll] = useState(true)
   const [level, setLevel] = useState<Level>("ALL")
   const [connected, setConnected] = useState(false)
+  const [search, setSearch] = useState("")
+  // 重连状态：尝试次数 + 下次重连的 epoch ms（用于显示"下次 Xs 后"倒计时）
+  const [reconnectAttempt, setReconnectAttempt] = useState(0)
+  const [reconnectAt, setReconnectAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
 
   const pausedBufferRef = useRef<LogEvent[]>([])
   const pausedRef = useRef(paused)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const streamRef = useRef<LogStream | null>(null)
 
   pausedRef.current = paused
 
@@ -68,12 +75,31 @@ export default function LogsPage() {
   useEffect(() => {
     const stream = new LogStream({
       onMessage,
-      onOpen: () => setConnected(true),
+      onOpen: () => {
+        setConnected(true)
+        setReconnectAttempt(0)
+        setReconnectAt(null)
+      },
       onClose: () => setConnected(false),
+      onReconnectScheduled: (attempt, scheduledAt) => {
+        setReconnectAttempt(attempt)
+        setReconnectAt(scheduledAt)
+      },
     })
+    streamRef.current = stream
     stream.start()
-    return () => stream.stop()
+    return () => {
+      stream.stop()
+      streamRef.current = null
+    }
   }, [onMessage])
+
+  // 重连倒计时 1s tick：未连接且有 reconnectAt 时启用
+  useEffect(() => {
+    if (connected || reconnectAt === null) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [connected, reconnectAt])
 
   // 暂停切换：恢复时把缓冲区刷进来
   useEffect(() => {
@@ -96,9 +122,18 @@ export default function LogsPage() {
   }, [logs, autoScroll])
 
   const filtered = useMemo(() => {
-    if (level === "ALL") return logs
-    return logs.filter((log) => log.level === level)
-  }, [logs, level])
+    let list = logs
+    if (level !== "ALL") list = list.filter((log) => log.level === level)
+    if (search) {
+      const q = search.toLowerCase()
+      list = list.filter(
+        (log) =>
+          log.message.toLowerCase().includes(q) ||
+          log.logger.toLowerCase().includes(q),
+      )
+    }
+    return list
+  }, [logs, level, search])
 
   function handleClear() {
     setLogs([])
@@ -107,27 +142,58 @@ export default function LogsPage() {
 
   return (
     <div className="flex h-svh max-w-full flex-col p-8">
-      <header className="mb-4 flex items-end justify-between">
-        <div>
+      <header className="mb-4 flex items-end justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-foreground text-2xl font-semibold tracking-tight">
             实时日志
           </h1>
-          <p className="text-muted-foreground mt-1 flex items-center gap-2 text-sm">
+          <p className="text-muted-foreground mt-1 flex flex-wrap items-center gap-2 text-sm">
             <span
               className={cn(
                 "size-1.5 rounded-full",
                 connected
                   ? "bg-emerald-500 shadow-[0_0_4px] shadow-emerald-500/60"
-                  : "bg-muted-foreground",
+                  : reconnectAt !== null
+                    ? "bg-amber-500 shadow-[0_0_4px] shadow-amber-500/60"
+                    : "bg-muted-foreground",
               )}
             />
-            {connected ? "已连接" : "连接中…"}
+            {connected ? (
+              "已连接"
+            ) : reconnectAt !== null ? (
+              <>
+                <span>重试中（第 {reconnectAttempt} 次</span>
+                <span className="text-muted-foreground/80">
+                  ，{Math.max(0, Math.ceil((reconnectAt - now) / 1000))}s 后）
+                </span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => streamRef.current?.reconnectNow()}
+                >
+                  <RotateCw className="size-3" />
+                  立即重连
+                </Button>
+              </>
+            ) : (
+              "连接中…"
+            )}
             <span className="text-muted-foreground/60">·</span>
             <span className="font-mono tabular-nums">{filtered.length}</span> 条
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="text-muted-foreground absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索消息 / logger..."
+              className="h-7 w-44 pl-7 text-xs"
+            />
+          </div>
+
           <Select value={level} onValueChange={(v) => setLevel(v as Level)}>
             <SelectTrigger className="w-32" size="sm">
               <SelectValue />

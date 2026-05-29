@@ -38,6 +38,7 @@ import {
 import { toast } from "~/components/toast"
 import { cn } from "~/lib/utils"
 import { clearToken } from "~/lib/auth"
+import { formatAbsolute, formatRelative } from "~/lib/format"
 import {
   createAccount,
   deleteAccount,
@@ -264,10 +265,19 @@ function AccountRow({
           </Badge>
         </div>
         <p className="text-muted-foreground mt-0.5 text-xs">
-          创建于 {formatTime(account.createdAt)}
-          {account.lastLoginAt
-            ? ` · 上次登录 ${formatTime(account.lastLoginAt)}`
-            : " · 从未登录"}
+          <span title={formatAbsolute(account.createdAt)}>
+            创建于 {formatRelative(account.createdAt)}
+          </span>
+          {account.lastLoginAt ? (
+            <>
+              {" · "}
+              <span title={formatAbsolute(account.lastLoginAt)}>
+                上次登录 {formatRelative(account.lastLoginAt)}
+              </span>
+            </>
+          ) : (
+            " · 从未登录"
+          )}
         </p>
       </div>
 
@@ -558,6 +568,3 @@ function ResetPasswordDialog({
   )
 }
 
-function formatTime(ms: number): string {
-  return new Date(ms).toLocaleString()
-}

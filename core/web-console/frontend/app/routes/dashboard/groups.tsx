@@ -16,6 +16,8 @@ import {
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog"
 import { toast } from "~/components/toast"
+import { ErrorPanel } from "~/components/error-panel"
+import { CopyableText } from "~/components/copyable-text"
 import { cn } from "~/lib/utils"
 import {
   fetchGroupBots,
@@ -42,6 +44,7 @@ export default function GroupsPage() {
   const [result, setResult] = useState<GroupListResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   // 拉 bot 列表
   useEffect(() => {
@@ -111,7 +114,7 @@ export default function GroupsPage() {
       cancelled = true
       clearInterval(id)
     }
-  }, [selectedBot, navigate])
+  }, [selectedBot, navigate, reloadKey])
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
@@ -150,7 +153,7 @@ export default function GroupsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => selectedBot != null && setSelectedBot(selectedBot)}
+            onClick={() => setReloadKey((k) => k + 1)}
             disabled={loading || selectedBot == null}
             title="刷新"
           >
@@ -165,11 +168,14 @@ export default function GroupsPage() {
       </Card>
 
       {error ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 py-12">
-            <p className="text-destructive text-sm">{error}</p>
-          </CardContent>
-        </Card>
+        <ErrorPanel
+          message={error}
+          onRetry={() => {
+            setError(null)
+            setReloadKey((k) => k + 1)
+          }}
+          retrying={loading}
+        />
       ) : result === null ? (
         bots != null && bots.length === 0 ? (
           <Card>
@@ -266,7 +272,11 @@ function GroupCard({ group: g }: { group: GroupDto }) {
               {g.groupName || "（未命名）"}
             </h3>
           </div>
-          <p className="text-muted-foreground font-mono text-xs">{g.groupId}</p>
+          <p className="text-muted-foreground font-mono text-xs">
+            <CopyableText value={String(g.groupId)} title={`复制群号 ${g.groupId}`}>
+              {g.groupId}
+            </CopyableText>
+          </p>
         </div>
         <Badge variant="secondary" className="font-mono text-[10px]">
           {g.memberCount}

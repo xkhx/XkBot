@@ -28,6 +28,7 @@ import {
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog"
 import { toast } from "~/components/toast"
+import { ErrorPanel } from "~/components/error-panel"
 import {
   fetchPlugins,
   loadPlugin,
@@ -184,11 +185,7 @@ export default function PluginsPage() {
           </CardContent>
         </Card>
       ) : error ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 py-16">
-            <p className="text-destructive text-sm">{error}</p>
-          </CardContent>
-        </Card>
+        <ErrorPanel message={error} onRetry={refresh} />
       ) : plugins.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">

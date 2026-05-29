@@ -12,7 +12,10 @@ import { Card, CardContent } from "~/components/ui/card"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
+import { CopyableText } from "~/components/copyable-text"
+import { ErrorPanel } from "~/components/error-panel"
 import { cn } from "~/lib/utils"
+import { formatRelative, formatShortAbsolute } from "~/lib/format"
 import {
   fetchAudit,
   UnauthorizedError,
@@ -47,6 +50,8 @@ export default function AuditPage() {
   const [query, setQuery] = useState("")
   const [reachedEnd, setReachedEnd] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  // 错误恢复用：让"重试"按钮触发 useEffect 重新跑一次
+  const [reloadKey, setReloadKey] = useState(0)
 
   // 切换 source / 筛选时重置 + 清空，避免持久化模式累积无关数据
   useEffect(() => {
@@ -91,7 +96,7 @@ export default function AuditPage() {
     return () => {
       cancelled = true
     }
-  }, [navigate, source, typeFilter, query])
+  }, [navigate, source, typeFilter, query, reloadKey])
 
   const successCount = useMemo(
     () => entries?.filter((e) => e.ok).length ?? 0,
@@ -203,18 +208,22 @@ export default function AuditPage() {
       </Card>
 
       {entries === null ? (
-        <Card>
-          <CardContent className="flex items-center justify-center gap-2 py-16">
-            {error ? (
-              <span className="text-destructive text-sm">{error}</span>
-            ) : (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                <span className="text-muted-foreground text-sm">加载中…</span>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        error ? (
+          <ErrorPanel
+            message={error}
+            onRetry={() => {
+              setError(null)
+              setReloadKey((k) => k + 1)
+            }}
+          />
+        ) : (
+          <Card>
+            <CardContent className="flex items-center justify-center gap-2 py-16">
+              <Loader2 className="size-4 animate-spin" />
+              <span className="text-muted-foreground text-sm">加载中…</span>
+            </CardContent>
+          </Card>
+        )
       ) : entries.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 py-16">
@@ -274,9 +283,12 @@ function Row({ entry }: { entry: AuditEntry }) {
       </div>
       {/* target + message */}
       <div className="flex min-w-0 flex-col">
-        <span className="text-foreground truncate font-mono" title={entry.target}>
-          {entry.target}
-        </span>
+        <CopyableText
+          value={entry.target}
+          className="text-foreground truncate font-mono"
+        >
+          <span className="truncate">{entry.target}</span>
+        </CopyableText>
         {entry.message && (
           <span
             className={cn(
@@ -289,16 +301,14 @@ function Row({ entry }: { entry: AuditEntry }) {
           </span>
         )}
       </div>
-      {/* 时间戳 */}
-      <span className="text-muted-foreground/70 shrink-0 font-mono text-[10px] tabular-nums">
-        {formatTime(entry.timeMs)}
+      {/* 时间戳：显示精确时间，hover 看相对 */}
+      <span
+        className="text-muted-foreground/70 shrink-0 font-mono text-[10px] tabular-nums"
+        title={formatRelative(entry.timeMs)}
+      >
+        {formatShortAbsolute(entry.timeMs)}
       </span>
     </li>
   )
 }
 
-function formatTime(ms: number): string {
-  const d = new Date(ms)
-  const pad = (n: number) => n.toString().padStart(2, "0")
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}

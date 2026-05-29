@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 import {
   AlertCircle,
   Loader2,
+  LogOut,
   Monitor,
   Trash2,
   User,
@@ -23,6 +24,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog"
+import { CopyableText } from "~/components/copyable-text"
+import { ErrorPanel } from "~/components/error-panel"
 import { toast } from "~/components/toast"
 import {
   fetchMe,
@@ -33,7 +36,7 @@ import {
   type SessionDto,
 } from "~/lib/api"
 import { clearToken } from "~/lib/auth"
-import { formatUptime } from "~/lib/format"
+import { formatAbsolute, formatRelative } from "~/lib/format"
 
 export function meta() {
   return [{ title: "我的账号 — XkBot" }]
@@ -44,6 +47,8 @@ export default function MyAccountPage() {
   const [me, setMe] = useState<MeDto | null>(null)
   const [sessions, setSessions] = useState<SessionDto[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [revokingAll, setRevokingAll] = useState(false)
 
   // 守卫：未登录跳回 /
   useEffect(() => {
@@ -70,13 +75,14 @@ export default function MyAccountPage() {
     try {
       const list = await fetchMySessions()
       setSessions(list)
+      setError(null)
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         clearToken()
         navigate("/", { replace: true })
         return
       }
-      toast.error((err as Error).message)
+      setError((err as Error).message)
     } finally {
       setLoading(false)
     }
@@ -99,6 +105,38 @@ export default function MyAccountPage() {
       toast.error((err as Error).message)
     }
   }
+
+  // 一键吊销其它所有设备：循环调用 revoke，最后刷新一次列表。
+  // 账号被盗 / 长时间没用的设备清理场景刚需。
+  async function handleRevokeOthers() {
+    if (!sessions) return
+    const others = sessions.filter((s) => !s.isCurrent)
+    if (others.length === 0) return
+    setRevokingAll(true)
+    let okCount = 0
+    let failCount = 0
+    for (const s of others) {
+      try {
+        const r = await revokeSession(s.id)
+        if (r.ok) okCount++
+        else failCount++
+      } catch {
+        failCount++
+      }
+    }
+    setRevokingAll(false)
+    if (failCount === 0) {
+      toast.success(`已吊销 ${okCount} 台设备`)
+    } else {
+      toast.error(`吊销 ${okCount} 台成功，${failCount} 台失败`)
+    }
+    refresh()
+  }
+
+  const otherCount = useMemo(
+    () => (sessions ?? []).filter((s) => !s.isCurrent).length,
+    [sessions],
+  )
 
   if (!me) {
     return (
@@ -126,23 +164,66 @@ export default function MyAccountPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center justify-between text-sm font-medium">
+          <CardTitle className="flex items-center justify-between gap-2 text-sm font-medium">
             <span className="flex items-center gap-2">
               <Monitor className="size-4" /> 活跃设备 ({sessions?.length ?? "—"})
             </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={refresh}
-              disabled={loading}
-            >
-              {loading ? <Loader2 className="size-3.5 animate-spin" /> : "刷新"}
-            </Button>
+            <div className="flex items-center gap-2">
+              {otherCount > 0 ? (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={revokingAll}
+                      className="text-destructive"
+                    >
+                      {revokingAll ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <LogOut className="size-3.5" />
+                      )}
+                      吊销其它设备 ({otherCount})
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        吊销其它 {otherCount} 台设备？
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        当前设备保留登录状态。其它设备需要重新输入用户名密码。
+                        若怀疑账号被盗，建议同时修改密码。
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>取消</AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        onClick={handleRevokeOthers}
+                      >
+                        全部吊销
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              ) : null}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={refresh}
+                disabled={loading}
+              >
+                {loading ? <Loader2 className="size-3.5 animate-spin" /> : "刷新"}
+              </Button>
+            </div>
           </CardTitle>
         </CardHeader>
         <Separator />
         <CardContent className="p-0">
-          {sessions === null ? (
+          {error && sessions === null ? (
+            <ErrorPanel message={error} onRetry={refresh} retrying={loading} />
+          ) : sessions === null ? (
             <div className="flex items-center justify-center gap-2 py-12">
               <Loader2 className="size-4 animate-spin" />
               <span className="text-muted-foreground text-sm">加载中…</span>
@@ -175,7 +256,6 @@ function SessionRow({
   session: SessionDto
   onRevoke: (id: number) => void
 }) {
-  const now = Date.now()
   return (
     <li className="grid grid-cols-[1fr_auto] items-center gap-4 px-4 py-3">
       <div className="flex min-w-0 flex-col gap-1">
@@ -185,16 +265,28 @@ function SessionRow({
               当前设备
             </Badge>
           ) : null}
-          <span className="text-foreground font-mono text-xs">
-            {session.remoteAddr ?? "—"}
-          </span>
+          {session.remoteAddr ? (
+            <CopyableText
+              value={session.remoteAddr}
+              className="text-foreground font-mono text-xs"
+            />
+          ) : (
+            <span className="text-muted-foreground text-xs">—</span>
+          )}
         </div>
-        <div className="text-muted-foreground truncate text-xs" title={session.userAgent ?? ""}>
+        <div
+          className="text-muted-foreground truncate text-xs"
+          title={session.userAgent ?? ""}
+        >
           {session.userAgent ?? "未知 User-Agent"}
         </div>
         <div className="text-muted-foreground/80 flex flex-wrap gap-3 text-[11px]">
-          <span>登录于 {formatLocal(session.createdAt)}</span>
-          <span>最后活跃 {formatUptime(now - session.lastUsedAt)}前</span>
+          <span title={formatAbsolute(session.createdAt)}>
+            登录于 {formatRelative(session.createdAt)}
+          </span>
+          <span title={formatAbsolute(session.lastUsedAt)}>
+            最后活跃 {formatRelative(session.lastUsedAt)}
+          </span>
         </div>
       </div>
       <div>
@@ -229,10 +321,4 @@ function SessionRow({
       </div>
     </li>
   )
-}
-
-function formatLocal(ms: number): string {
-  const d = new Date(ms)
-  const pad = (n: number) => n.toString().padStart(2, "0")
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
