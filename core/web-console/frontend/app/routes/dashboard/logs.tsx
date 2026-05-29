@@ -24,18 +24,18 @@ const LEVEL_OPTIONS = ["ALL", "ERROR", "WARN", "INFO", "DEBUG"] as const
 type Level = (typeof LEVEL_OPTIONS)[number]
 
 /**
- * 日志级别专用色。
+ * 日志级别专用色（双主题）。
  *
- * 日志容器始终用深底（与终端体验一致，不跟随浅色主题），所以这里写死
- * 适配深底的高对比色，**不**用 text-rose-500 之类的全局语义色——后者在
- * 浅色主题下会被映射为深色，与深底冲突。
+ * 跟随主题切换：浅色用深一些、对比度足的色阶；深色用亮色阶保持终端感。
+ * 不直接用全局语义色（text-rose-500 等）：浅 / 深主题下它们的解析结果可能与
+ * 日志背景冲突，写死 700/300 各档更稳。
  */
 const LEVEL_COLOR: Record<string, string> = {
-  ERROR: "text-rose-400",
-  WARN: "text-amber-300",
-  INFO: "text-sky-400",
-  DEBUG: "text-zinc-400",
-  TRACE: "text-zinc-500",
+  ERROR: "text-rose-700 dark:text-rose-400",
+  WARN: "text-amber-700 dark:text-amber-300",
+  INFO: "text-sky-700 dark:text-sky-400",
+  DEBUG: "text-zinc-600 dark:text-zinc-400",
+  TRACE: "text-zinc-500 dark:text-zinc-500",
 }
 
 export default function LogsPage() {
@@ -174,11 +174,12 @@ export default function LogsPage() {
       <Card className="min-h-0 flex-1 overflow-hidden p-0">
         <div
           ref={scrollRef}
-          // 始终深底浅字：日志区像 IDE 终端面板一样不跟随主题，避免浅色下深字+深底
-          className="h-full overflow-y-auto bg-zinc-950 font-mono text-[12.5px] leading-[1.55] text-zinc-100"
+          // 跟随主题：浅色用稍冷的浅灰底（保留"终端感"，与卡片背景拉开层次），
+          // 深色用近黑深底高对比浅字。
+          className="h-full overflow-y-auto bg-zinc-50 font-mono text-[12.5px] leading-[1.55] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100"
         >
           {filtered.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-zinc-500">
+            <div className="flex h-full items-center justify-center text-zinc-500 dark:text-zinc-500">
               {paused ? "已暂停" : "等待日志…"}
             </div>
           ) : (
@@ -195,16 +196,16 @@ export default function LogsPage() {
 }
 
 function LogLine({ event }: { event: LogEvent }) {
-  const color = LEVEL_COLOR[event.level] ?? "text-zinc-400"
+  const color = LEVEL_COLOR[event.level] ?? "text-zinc-600 dark:text-zinc-400"
   const tokens = useMemo(() => parseAnsi(event.message), [event.message])
   return (
-    <div className="-mx-2 flex gap-2 px-2 py-0.5 transition-colors hover:bg-white/5">
-      <span className="shrink-0 tabular-nums text-zinc-500">{event.time}</span>
+    <div className="-mx-2 flex gap-2 px-2 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/5">
+      <span className="shrink-0 tabular-nums text-zinc-500 dark:text-zinc-500">{event.time}</span>
       <span className={cn("w-12 shrink-0 font-semibold", color)}>
         {event.level}
       </span>
-      <span className="shrink-0 text-cyan-400/80">{event.logger}</span>
-      <span className="break-all whitespace-pre-wrap text-zinc-100">
+      <span className="shrink-0 text-cyan-700 dark:text-cyan-400/80">{event.logger}</span>
+      <span className="break-all whitespace-pre-wrap text-zinc-900 dark:text-zinc-100">
         {tokens.map((tok, i) => {
           const cls = styleToClass(tok.style)
           return cls ? (

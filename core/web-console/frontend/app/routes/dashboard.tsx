@@ -31,6 +31,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "~/components/ui/alert-dialog"
 import { Input } from "~/components/ui/input"
 import { Label } from "~/components/ui/label"
@@ -273,15 +274,32 @@ function UserPanel({
               <KeyRound className="size-3" />
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={onLogout}
-            title="登出"
-            aria-label="登出"
-          >
-            <LogOut className="size-3" />
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="登出"
+                aria-label="登出"
+              >
+                <LogOut className="size-3" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>退出登录？</AlertDialogTitle>
+                <AlertDialogDescription>
+                  当前 session 将被吊销，需要重新输入用户名密码登录。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>取消</AlertDialogCancel>
+                <AlertDialogAction variant="default" onClick={onLogout}>
+                  退出
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
 

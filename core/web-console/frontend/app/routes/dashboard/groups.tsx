@@ -327,15 +327,13 @@ function GroupCard({ group: g }: { group: GroupDto }) {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={sending}>取消</AlertDialogCancel>
             <AlertDialogAction
+              variant="default"
               onClick={(e) => {
                 // 阻止 radix 默认关闭，等接口返回再决定开关
                 e.preventDefault()
                 handleSend()
               }}
               disabled={sending || !text.trim()}
-              className={cn(
-                "bg-primary text-primary-foreground hover:bg-primary/90",
-              )}
             >
               {sending ? (
                 <Loader2 className="size-3.5 animate-spin" />

@@ -130,13 +130,26 @@ function AlertDialogDescription({
 }
 
 function AlertDialogAction({
+  variant = "destructive",
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
+}: React.ComponentProps<typeof AlertDialogPrimitive.Action> & {
+  /**
+   * 按钮风格。默认 `destructive` 凸显破坏性操作（删除 / 吊销等），但很多场景的
+   * AlertDialog 主操作并非破坏性（如发送消息 / 退出登录），需要传 `default` 走主色调。
+   */
+  variant?:
+    | "default"
+    | "destructive"
+    | "outline"
+    | "secondary"
+    | "ghost"
+    | "link"
+}) {
   return (
     <AlertDialogPrimitive.Action
       className={cn(
-        buttonVariants({ variant: "destructive", size: "default" }),
+        buttonVariants({ variant, size: "default" }),
         className,
       )}
       {...props}
