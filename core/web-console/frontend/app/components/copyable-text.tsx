@@ -2,6 +2,8 @@ import { useState } from "react"
 import { Check, Copy } from "lucide-react"
 
 import { cn } from "~/lib/utils"
+import { copyText } from "~/lib/clipboard"
+import { toast } from "~/components/toast"
 
 /**
  * 把长字符串包成"hover 显示复制图标，点击复制 + 短暂打勾反馈"。
@@ -36,12 +38,14 @@ export function CopyableText({
   async function handleCopy(e: React.MouseEvent) {
     e.stopPropagation()
     e.preventDefault()
-    try {
-      await navigator.clipboard.writeText(value)
+    const ok = await copyText(value)
+    if (ok) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      // 用户拒绝剪贴板权限 / 浏览器不支持 → 静默失败，避免噪音
+    } else {
+      // 两条路径都失败了（权限被拒 / 沙盒禁用 / iframe 限制等）
+      // 给个明确反馈，避免用户以为按钮坏了
+      toast.error("复制失败：当前浏览器或环境禁用了剪贴板")
     }
   }
 

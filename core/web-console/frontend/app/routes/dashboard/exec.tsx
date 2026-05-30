@@ -39,6 +39,7 @@ import {
   type ExecCommandResult,
 } from "~/lib/api"
 import { useRequireAdmin } from "~/lib/useRequireAdmin"
+import { copyText } from "~/lib/clipboard"
 
 export function meta() {
   return [{ title: "命令 — XkBot" }]
@@ -286,12 +287,12 @@ function ResultCard({
 
   async function handleCopyOutput() {
     if (!outputText) return
-    try {
-      await navigator.clipboard.writeText(outputText)
+    const ok = await copyText(outputText)
+    if (ok) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      toast.error("复制失败：剪贴板不可用")
+    } else {
+      toast.error("复制失败：当前浏览器或环境禁用了剪贴板")
     }
   }
 
