@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 import { Moon, Sun } from "lucide-react"
 
 import { Button } from "~/components/ui/button"
@@ -23,6 +23,15 @@ export function ThemeToggle({ className }: { className?: string }) {
   const btnRef = useRef<HTMLButtonElement>(null)
   const spinTimerRef = useRef<number | null>(null)
 
+  // 卸载时清掉挂起的 spin timer，避免回调操作已 detach 的节点
+  useEffect(() => {
+    return () => {
+      if (spinTimerRef.current !== null) {
+        window.clearTimeout(spinTimerRef.current)
+      }
+    }
+  }, [])
+
   function handleClick(e: React.MouseEvent<HTMLButtonElement>) {
     // 触发按钮自身一次旋转动画：临时挂 [data-theme-spin]，动画结束后摘掉
     // 防止重复触发：先清掉之前的 timer + 移除属性，强制 reflow 一次重启 keyframes
@@ -37,7 +46,8 @@ export function ThemeToggle({ className }: { className?: string }) {
       btn.offsetWidth // 触发 reflow，让 animation 能从头播
       btn.setAttribute("data-theme-spin", "")
       spinTimerRef.current = window.setTimeout(() => {
-        btn.removeAttribute("data-theme-spin")
+        // 卸载后 btnRef.current 为 null；用闭包里的 btn 引用也要判空兜底
+        btnRef.current?.removeAttribute("data-theme-spin")
         spinTimerRef.current = null
       }, SPIN_DURATION_MS)
     }

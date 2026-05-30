@@ -271,7 +271,7 @@ public class JarPluginManager(
      * 改进策略：
      * - 5 / 10 / 20 秒三轮检测，每轮强制 `System.gc()` + `Runtime.runFinalization()`
      * - 任何一轮观测到 `WeakReference.get() == null` 就视为成功并终止
-     * - 三轮都还在才报 warn，且报告中带 retained heap 估算线索（Metaspace before/after）
+     * - 三轮都还在才报 warn，文案提示常见成因，引导对照反复 reload 后的 Metaspace 走势
      */
     private fun scheduleClassLoaderLeakCheck(
         pluginId: String,
@@ -463,6 +463,10 @@ public class JarPluginManager(
  * 仍然走默认实现抛 [UnsupportedOperationException]。
  *
  * 仅做透传，不缓存；多次调用同一方法每次都重解析，开销可忽略。
+ *
+ * ⚠️ 维护提醒：[BotClient] 接口的所有方法都带 default 实现（throw），所以本类
+ * **漏覆盖某个方法也不会编译报错**，只会让该方法绕过透传、直接走默认 throw。
+ * 给 [BotClient] 新增方法时，**务必**在这里同步加一条 `override ... = provider().xxx()`。
  */
 private class LazyBotClient(private val provider: () -> BotClient) : BotClient {
     override suspend fun sendPrivateMessage(userId: Long, message: Message): MessageReceipt =

@@ -158,7 +158,12 @@ export default function MyAccountPage() {
           <User className="size-5" /> 我的账号
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          {me.username} · {me.role === "admin" ? "管理员" : "普通用户"}
+          {me.username} ·{" "}
+          {me.role === "superadmin"
+            ? "超级管理员"
+            : me.role === "admin"
+              ? "管理员"
+              : "普通用户"}
         </p>
       </header>
 
