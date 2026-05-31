@@ -39,9 +39,12 @@ public interface MenuRenderer {
  * @property command 命令名（不含前缀）
  * @property aliases 别名列表，可空
  * @property description 命令描述，可空
+ * @property flags 该命令树（含子命令）声明的所有 flag 简短描述，已格式化为 `-name <描述>` /
+ *  `-name`（boolean），用于在菜单行尾展示。空列表表示该命令未声明任何 flag。
  */
 public data class MenuEntry(
     public val command: String,
     public val aliases: List<String> = emptyList(),
     public val description: String? = null,
+    public val flags: List<String> = emptyList(),
 )

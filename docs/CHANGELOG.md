@@ -28,6 +28,8 @@
 - **树形命令菜单**: 帮助菜单和子命令菜单改为树形结构展示（K3-A 风格）
 
 ### 修复
+- **Flag 真正支持任意位置**：`extractFlags` 之前实际只在 payload 末尾匹配，与 `docs/command-system.md` 承诺的"任意位置"不一致；改为基于 token 的全局扫描，仅消费已声明的 flag，未声明的 `-X` 保留原样。开头/中间/末尾/混排都能正确提取，对贪婪参数（`messageRest` / `greedyString`）友好。
+- **/help 显示 flag**：`/help` 总览每行尾部追加 `[-name <描述>]` 格式的 flag 提示；`/help <name>` 子命令菜单开头新增 `flags:` 汇总行；图片菜单（`MenuRenderer`）的 `MenuEntry` 加 `flags` 字段，`TavoloMenuRenderer` 同步在描述行下方展示。
 - **事件分派与 WS 读循环线程隔离**: 事件 dispatch 改用独立线程池（每连接一个，CPU×2 取 4~16），与 `Dispatchers.IO` 物理隔离。修复"插件用阻塞调用（如 `HttpURLConnection` 同步请求）饿死 WS 读循环 → echo 路由瘫痪 → 整个 bot 失去响应"的卡死问题
 - **修复插件 `context.bot` 启动早期固化为 `NoopBotClient`**: 改用 `LazyBotClient` 透传代理，每次方法调用现取真实 BotClient。之前在 OneBot 连接前注入的 NoopBotClient 会被永久持有，导致插件保存的 `context.bot` 引用无法在 Bot 上线后切换
 - **修复账号页 superadmin 被踢回 dashboard**: 改用 `useRequireAdmin` hook 统一放行 admin/superadmin

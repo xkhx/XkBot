@@ -7,6 +7,8 @@ import com.mojang.brigadier.tree.LiteralCommandNode
 import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.MenuEntry
 import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
+import top.zoyn.xkbot.api.command.dsl.FlagDef
+import top.zoyn.xkbot.api.command.dsl.FlagRegistry
 
 /**
  * 命令帮助文本生成器。
@@ -59,7 +61,7 @@ public object HelpFormatter {
         for ((index, node) in nodes.withIndex()) {
             val isLast = index == nodes.size - 1
             val prefix = if (isLast) "\n╰─ " else "\n├─ "
-            sb.append(prefix).append(formatCommandLine(node.name, descriptions))
+            sb.append(prefix).append(formatCommandLine(node.name, descriptions, collectFlags(node)))
         }
         return sb.toString()
     }
@@ -78,7 +80,7 @@ public object HelpFormatter {
         for ((index, node) in nodes.withIndex()) {
             val isLast = index == nodes.size - 1
             val prefix = if (isLast) "\n╰─ " else "\n├─ "
-            sb.append(prefix).append(formatCommandLine(node.name, descriptions))
+            sb.append(prefix).append(formatCommandLine(node.name, descriptions, collectFlags(node)))
         }
         return sb.toString()
     }
@@ -104,11 +106,16 @@ public object HelpFormatter {
                     command = node.name,
                     aliases = CommandDescriptionRegistry.aliasesOf(node.name),
                     description = descriptions[node.name],
+                    flags = collectFlags(node).map { formatFlagInline(it) },
                 )
             }
     }
 
-    private fun formatCommandLine(name: String, descriptions: Map<String, String>): String {
+    private fun formatCommandLine(
+        name: String,
+        descriptions: Map<String, String>,
+        flags: List<FlagDef>,
+    ): String {
         val aliases = CommandDescriptionRegistry.aliasesOf(name)
         val desc = descriptions[name]
         return buildString {
@@ -119,7 +126,32 @@ public object HelpFormatter {
             if (desc != null) {
                 append(" — ").append(desc)
             }
+            for (f in flags) {
+                append(' ').append(formatFlagInline(f))
+            }
         }
+    }
+
+    /**
+     * 收集 [node] 整棵子树声明的所有 flag，按 name 字典序排序，便于稳定展示。
+     *
+     * `FlagRegistry.collectAll` 返回 LinkedHashMap（按声明顺序），这里对显示再排一遍序，
+     * 避免不同插件加载顺序影响 `/help` 输出。
+     */
+    private fun collectFlags(node: CommandNode<*>): List<FlagDef> =
+        FlagRegistry.collectAll(node).values.sortedBy { it.name }
+
+    /**
+     * 把单个 flag 格式化为内联展示形式：
+     * - 带值：`[-name <描述>]` 或 `[-name <name>]`（描述为空时 fallback 到 name）
+     * - 布尔：`[-name]`
+     */
+    private fun formatFlagInline(f: FlagDef): String = buildString {
+        append("[-").append(f.name)
+        if (f.hasValue) {
+            append(" <").append(f.description.ifEmpty { f.name }).append('>')
+        }
+        append(']')
     }
 
     private fun renderNode(

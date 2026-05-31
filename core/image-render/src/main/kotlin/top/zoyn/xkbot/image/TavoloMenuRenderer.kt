@@ -28,17 +28,20 @@ public class TavoloMenuRenderer(
             val items = entries.map { entry ->
                 MenuCard.MenuItem(
                     command = formatCommand(entry),
-                    description = entry.description.orEmpty(),
+                    description = formatDescription(entry),
                 )
             }
-            // 缓存键：标题 + 副标题 + 全量条目（含别名）。任何输入变化都会让 hash 变。
+            // 缓存键：标题 + 副标题 + 全量条目（含别名 + flags）。任何输入变化都会让 hash 变。
             // 字段间用 \u0000 分隔，避免拼接歧义（"a|b" 和 "a", "|b" 哈希一致那种）
             val cacheKey = buildString {
                 append("overview").append('\u0000').append(title).append('\u0000')
                 append(subtitle.orEmpty()).append('\u0000')
-                for (item in items) {
-                    append(item.command).append('\u0000')
-                    append(item.description).append('\u0000')
+                for ((idx, entry) in entries.withIndex()) {
+                    append(idx).append('\u0000')
+                    append(entry.command).append('\u0000')
+                    append(entry.aliases.joinToString(",")).append('\u0000')
+                    append(entry.description.orEmpty()).append('\u0000')
+                    append(entry.flags.joinToString(",")).append('\u0000')
                 }
             }
             renderer.renderToImageSegmentCached(
@@ -77,5 +80,18 @@ public class TavoloMenuRenderer(
         if (entry.aliases.isNotEmpty()) {
             append(" (").append(entry.aliases.joinToString(", ")).append(')')
         }
+    }
+
+    /**
+     * 描述行：原描述 + 换行 + flag 列表。
+     *
+     * flag 单独一行展示便于阅读（多 flag 横排很挤）；无 flag 时只返回描述本身，
+     * 行高跟之前一致，UI 不变。无描述也无 flag 返回空串。
+     */
+    private fun formatDescription(entry: MenuEntry): String {
+        val desc = entry.description.orEmpty()
+        if (entry.flags.isEmpty()) return desc
+        val flagLine = entry.flags.joinToString(" ")
+        return if (desc.isEmpty()) flagLine else "$desc\n$flagLine"
     }
 }

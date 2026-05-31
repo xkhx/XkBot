@@ -195,6 +195,12 @@ Flag 可以出现在命令参数的**末尾**或**中间**任意位置：
 - 带值 flag：`-name value`（name 和 value 之间用空格分隔）
 - 布尔 flag：`-name`（仅出现即为 true）
 
+**边界规则**：
+
+- **仅识别已声明的 flag**：未声明的 `-X` 视为普通 token 保留，不会被误吞。例如声明了 `flag("size")` 但用户输入 `-5`、`-foo`，这些会原样进入 prompt / argument，不影响业务文本。
+- **flag 后面紧跟另一个已声明 flag** 时，前者不消费后者作为值（视为笔误）：`/draw -size -hd 猫` 会把 `-hd` 识别为 boolean flag，`-size` 因为没有合法值则保留为普通 token。
+- **`/help` 会显示 flag**：`/help` 总览每行尾部、`/help <name>` 子命令菜单开头都会列出该命令声明的 flag，配 `[-name <描述>]` 格式。
+
 ---
 
 ## 权限声明

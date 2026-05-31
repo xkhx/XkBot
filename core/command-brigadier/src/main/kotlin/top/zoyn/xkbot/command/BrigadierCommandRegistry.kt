@@ -459,6 +459,18 @@ public class BrigadierCommandRegistry(
 
         val sb = StringBuilder()
         sb.append("── /").append(menuPath).append(" 命令菜单 ──")
+        // 顶层 flag 汇总：声明在当前 [node] 自身上的 flags（非递归收集子树）。
+        // 子节点专属 flag 仍在该子节点行尾展示（下方循环），父节点的 flag 在这里集中亮相。
+        val ownFlags = FlagRegistry.flagsOf(node)
+        if (ownFlags.isNotEmpty()) {
+            sb.append('\n').append("  flags: ")
+            sb.append(ownFlags.sortedBy { it.name }.joinToString(", ") { f ->
+                buildString {
+                    append('-').append(f.name)
+                    if (f.hasValue) append(" <").append(f.description.ifEmpty { f.name }).append('>')
+                }
+            })
+        }
         for ((index, child) in children.withIndex()) {
             val isLast = index == children.size - 1
             val prefix = if (isLast) "╰─ " else "├─ "
@@ -545,11 +557,21 @@ public class BrigadierCommandRegistry(
     }
 
     /**
-     * 从 payload 末尾提取已声明的 flag 参数。
+     * 从 payload 任意位置提取已声明的 flag 参数。
      *
-     * Flag 只在 payload 尾部匹配，多个 flag 可连续出现在末尾。
-     * 带值 flag: `-name value`
-     * Boolean flag: `-name`
+     * Flag 可出现在 payload 的开头、中间、末尾，以及多个混排：
+     * - 带值: `-name value` → 消费两个 token
+     * - Boolean: `-name` → 消费一个 token，标 true
+     *
+     * **仅识别已声明的 flag**：未声明的 `-X` 视为普通 token 保留，避免误吞用户文字
+     * 中的负号（如 `/draw 一只 -5 岁的猫`）。
+     *
+     * 算法：把 payload 按空格切 token，顺序扫描。命中已声明 flag 即消费，剩余 token
+     * 用单个空格重拼为 cleanPayload 交给 brigadier。trim 前导/尾部多余空白。
+     *
+     * 副作用：连续多空白会被压缩为单空格——对 brigadier 解析无影响（它本就按空格切）；
+     * 对 [top.zoyn.xkbot.api.command.dsl.greedyString] / [top.zoyn.xkbot.api.command.dsl.messageRest]
+     * 等贪婪参数也无影响（它们抓的是"所有剩余 token"，不依赖原始空白数量）。
      *
      * 返回 (清理后的 payload, 提取到的 flags map)。
      */
@@ -557,35 +579,54 @@ public class BrigadierCommandRegistry(
         payload: String,
         declared: Collection<FlagDef>,
     ): Pair<String, Map<String, String>> {
+        if (declared.isEmpty()) return payload to emptyMap()
+        // 用 map 加速「这个 token 是不是已声明 flag」查找
+        val declaredByName: Map<String, FlagDef> = declared.associateBy { it.name }
+
+        val tokens = payload.split(' ').filter { it.isNotEmpty() }
         val flags = mutableMapOf<String, String>()
-        var result = payload.trimEnd()
-        // 从末尾反复提取 flag，直到没有更多匹配
-        var changed = true
-        while (changed) {
-            changed = false
-            for (def in declared) {
-                if (def.name in flags) continue
-                if (def.hasValue) {
-                    // 末尾匹配: ... -name value$
-                    val regex = Regex("""\s+-${Regex.escape(def.name)}\s+(\S+)$""")
-                    val match = regex.find(result)
-                    if (match != null) {
-                        flags[def.name] = match.groupValues[1]
-                        result = result.removeRange(match.range).trimEnd()
-                        changed = true
-                    }
-                } else {
-                    // 末尾匹配: ... -name$
-                    val regex = Regex("""\s+-${Regex.escape(def.name)}$""")
-                    val match = regex.find(result)
-                    if (match != null) {
+        val remaining = mutableListOf<String>()
+
+        var i = 0
+        while (i < tokens.size) {
+            val tok = tokens[i]
+            if (tok.startsWith('-') && tok.length > 1) {
+                val def = declaredByName[tok.substring(1)]
+                if (def != null && def.name !in flags) {
+                    if (def.hasValue) {
+                        // 取下一个 token 作为 value；缺失则跳过当前 flag（保留为普通 token）
+                        // 边界：`-name` 是末尾 token 且应为带值 flag → 用户笔误，作为普通 token 保留
+                        val value = tokens.getOrNull(i + 1)
+                        if (value != null && !looksLikeFlag(value, declaredByName)) {
+                            flags[def.name] = value
+                            i += 2
+                            continue
+                        }
+                        // 没值或值看起来是另一个 flag → 这条 -name 当普通 token
+                        remaining += tok
+                        i++
+                        continue
+                    } else {
                         flags[def.name] = "true"
-                        result = result.removeRange(match.range).trimEnd()
-                        changed = true
+                        i++
+                        continue
                     }
                 }
             }
+            // 未声明的 -X、普通 token、或 flag 名为空（孤零零的 -）→ 保留
+            remaining += tok
+            i++
         }
-        return result to flags
+
+        return remaining.joinToString(" ") to flags
+    }
+
+    /**
+     * value 位看起来像不像另一个已声明的 flag？避免 `-a -b 123` 把 `-b` 当成 a 的值。
+     * 仅当 value 是 `-<已声明flag名>` 时才认作 flag，普通负数（`-5`）作为 value 接受。
+     */
+    private fun looksLikeFlag(token: String, declaredByName: Map<String, FlagDef>): Boolean {
+        if (!token.startsWith('-') || token.length <= 1) return false
+        return declaredByName.containsKey(token.substring(1))
     }
 }
