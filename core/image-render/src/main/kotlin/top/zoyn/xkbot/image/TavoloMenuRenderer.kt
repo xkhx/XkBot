@@ -31,8 +31,19 @@ public class TavoloMenuRenderer(
                     description = entry.description.orEmpty(),
                 )
             }
-            renderer.renderToImageSegment(
+            // 缓存键：标题 + 副标题 + 全量条目（含别名）。任何输入变化都会让 hash 变。
+            // 字段间用 \u0000 分隔，避免拼接歧义（"a|b" 和 "a", "|b" 哈希一致那种）
+            val cacheKey = buildString {
+                append("overview").append('\u0000').append(title).append('\u0000')
+                append(subtitle.orEmpty()).append('\u0000')
+                for (item in items) {
+                    append(item.command).append('\u0000')
+                    append(item.description).append('\u0000')
+                }
+            }
+            renderer.renderToImageSegmentCached(
                 namePrefix = "menu",
+                cacheKey = cacheKey,
                 content = MenuCard.menu(title = title, items = items, subtitle = subtitle),
             )
         }.onFailure { logger.warn("命令总览图片渲染失败，回退文字: {}", it.message) }
@@ -41,8 +52,10 @@ public class TavoloMenuRenderer(
 
     override suspend fun renderTree(title: String, treeText: String): MessageSegment.Image? {
         return runCatching {
-            renderer.renderToImageSegment(
+            val cacheKey = "tree\u0000$title\u0000$treeText"
+            renderer.renderToImageSegmentCached(
                 namePrefix = "menu-tree",
+                cacheKey = cacheKey,
                 content = MenuCard.codeBlock(title = title, body = treeText),
             )
         }.onFailure { logger.warn("命令子树图片渲染失败，回退文字: {}", it.message) }

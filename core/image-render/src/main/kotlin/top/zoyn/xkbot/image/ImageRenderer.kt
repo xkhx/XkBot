@@ -103,6 +103,58 @@ public class ImageRenderer(
         return MessageSegment.Image(file = target.toString())
     }
 
+    /**
+     * 按内容缓存键渲染：文件名由 [cacheKey] 的 SHA-256 决定。
+     *
+     * 适合**输入相同则结果相同**的场景（命令菜单、固定模板卡片等）：
+     * - 同 [cacheKey] 对应的文件已存在 → 直接复用，**不重新渲染、不新建文件**
+     * - [cacheKey] 变化（如菜单内容 / 权限变了）→ 落到新文件名
+     *
+     * 由此天然去重 + 防止输出目录无限堆积。**不适合**每次结果都不同的场景
+     * （如 AI 绘图），那种请用 [renderToImageSegment]。
+     *
+     * [cacheKey] 由调用方保证能完整代表渲染输入（标题 + 数据 + 主题等拼成的字符串）。
+     *
+     * @param namePrefix 文件名前缀，便于诊断
+     * @param cacheKey 代表渲染内容的稳定字符串
+     */
+    public suspend fun renderToImageSegmentCached(
+        namePrefix: String = "img",
+        cacheKey: String,
+        backgroundColor: Int = SkiaColor.TRANSPARENT,
+        content: Composable,
+    ): MessageSegment.Image {
+        val hash = sha256Hex(cacheKey)
+        val target = outputDir.resolve("${namePrefix}-${hash}.png").toAbsolutePath()
+        // 命中缓存：文件已在 → 直接复用，不重新渲染
+        if (withContext(renderDispatcher) { Files.exists(target) }) {
+            logger.debug("命中渲染缓存 {}", target)
+            return MessageSegment.Image(file = target.toString())
+        }
+        val png = renderToPng(backgroundColor, content)
+        withContext(renderDispatcher) {
+            // 原子写：先写临时文件再 move，避免并发渲染读到半截文件
+            val tmp = outputDir.resolve("${namePrefix}-${hash}.png.tmp")
+            Files.write(tmp, png)
+            runCatching {
+                Files.move(tmp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            }.onFailure {
+                // 某些文件系统不支持 ATOMIC_MOVE，退化为普通替换
+                Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+        logger.debug("渲染产物已写入（缓存键）{}（{} 字节）", target, png.size)
+        return MessageSegment.Image(file = target.toString())
+    }
+
+    private fun sha256Hex(input: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val bytes = digest.digest(input.toByteArray(Charsets.UTF_8))
+        return buildString(bytes.size * 2) {
+            for (b in bytes) append("%02x".format(b))
+        }
+    }
+
     override fun close() {
         renderExecutor.shutdown()
     }

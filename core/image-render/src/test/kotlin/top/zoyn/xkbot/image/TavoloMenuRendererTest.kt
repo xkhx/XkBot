@@ -50,6 +50,38 @@ class TavoloMenuRendererTest {
         }
     }
 
+    @Test
+    fun `相同输入命中缓存复用同一文件`(@TempDir tmp: Path) = runBlocking {
+        ImageRenderer(tmp).use { renderer ->
+            val menu = TavoloMenuRenderer(renderer, subtitle = "前缀 / 或 #")
+            val entries = listOf(
+                MenuEntry("help", listOf("帮助"), "查看可用命令列表"),
+                MenuEntry("draw", listOf("画图"), "生成AI绘图"),
+            )
+            val first = menu.renderOverview("命令菜单", entries)
+            val second = menu.renderOverview("命令菜单", entries)
+            assertNotNull(first); assertNotNull(second)
+            // 同输入 → 同 hash → 同一个文件，不新建
+            assertTrue(first!!.file == second!!.file, "相同输入应复用同一文件")
+            // 输出目录里只有一张 menu-*.png，没有重复堆积
+            val menuFiles = Files.list(tmp).use { paths ->
+                paths.filter { it.fileName.toString().startsWith("menu-") && it.toString().endsWith(".png") }.count()
+            }
+            assertTrue(menuFiles == 1L, "应只有 1 个总览文件，实际 $menuFiles")
+        }
+    }
+
+    @Test
+    fun `输入变化时落到不同文件`(@TempDir tmp: Path) = runBlocking {
+        ImageRenderer(tmp).use { renderer ->
+            val menu = TavoloMenuRenderer(renderer)
+            val a = menu.renderOverview("菜单", listOf(MenuEntry("help")))
+            val b = menu.renderOverview("菜单", listOf(MenuEntry("help"), MenuEntry("draw")))
+            assertNotNull(a); assertNotNull(b)
+            assertTrue(a!!.file != b!!.file, "条目变化应生成新文件")
+        }
+    }
+
     private fun assertPngMagic(bytes: ByteArray) {
         assertTrue(bytes.size >= PNG_MAGIC.size, "字节数不足以包含 PNG 魔数")
         for (i in PNG_MAGIC.indices) {
