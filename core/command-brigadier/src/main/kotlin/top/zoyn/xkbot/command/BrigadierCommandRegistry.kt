@@ -2,9 +2,7 @@ package top.zoyn.xkbot.command
 
 import com.mojang.brigadier.Command
 import com.mojang.brigadier.CommandDispatcher
-import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import com.mojang.brigadier.exceptions.CommandSyntaxException
 import com.mojang.brigadier.tree.CommandNode
 import com.mojang.brigadier.tree.LiteralCommandNode
@@ -171,7 +169,7 @@ public class BrigadierCommandRegistry(
                     val menuPath = buildMenuPath(nodes, menuNode)
                     val menu = buildCommandMenu(menuNode, source, menuPath)
                     if (menu != null) {
-                        source.reply(menu)
+                        replyMenuTextOrImage(source, menuPath, menu)
                         // 菜单展开仍算一次成功派发
                         ExecuteResult.Executed(1)
                     } else {
@@ -358,36 +356,24 @@ public class BrigadierCommandRegistry(
 
     private fun buildHelpCommand(): LiteralCommandNode<CommandSource> {
         CommandDescriptionRegistry.register("help", "查看可用命令列表")
-        val help = LiteralArgumentBuilder.literal<CommandSource>("help")
+        // 不提供 /help <name>：用户直接发 /name（无参数 / 缺子命令时）会自动展示该命令的子菜单
+        // 由 execute() 的 catch 分支处理（buildCommandMenu）。/help 仅保留无参总览。
+        return LiteralArgumentBuilder.literal<CommandSource>("help")
             .executes { ctx ->
                 kotlinx.coroutines.runBlocking { replyOverview(ctx.source) }
                 Command.SINGLE_SUCCESS
             }
-        val nameArg = RequiredArgumentBuilder.argument<CommandSource, String>("name", StringArgumentType.word())
-            .executes { ctx ->
-                val name = StringArgumentType.getString(ctx, "name")
-                kotlinx.coroutines.runBlocking { replyCommandTree(ctx.source, name) }
-                Command.SINGLE_SUCCESS
-            }
-        help.then(nameArg)
-        return help.build()
+            .build()
     }
 
-    /** 构建 help 的别名命令（与 help 完全相同的行为）。 */
+    /** 构建 help 的别名命令（仅总览，与 help 一致；无 <name> 参数）。 */
     private fun buildHelpAliasCommand(alias: String): LiteralCommandNode<CommandSource> {
-        val node = LiteralArgumentBuilder.literal<CommandSource>(alias)
+        return LiteralArgumentBuilder.literal<CommandSource>(alias)
             .executes { ctx ->
                 kotlinx.coroutines.runBlocking { replyOverview(ctx.source) }
                 Command.SINGLE_SUCCESS
             }
-        val nameArg = RequiredArgumentBuilder.argument<CommandSource, String>("name", StringArgumentType.word())
-            .executes { ctx ->
-                val name = StringArgumentType.getString(ctx, "name")
-                kotlinx.coroutines.runBlocking { replyCommandTree(ctx.source, name) }
-                Command.SINGLE_SUCCESS
-            }
-        node.then(nameArg)
-        return node.build()
+            .build()
     }
 
     /**
@@ -409,24 +395,27 @@ public class BrigadierCommandRegistry(
     }
 
     /**
-     * 回复单个命令子树。图片菜单开启且渲染成功时发图，否则回退文字。
+     * 把 [buildCommandMenu] 生成的菜单文本回复给 source：图片菜单开启时尝试渲染成图，
+     * 失败则回退文字。给「直接发 /name 自动展示菜单」的路径与 /help 总览路径共用同一套
+     * 「图片优先 + 文字兜底」策略。
+     *
+     * @param menuPath 菜单层级路径（不含 / 前缀），如 "draw"、"xi group"
+     * @param menuText 已生成的多行菜单文本
      */
-    private suspend fun replyCommandTree(source: CommandSource, name: String) {
-        val node = dispatcher.root.children.firstOrNull { it.name == name }
-        if (node == null) {
-            source.reply("未找到命令: $name")
-            return
-        }
-        val text = buildCommandMenu(node, source, name) ?: "/$name — 无子命令"
+    private suspend fun replyMenuTextOrImage(
+        source: CommandSource,
+        menuPath: String,
+        menuText: String,
+    ) {
         val renderer = menuRenderer
         if (renderer != null && useImageMenu()) {
-            val image = renderer.renderTree("/$name", text)
+            val image = renderer.renderTree("/$menuPath", menuText)
             if (image != null) {
                 source.reply(top.zoyn.xkbot.api.message.Message(listOf(image)))
                 return
             }
         }
-        source.reply(text)
+        source.reply(menuText)
     }
 
     /**

@@ -9,7 +9,7 @@
   - `FontProvider`：字体优雅降级（`data/font/` → 系统中文字体 → Skiko 默认）
   - `renderToImageSegmentCached(cacheKey, keepOnlyLatest)`：按内容 SHA-256 命名缓存复用，相同输入永远复用同一文件；`keepOnlyLatest` 让每个逻辑菜单只保留最新一张，避免输出目录无限堆积
   - 详见 [`docs/image-rendering.md`](image-rendering.md)
-- **/help 命令菜单支持图片**: `help.render = "image"` 配置开启后 `/help` 总览与 `/help <name>` 子树渲染成图片发送，渲染失败自动回退文字
+- **/help 命令菜单支持图片**: `help.render = "image"` 配置开启后 `/help` 总览渲染成图片发送；用户直接发 `/<命令名>` 触发的子命令菜单同样渲染成图，渲染失败自动回退文字
   - command-api 新增 `MenuRenderer` 接口 + `MenuEntry`，核心命令模块不直接依赖图片渲染栈，由 app 层装配 `TavoloMenuRenderer` 注入
 - **Web 控制台**: 浏览器管理界面，包含状态、实时日志、插件列表三个面板
   - React 19 + React Router 7 (SPA) + Tailwind 4 + shadcn/ui radix-nova 风格
@@ -29,7 +29,7 @@
 
 ### 修复
 - **Flag 真正支持任意位置**：`extractFlags` 之前实际只在 payload 末尾匹配，与 `docs/command-system.md` 承诺的"任意位置"不一致；改为基于 token 的全局扫描，仅消费已声明的 flag，未声明的 `-X` 保留原样。开头/中间/末尾/混排都能正确提取，对贪婪参数（`messageRest` / `greedyString`）友好。
-- **/help 显示 flag**：`/help` 总览每行尾部追加 `[-name <描述>]` 格式的 flag 提示；`/help <name>` 子命令菜单开头新增 `flags:` 汇总行；图片菜单（`MenuRenderer`）的 `MenuEntry` 加 `flags` 字段，`TavoloMenuRenderer` 同步在描述行下方展示。
+- **/help 显示 flag**：`/help` 总览每行尾部追加 `[-name <描述>]` 格式的 flag 提示；用户直接发 `/<命令名>` 触发的子命令菜单开头新增 `flags:` 汇总行；图片菜单（`MenuRenderer`）的 `MenuEntry` 加 `flags` 字段，`TavoloMenuRenderer` 同步在描述行下方展示。
 - **事件分派与 WS 读循环线程隔离**: 事件 dispatch 改用独立线程池（每连接一个，CPU×2 取 4~16），与 `Dispatchers.IO` 物理隔离。修复"插件用阻塞调用（如 `HttpURLConnection` 同步请求）饿死 WS 读循环 → echo 路由瘫痪 → 整个 bot 失去响应"的卡死问题
 - **修复插件 `context.bot` 启动早期固化为 `NoopBotClient`**: 改用 `LazyBotClient` 透传代理，每次方法调用现取真实 BotClient。之前在 OneBot 连接前注入的 NoopBotClient 会被永久持有，导致插件保存的 `context.bot` 引用无法在 Bot 上线后切换
 - **修复账号页 superadmin 被踢回 dashboard**: 改用 `useRequireAdmin` hook 统一放行 admin/superadmin
@@ -39,6 +39,7 @@
 - 修复 `CommandSyntaxException` 时菜单生成逻辑，向上查找最近有子节点的祖先节点
 
 ### 改进
+- **删除 `/help <name>` 子语法**：与「直接发 `/<命令>` 自动展示菜单」功能重复，统一只保留后者；`/help` 仅保留无参总览。"直接发 /name" 路径同步接入图片菜单（之前只有 `/help` 系列才走图片渲染）
 - **ClassLoader 泄漏检测改进**: 单次 5s + `System.gc()` 在 G1 / ZGC 下不可靠且 Kotlin 反射 SoftReference 短暂持有插件类常导致误报，改为 5/10/20 秒三轮检测，每轮 `System.gc()` + `runFinalization()`，三轮都未回收才 warn
 - `/status` 输出重新排版：运行时间显示天/时/分，边框分区，新增命令统计区
 - `MessageDispatcher` 仅允许 Reply（引用消息）段触发命令前缀跳过，其他非文本段不再跳过

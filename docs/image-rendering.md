@@ -502,7 +502,7 @@ XkBot 内置的 `/help` 命令支持图/文切换，无需插件参与。
 `application.conf`：
 ```hocon
 help {
-  render = "image"   # 默认 "text"，改成 "image" 后 /help 总览和 /help <name> 子树都发图
+  render = "image"   # 默认 "text"，改成 "image" 后 /help 总览发图；用户直接发 /<命令名> 触发的子菜单也发图
 }
 ```
 
