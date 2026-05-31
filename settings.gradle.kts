@@ -19,6 +19,8 @@ dependencyResolutionManagement {
         mavenCentral()
         // Mojang Brigadier 仓库
         maven("https://libraries.minecraft.net/")
+        // Skiko（Tavolo 图片渲染依赖）发布在 JetBrains compose 仓库
+        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
     }
 }
 
@@ -48,6 +50,7 @@ include(
     "core:plugin-loader",
     "core:storage-impl",
     "core:web-console",
+    "core:image-render",
 )
 
 // 权限：LuckPerms 适配器（独立模块）

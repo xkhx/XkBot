@@ -5,6 +5,7 @@
   "repositories": [
     "https://maven.aliyun.com/repository/public/",
     "https://repo1.maven.org/maven2/",
+    "https://maven.pkg.jetbrains.space/public/p/compose/dev/",
     "https://nexus.lucko.me/repository/maven-public/",
     "https://libraries.minecraft.net/"
   ],

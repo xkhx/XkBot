@@ -50,6 +50,11 @@ commons-lang3         = "3.12.0"     # commons-text 传递
 # 命令行（仅 app 用）
 clikt                 = "5.0.3"
 
+# 图片渲染（Tavolo + Skiko）；core:image-render 用
+# Tavolo 是 GPL-3.0，进程内依赖有传染性，分发前需评估（自用阶段不受影响）
+tavolo                = "2.6.0"
+skiko                 = "0.9.30"     # 与 tavolo-graphics 2.6.0 传递依赖一致
+
 # 测试
 junit-jupiter         = "5.11.4"
 
@@ -119,6 +124,11 @@ jline-reader                        = { module = "org.jline:jline-reader",      
 
 # 缓存
 caffeine                            = { module = "com.github.ben-manes.caffeine:caffeine",                  version.ref = "caffeine" }
+
+# 图片渲染（Tavolo graphics + Skiko native runtime，按平台各一份）
+tavolo-graphics                     = { module = "top.e404.tavolo:tavolo-graphics",                          version.ref = "tavolo" }
+skiko-awt-runtime-windows-x64       = { module = "org.jetbrains.skiko:skiko-awt-runtime-windows-x64",        version.ref = "skiko" }
+skiko-awt-runtime-linux-x64         = { module = "org.jetbrains.skiko:skiko-awt-runtime-linux-x64",          version.ref = "skiko" }
 
 # 存储
 hikari                              = { module = "com.zaxxer:HikariCP",                                     version.ref = "hikari" }

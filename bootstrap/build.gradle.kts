@@ -94,6 +94,12 @@ dependencies {
 
     // 命令行
     xkbotRuntime(libs.clikt)
+
+    // 图片渲染（core:image-render 依赖；Tavolo Compose DSL + Skiko native）
+    // skiko 在 JetBrains compose 仓库，已加入 libs.template.json 的 repositories
+    xkbotRuntime(libs.tavolo.graphics)
+    xkbotRuntime(libs.skiko.awt.runtime.windows.x64)
+    xkbotRuntime(libs.skiko.awt.runtime.linux.x64)
 }
 
 // 可选依赖机制（optional + enabledWhen + bootstrap 主动下载）暂不启用：
