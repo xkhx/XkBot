@@ -377,11 +377,26 @@ public class BrigadierCommandRegistry(
     }
 
     /**
+     * 是否对当前 [source] 使用图片菜单：仅 `useImageMenu()` 返回 true、且 source 不是控制台时启用。
+     *
+     * 控制台 source 的 [CommandSource.reply] 仅能渲染文本，传给它的图片消息段会被
+     * `Message.contentToString()` 渲染成 `[图片]` 占位（见 api/core-api Message.kt）。
+     * 控制台用户看到 `[图片]` 不仅没用还会误以为是 bug，因此控制台总是走纯文字菜单。
+     *
+     * 图片菜单仅对群聊 / 私聊（[MessageCommandSource]）有意义；其它 source 类型当前
+     * 也走文字以保持安全。
+     */
+    internal fun shouldUseImageMenu(source: CommandSource): Boolean {
+        if (!useImageMenu()) return false
+        return source is MessageCommandSource
+    }
+
+    /**
      * 回复命令总览。图片菜单开启且渲染成功时发图，否则回退文字。
      */
     private suspend fun replyOverview(source: CommandSource) {
         val renderer = menuRenderer
-        if (renderer != null && useImageMenu()) {
+        if (renderer != null && shouldUseImageMenu(source)) {
             val entries: List<MenuEntry> = HelpFormatter.overviewEntries(dispatcher, source)
             if (entries.isNotEmpty()) {
                 val image = renderer.renderOverview("命令菜单", entries)
@@ -413,7 +428,7 @@ public class BrigadierCommandRegistry(
         menuText: String,
     ) {
         val renderer = menuRenderer
-        if (renderer != null && useImageMenu()) {
+        if (renderer != null && shouldUseImageMenu(source)) {
             // 优先尝试结构化渲染
             val (entries, flags) = collectCommandTreeData(menuNode, source, menuPath)
             // 副标题：取**当前菜单节点**的描述（按 menuPath 完整路径查），如 "/xi group" 取

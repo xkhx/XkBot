@@ -32,6 +32,7 @@
 - **树形命令菜单**: 帮助菜单和子命令菜单改为树形结构展示（K3-A 风格）
 
 ### 修复
+- **控制台执行 /help 不应走图片菜单**：`help.render = "image"` 模式下控制台 `/help` 拿到 `MessageSegment.Image`，`ConsoleCommandSource.reply` 通过 `Message.contentToString` 渲染图片段为 `[图片]` 字面量打到控制台，对运维毫无用处还易被误认为 bug。`BrigadierCommandRegistry` 新增 `shouldUseImageMenu(source)` 判定，控制台源（`ConsoleCommandSource`）总是走纯文字菜单；`replyOverview` 与 `replyMenuTextOrImage` 都接入该判定。
 - **Flag 真正支持任意位置**：`extractFlags` 之前实际只在 payload 末尾匹配，与 `docs/command-system.md` 承诺的"任意位置"不一致；改为基于 token 的全局扫描，仅消费已声明的 flag，未声明的 `-X` 保留原样。开头/中间/末尾/混排都能正确提取，对贪婪参数（`messageRest` / `greedyString`）友好。
 - **/help 显示 flag**：`/help` 总览每行尾部追加 `[-name <描述>]` 格式的 flag 提示；用户直接发 `/<命令名>` 触发的子命令菜单开头新增 `flags:` 汇总行；图片菜单（`MenuRenderer`）的 `MenuEntry` 加 `flags` 字段，`TavoloMenuRenderer` 同步在描述行下方展示。
 - **事件分派与 WS 读循环线程隔离**: 事件 dispatch 改用独立线程池（每连接一个，CPU×2 取 4~16），与 `Dispatchers.IO` 物理隔离。修复"插件用阻塞调用（如 `HttpURLConnection` 同步请求）饿死 WS 读循环 → echo 路由瘫痪 → 整个 bot 失去响应"的卡死问题
