@@ -169,7 +169,7 @@ public class BrigadierCommandRegistry(
                     val menuPath = buildMenuPath(nodes, menuNode)
                     val menu = buildCommandMenu(menuNode, source, menuPath)
                     if (menu != null) {
-                        replyMenuTextOrImage(source, menuPath, menu)
+                        replyMenuTextOrImage(source, menuNode, menuPath, menu)
                         // 菜单展开仍算一次成功派发
                         ExecuteResult.Executed(1)
                     } else {
@@ -395,27 +395,123 @@ public class BrigadierCommandRegistry(
     }
 
     /**
-     * 把 [buildCommandMenu] 生成的菜单文本回复给 source：图片菜单开启时尝试渲染成图，
-     * 失败则回退文字。给「直接发 /name 自动展示菜单」的路径与 /help 总览路径共用同一套
+     * 把 [buildCommandMenu] 生成的菜单文本回复给 source：图片菜单开启时优先用结构化
+     * [MenuRenderer.renderCommandTree] 渲染（分组卡片，视觉清晰），失败回退 codeBlock
+     * 风格 [MenuRenderer.renderTree]，再失败回退纯文字。
+     *
+     * 给「直接发 /name 自动展示菜单」的路径与 /help 总览路径共用同一套
      * 「图片优先 + 文字兜底」策略。
      *
+     * @param menuNode 菜单挂载节点（用于收集结构化数据）
      * @param menuPath 菜单层级路径（不含 / 前缀），如 "draw"、"xi group"
-     * @param menuText 已生成的多行菜单文本
+     * @param menuText 已生成的多行菜单文本（fallback 用）
      */
     private suspend fun replyMenuTextOrImage(
         source: CommandSource,
+        menuNode: CommandNode<CommandSource>,
         menuPath: String,
         menuText: String,
     ) {
         val renderer = menuRenderer
         if (renderer != null && useImageMenu()) {
-            val image = renderer.renderTree("/$menuPath", menuText)
+            // 优先尝试结构化渲染
+            val (entries, flags) = collectCommandTreeData(menuNode, source, menuPath)
+            // 副标题：取**当前菜单节点**的描述（按 menuPath 完整路径查），如 "/xi group" 取
+            // CommandDescriptionRegistry["xi/group"]。这样多级菜单各自有合适的子标题。
+            val subtitle = CommandDescriptionRegistry.get(menuPath.replace(' ', '/'))
+            val image = renderer.renderCommandTree(
+                title = "/$menuPath",
+                items = entries,
+                subtitle = subtitle,
+                flags = flags,
+            )
             if (image != null) {
                 source.reply(top.zoyn.xkbot.api.message.Message(listOf(image)))
                 return
             }
+            // 结构化失败：用旧的 codeBlock 兜底（多 fallback 一层，给字体异常等场景留余地）
+            val fallbackImage = renderer.renderTree("/$menuPath", menuText)
+            if (fallbackImage != null) {
+                source.reply(top.zoyn.xkbot.api.message.Message(listOf(fallbackImage)))
+                return
+            }
         }
         source.reply(menuText)
+    }
+
+    /**
+     * 从命令节点收集 [renderCommandTree] 需要的结构化数据：
+     * - flags：当前节点本身声明的 flag（不递归子树）
+     * - entries：当前节点的可见子命令，每条含 label / aliases / description / 子节点 flag
+     *
+     * label 规则与 [buildCommandMenu] 视觉对齐：literal 子节点显示名字 +（有 literal 子节点时）
+     * `...` 提示更深层级；argument 子节点显示 `<name>`；literal 节点若只有 argument 子节点，
+     * 把 argument 内联展示为 `<arg>`（比较少见的"叶子带参数"情况）。
+     */
+    private fun collectCommandTreeData(
+        node: CommandNode<CommandSource>,
+        source: CommandSource,
+        menuPath: String,
+    ): Pair<List<top.zoyn.xkbot.api.command.CommandTreeEntry>, List<top.zoyn.xkbot.api.command.MenuFlag>> {
+        val flags = FlagRegistry.flagsOf(node)
+            .sortedBy { it.name }
+            .map { f ->
+                top.zoyn.xkbot.api.command.MenuFlag(
+                    name = f.name,
+                    valueLabel = if (f.hasValue) "<${f.description.ifEmpty { f.name }}>" else null,
+                    description = f.description,
+                )
+            }
+
+        val children = node.children
+            .filter { it.canUse(source) }
+            .filter { !isAliasNode(menuPath, it) }
+            .sortedWith(compareBy({ if (it is LiteralCommandNode<*>) 0 else 1 }, { it.name }))
+
+        val entries = children.map { child ->
+            val baseLabel = if (child is LiteralCommandNode<*>) child.name else "<${child.name}>"
+            val hasLiteralChildren = child.children.any { it is LiteralCommandNode<*> }
+            val hasArgChildren = child.children.any { it !is LiteralCommandNode<*> }
+            val label = buildString {
+                append(baseLabel)
+                if (hasLiteralChildren) {
+                    append(" ...")
+                } else if (hasArgChildren) {
+                    appendInlineArgsToBuilder(this, child)
+                }
+            }
+            val aliasText = findAliasesForChild(menuPath, child)
+            val aliases = aliasText?.split(", ")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            val path = "$menuPath/${child.name}"
+            val desc = CommandDescriptionRegistry.get(path)
+            val childFlags = FlagRegistry.flagsOf(child)
+                .sortedBy { it.name }
+                .map { f ->
+                    top.zoyn.xkbot.api.command.MenuFlag(
+                        name = f.name,
+                        valueLabel = if (f.hasValue) "<${f.description.ifEmpty { f.name }}>" else null,
+                        description = f.description,
+                    )
+                }
+            top.zoyn.xkbot.api.command.CommandTreeEntry(
+                label = label,
+                aliases = aliases,
+                description = desc,
+                flags = childFlags,
+            )
+        }
+        return entries to flags
+    }
+
+    /** 把 argument 子节点内联追加到 [sb]，与 [appendInlineArgs] 行为一致，但写入任意 [StringBuilder]。 */
+    private fun appendInlineArgsToBuilder(sb: StringBuilder, node: CommandNode<CommandSource>) {
+        for (child in node.children) {
+            if (child is LiteralCommandNode<*>) continue
+            sb.append(" <").append(child.name).append('>')
+            if (child.command == null && child.children.isNotEmpty()) {
+                appendInlineArgsToBuilder(sb, child)
+            }
+        }
     }
 
     /**

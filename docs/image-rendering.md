@@ -228,7 +228,41 @@ MenuCard.codeBlock(
 
 适合命令子树、ASCII 树形结构、SQL 输出等"保持原样换行"的内容。
 
-### 4.4 自定义配色
+### 4.4 `MenuCard.commandTree` 命令树菜单（结构化）
+
+为命令子菜单设计，比 [codeBlock] 提供更清晰的视觉层级：标题 + 全局选项区 +
+每个子命令独立的 surface 卡片。框架 `/help` 在「直接发 `/<命令名>` 触发的子菜单」
+路径下用的就是它。
+
+```kotlin
+MenuCard.commandTree(
+    title: String,                  // 命令路径，如 "/xi"
+    items: List<CommandTreeItem>,   // 子命令列表
+    subtitle: String? = null,       // 路径描述
+    flags: List<FlagOption> = emptyList(),  // 当前节点声明的 flag
+    width: Float = 600f,
+    theme: Theme = Theme.DARK,
+)
+
+data class CommandTreeItem(
+    val label: String,                          // 显示名，如 "allow <target>"
+    val aliases: List<String> = emptyList(),
+    val description: String? = null,
+    val flags: List<FlagOption> = emptyList(),  // 子命令专属 flag
+)
+
+data class FlagOption(
+    val name: String,                           // "g" / "f"，不含 - 前缀
+    val valueLabel: String?,                    // "<群号>"；boolean flag 为 null
+    val description: String,
+)
+```
+
+flag 的 name / valueLabel / description 三段分开传，渲染器用 `Modifier.padding`
+精确控制间距——避免拼字符串时被字体 trim 或挤压。`flags = emptyList()` 时
+「全局选项」整个分区不渲染（自适应留白）。
+
+### 4.5 自定义配色
 
 ```kotlin
 val theme = MenuCard.Theme(
@@ -484,15 +518,21 @@ top.zoyn.xkbot.image
     ├─ data class Theme(background, surface, title, subtitle, itemKey, itemValue, divider, accent)
     │   └─ companion object { val DARK }
     ├─ data class MenuItem(command, description)
+    ├─ data class CommandTreeItem(label, aliases, description, flags)
+    ├─ data class FlagOption(name, valueLabel, description)
     ├─ fun menu(title, items, subtitle, width, theme): Composable
     ├─ fun keyValue(title, rows, width, theme): Composable
-    └─ fun codeBlock(title, body, width, theme): Composable
+    ├─ fun codeBlock(title, body, width, theme): Composable
+    └─ fun commandTree(title, items, subtitle, flags, width, theme): Composable
 
 top.zoyn.xkbot.api.command (image-render 实现接口)
 ├─ interface MenuRenderer
 │   ├─ suspend fun renderOverview(title, entries): MessageSegment.Image?
-│   └─ suspend fun renderTree(title, treeText): MessageSegment.Image?
-└─ data class MenuEntry(command, aliases, description)
+│   ├─ suspend fun renderTree(title, treeText): MessageSegment.Image?       // 旧接口，保留兼容
+│   └─ suspend fun renderCommandTree(title, items, subtitle, flags): MessageSegment.Image?  // 新接口，结构化
+├─ data class MenuEntry(command, aliases, description, flags)
+├─ data class CommandTreeEntry(label, aliases, description, flags)
+└─ data class MenuFlag(name, valueLabel, description)
 ```
 
 ## 13. 框架自带：/help 图片菜单

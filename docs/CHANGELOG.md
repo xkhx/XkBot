@@ -39,6 +39,10 @@
 - 修复 `CommandSyntaxException` 时菜单生成逻辑，向上查找最近有子节点的祖先节点
 
 ### 改进
+- **子命令菜单视觉重做**：原来用单一深色框 + ASCII 树形（`├─ ╰─`）拼接，子命令、参数、描述、flag 全挤一行，视觉密度高。新版按"标题 + 全局选项区 + 子命令卡片"分组排版，每个子命令独立 surface，flag 用 `MenuFlag` 结构化（name / valueLabel / description）替代字符串拼接，避免字体 trim 导致的间距挤压
+  - `MenuRenderer` 新增 `renderCommandTree(title, items, subtitle, flags)`；旧 `renderTree(treeText)` 保留兼容
+  - `MenuCard` 新增 `commandTree` 模板 + `CommandTreeItem` / `FlagOption` 数据类
+  - `BrigadierCommandRegistry.replyMenuTextOrImage` 优先调结构化接口，失败回退 codeBlock，再失败回退文字
 - **删除 `/help <name>` 子语法**：与「直接发 `/<命令>` 自动展示菜单」功能重复，统一只保留后者；`/help` 仅保留无参总览。"直接发 /name" 路径同步接入图片菜单（之前只有 `/help` 系列才走图片渲染）
 - **ClassLoader 泄漏检测改进**: 单次 5s + `System.gc()` 在 G1 / ZGC 下不可靠且 Kotlin 反射 SoftReference 短暂持有插件类常导致误报，改为 5/10/20 秒三轮检测，每轮 `System.gc()` + `runFinalization()`，三轮都未回收才 warn
 - `/status` 输出重新排版：运行时间显示天/时/分，边框分区，新增命令统计区

@@ -1,7 +1,9 @@
 package top.zoyn.xkbot.image
 
 import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.command.CommandTreeEntry
 import top.zoyn.xkbot.api.command.MenuEntry
+import top.zoyn.xkbot.api.command.MenuFlag
 import top.zoyn.xkbot.api.command.MenuRenderer
 import top.zoyn.xkbot.api.message.MessageSegment
 
@@ -9,7 +11,8 @@ import top.zoyn.xkbot.api.message.MessageSegment
  * 基于 Tavolo 的 [MenuRenderer] 实现：把命令菜单渲染成图片。
  *
  * - [renderOverview] → [MenuCard.menu]：命令列表卡片，别名拼进命令名行
- * - [renderTree] → [MenuCard.codeBlock]：子命令树整段渲染
+ * - [renderTree] → [MenuCard.codeBlock]：子命令树整段渲染（旧接口，保留兼容）
+ * - [renderCommandTree] → [MenuCard.commandTree]：结构化子命令树，分组排版（新接口）
  *
  * 任一渲染抛异常时记 warn 并返回 null，让调用方回退纯文字——保证 `/help` 永远可用。
  *
@@ -67,6 +70,60 @@ public class TavoloMenuRenderer(
                 content = MenuCard.codeBlock(title = title, body = treeText),
             )
         }.onFailure { logger.warn("命令子树图片渲染失败，回退文字: {}", it.message) }
+            .getOrNull()
+    }
+
+    override suspend fun renderCommandTree(
+        title: String,
+        items: List<CommandTreeEntry>,
+        subtitle: String?,
+        flags: List<MenuFlag>,
+    ): MessageSegment.Image? {
+        return runCatching {
+            // 把接口的 [CommandTreeEntry] / [MenuFlag] 映射到 MenuCard 内部数据结构
+            val cardItems = items.map { e ->
+                MenuCard.CommandTreeItem(
+                    label = e.label,
+                    aliases = e.aliases,
+                    description = e.description,
+                    flags = e.flags.map { f -> MenuCard.FlagOption(f.name, f.valueLabel, f.description) },
+                )
+            }
+            val cardFlags = flags.map { f -> MenuCard.FlagOption(f.name, f.valueLabel, f.description) }
+
+            val cmdName = sanitizeForFileName(title.removePrefix("/"))
+            val cacheKey = buildString {
+                append("ctree").append('\u0000').append(title).append('\u0000')
+                append(subtitle.orEmpty()).append('\u0000')
+                for (f in flags) {
+                    append("F:").append(f.name).append('\u0000')
+                        .append(f.valueLabel.orEmpty()).append('\u0000')
+                        .append(f.description).append('\u0000')
+                }
+                for ((idx, e) in items.withIndex()) {
+                    append("I:").append(idx).append('\u0000')
+                    append(e.label).append('\u0000')
+                    append(e.aliases.joinToString(",")).append('\u0000')
+                    append(e.description.orEmpty()).append('\u0000')
+                    for (f in e.flags) {
+                        append("If:").append(f.name).append('\u0000')
+                            .append(f.valueLabel.orEmpty()).append('\u0000')
+                            .append(f.description).append('\u0000')
+                    }
+                }
+            }
+            renderer.renderToImageSegmentCached(
+                namePrefix = "menu-ctree-$cmdName",
+                cacheKey = cacheKey,
+                keepOnlyLatest = true,
+                content = MenuCard.commandTree(
+                    title = title,
+                    items = cardItems,
+                    subtitle = subtitle,
+                    flags = cardFlags,
+                ),
+            )
+        }.onFailure { logger.warn("命令子树（结构化）图片渲染失败，回退文字: {}", it.message) }
             .getOrNull()
     }
 

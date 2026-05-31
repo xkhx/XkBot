@@ -56,6 +56,32 @@ public object MenuCard {
     )
 
     /**
+     * 子命令树菜单的一项：节点名 + 别名 + 描述 + 该子节点的 flag。
+     *
+     * 用于 [commandTree] 模板，把"节点的不同维度信息"分开传，渲染器各自摆放，
+     * 而不像 [MenuItem] 那样把一切塞进一个 description 字符串。
+     *
+     * @property flags 子命令专属的 flag 列表。结构化（[FlagOption]）而非字符串，
+     *  以便渲染器在 name / value 之间精确控制间距，避免拼字符串时被字体 trim 或挤压。
+     */
+    public data class CommandTreeItem(
+        public val label: String,             // 节点显示名，如 "allow <target>" 或 "group ..."
+        public val aliases: List<String> = emptyList(),
+        public val description: String? = null,
+        public val flags: List<FlagOption> = emptyList(),
+    )
+
+    /**
+     * Flag 选项的一行：名称 + 值占位 + 描述。
+     * 用 [commandTree] 顶部"全局选项"区显示。
+     */
+    public data class FlagOption(
+        public val name: String,           // "g" / "f"，不含 - 前缀
+        public val valueLabel: String?,    // "<群号>"；boolean flag 为 null
+        public val description: String,
+    )
+
+    /**
      * 命令菜单卡片：标题 +（可选）副标题 + 命令列表。
      *
      * @param title 主标题，如 "命令菜单"
@@ -168,6 +194,180 @@ public object MenuCard {
                             textColor = theme.itemValue,
                             fontFamily = FontProvider.defaultFamily,
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 子命令树菜单：标题 + （可选）顶层 flag 区 + 子命令列表（每条独立卡片）。
+     *
+     * 对比 [codeBlock] 的"整段文字框"，本模板把命令树拆成结构化的元素：
+     * - 顶部：命令路径（如 `/xi`）+ 路径描述
+     * - 中段：「全局选项」区 —— 把当前节点声明的 flag 以 key/value/desc 三栏形式列出
+     * - 下方：每个子命令一个 surface 卡片，包含 label / 描述 / 该子命令专属 flag
+     *
+     * 视觉层级靠子卡片 surface 区分，比 ASCII 树形（├─ ╰─）更易读，也比单一 surface
+     * 大段文字更清晰。
+     *
+     * @param title 命令路径，如 "/xi"
+     * @param subtitle 路径描述（可选），如 "群管理命令"
+     * @param flags 顶层节点声明的 flag 列表
+     * @param items 子命令列表
+     */
+    public fun commandTree(
+        title: String,
+        items: List<CommandTreeItem>,
+        subtitle: String? = null,
+        flags: List<FlagOption> = emptyList(),
+        width: Float = 600f,
+        theme: Theme = Theme.DARK,
+    ): Composable = {
+        column(
+            modifier = Modifier
+                .sizeIn(minWidth = width, maxWidth = width)
+                .clip(Shape.RoundedRect(24f))
+                .background(theme.background)
+                .padding(40f),
+        ) {
+            // 标题 + 副标题
+            text(title, fontSize = 30f, textColor = theme.title, fontFamily = FontProvider.defaultFamily)
+            if (!subtitle.isNullOrEmpty()) {
+                text(
+                    subtitle,
+                    modifier = Modifier.padding(top = 10f),
+                    fontSize = 18f,
+                    textColor = theme.subtitle,
+                    fontFamily = FontProvider.defaultFamily,
+                )
+            }
+
+            // 全局选项区
+            if (flags.isNotEmpty()) {
+                text(
+                    "全局选项",
+                    modifier = Modifier.padding(top = 26f),
+                    fontSize = 17f,
+                    textColor = theme.itemKey,
+                    fontFamily = FontProvider.defaultFamily,
+                )
+                column(
+                    modifier = Modifier
+                        .padding(top = 10f)
+                        .sizeIn(minWidth = width - 80f, maxWidth = width - 80f)
+                        .clip(Shape.RoundedRect(14f))
+                        .background(theme.surface)
+                        .padding(horizontal = 20f, vertical = 18f),
+                ) {
+                    for ((index, f) in flags.withIndex()) {
+                        column(modifier = Modifier.padding(top = if (index == 0) 0f else 16f)) {
+                            // -name <值占位>
+                            row {
+                                text(
+                                    "-${f.name}",
+                                    fontSize = 19f,
+                                    textColor = theme.itemKey,
+                                    fontFamily = FontProvider.defaultFamily,
+                                )
+                                if (f.valueLabel != null) {
+                                    // Tavolo 的 text 在 row 中会 trim 前导空格，必须用 Modifier.padding 留间距
+                                    text(
+                                        f.valueLabel,
+                                        modifier = Modifier.padding(left = 8f),
+                                        fontSize = 19f,
+                                        textColor = theme.subtitle,
+                                        fontFamily = FontProvider.defaultFamily,
+                                    )
+                                }
+                            }
+                            if (f.description.isNotEmpty()) {
+                                text(
+                                    f.description,
+                                    modifier = Modifier.padding(top = 4f),
+                                    fontSize = 17f,
+                                    textColor = theme.itemValue,
+                                    fontFamily = FontProvider.defaultFamily,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 子命令区
+            if (items.isNotEmpty()) {
+                text(
+                    "子命令",
+                    modifier = Modifier.padding(top = 26f),
+                    fontSize = 17f,
+                    textColor = theme.itemKey,
+                    fontFamily = FontProvider.defaultFamily,
+                )
+                column(modifier = Modifier.padding(top = 10f)) {
+                    for ((index, item) in items.withIndex()) {
+                        column(
+                            modifier = Modifier
+                                .padding(top = if (index == 0) 0f else 12f)
+                                .sizeIn(minWidth = width - 80f, maxWidth = width - 80f)
+                                .clip(Shape.RoundedRect(14f))
+                                .background(theme.surface)
+                                .padding(horizontal = 20f, vertical = 18f),
+                        ) {
+                            // 子命令名 + 别名
+                            row {
+                                text(
+                                    item.label,
+                                    fontSize = 21f,
+                                    textColor = theme.itemKey,
+                                    fontFamily = FontProvider.defaultFamily,
+                                )
+                                if (item.aliases.isNotEmpty()) {
+                                    text(
+                                        "(${item.aliases.joinToString(", ")})",
+                                        modifier = Modifier.padding(left = 10f),
+                                        fontSize = 16f,
+                                        textColor = theme.subtitle,
+                                        fontFamily = FontProvider.defaultFamily,
+                                    )
+                                }
+                            }
+                            if (!item.description.isNullOrEmpty()) {
+                                text(
+                                    item.description,
+                                    modifier = Modifier.padding(top = 6f),
+                                    fontSize = 17f,
+                                    textColor = theme.itemValue,
+                                    fontFamily = FontProvider.defaultFamily,
+                                )
+                            }
+                            if (item.flags.isNotEmpty()) {
+                                // 子命令专属 flag：每条单独 row 渲染，避免拼字符串时被字体 trim
+                                // 或多 flag 间距挤压。每个 flag = `-name <value>` 两段 text + padding。
+                                row(modifier = Modifier.padding(top = 8f)) {
+                                    for ((fIndex, f) in item.flags.withIndex()) {
+                                        // 同一行内 flag 之间用 left padding 隔开（首个不加）
+                                        val leftPad = if (fIndex == 0) 0f else 16f
+                                        text(
+                                            "-${f.name}",
+                                            modifier = Modifier.padding(left = leftPad),
+                                            fontSize = 16f,
+                                            textColor = theme.itemKey,
+                                            fontFamily = FontProvider.defaultFamily,
+                                        )
+                                        if (f.valueLabel != null) {
+                                            text(
+                                                f.valueLabel,
+                                                modifier = Modifier.padding(left = 6f),
+                                                fontSize = 16f,
+                                                textColor = theme.subtitle,
+                                                fontFamily = FontProvider.defaultFamily,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
