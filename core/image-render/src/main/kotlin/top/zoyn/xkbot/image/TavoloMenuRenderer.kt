@@ -44,6 +44,7 @@ public class TavoloMenuRenderer(
             renderer.renderToImageSegmentCached(
                 namePrefix = "menu",
                 cacheKey = cacheKey,
+                keepOnlyLatest = true,
                 content = MenuCard.menu(title = title, items = items, subtitle = subtitle),
             )
         }.onFailure { logger.warn("命令总览图片渲染失败，回退文字: {}", it.message) }
@@ -53,14 +54,22 @@ public class TavoloMenuRenderer(
     override suspend fun renderTree(title: String, treeText: String): MessageSegment.Image? {
         return runCatching {
             val cacheKey = "tree\u0000$title\u0000$treeText"
+            // 子命令树：每个命令独立 prefix（menu-tree-<命令名>），各保留最新一张，
+            // 互不覆盖。title 形如 "/draw"，去掉 / 作为 prefix 后缀，再清洗非法字符
+            val cmdName = sanitizeForFileName(title.removePrefix("/"))
             renderer.renderToImageSegmentCached(
-                namePrefix = "menu-tree",
+                namePrefix = "menu-tree-$cmdName",
                 cacheKey = cacheKey,
+                keepOnlyLatest = true,
                 content = MenuCard.codeBlock(title = title, body = treeText),
             )
         }.onFailure { logger.warn("命令子树图片渲染失败，回退文字: {}", it.message) }
             .getOrNull()
     }
+
+    /** 命令名转文件名片段：仅保留字母数字 _-，其余替换为 _，避免 OS 文件名非法字符。 */
+    private fun sanitizeForFileName(s: String): String =
+        s.map { c -> if (c.isLetterOrDigit() || c == '_' || c == '-') c else '_' }.joinToString("")
 
     /** 命令名 + 别名：`/name` 或 `/name (别名1, 别名2)`。 */
     private fun formatCommand(entry: MenuEntry): String = buildString {

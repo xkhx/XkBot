@@ -115,18 +115,25 @@ public class ImageRenderer(
      *
      * [cacheKey] 由调用方保证能完整代表渲染输入（标题 + 数据 + 主题等拼成的字符串）。
      *
-     * @param namePrefix 文件名前缀，便于诊断
+     * [keepOnlyLatest]=true 时，生成新图（未命中缓存）后会**删除同 [namePrefix] 前缀下
+     * 其它所有 .png**，每个逻辑菜单永远只保留最新一张。命中缓存时不触发清理。
+     * 想让"每个菜单各一张"的场景：[namePrefix] 必须能区分不同逻辑菜单
+     * （如 `menu`、`menu-tree-help`、`menu-tree-draw`），否则会互删。
+     *
+     * @param namePrefix 文件名前缀，便于诊断 + 同前缀清理
      * @param cacheKey 代表渲染内容的稳定字符串
+     * @param keepOnlyLatest 是否清理同 prefix 下旧文件（菜单类推荐 true）
      */
     public suspend fun renderToImageSegmentCached(
         namePrefix: String = "img",
         cacheKey: String,
         backgroundColor: Int = SkiaColor.TRANSPARENT,
+        keepOnlyLatest: Boolean = false,
         content: Composable,
     ): MessageSegment.Image {
         val hash = sha256Hex(cacheKey)
         val target = outputDir.resolve("${namePrefix}-${hash}.png").toAbsolutePath()
-        // 命中缓存：文件已在 → 直接复用，不重新渲染
+        // 命中缓存：文件已在 → 直接复用，不重新渲染、不动其它文件
         if (withContext(renderDispatcher) { Files.exists(target) }) {
             logger.debug("命中渲染缓存 {}", target)
             return MessageSegment.Image(file = target.toString())
@@ -142,9 +149,36 @@ public class ImageRenderer(
                 // 某些文件系统不支持 ATOMIC_MOVE，退化为普通替换
                 Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             }
+            // 清理同 prefix 下旧文件（保留刚写完的 target）
+            if (keepOnlyLatest) {
+                cleanupOldVersions(namePrefix, target)
+            }
         }
         logger.debug("渲染产物已写入（缓存键）{}（{} 字节）", target, png.size)
         return MessageSegment.Image(file = target.toString())
+    }
+
+    /**
+     * 删除 [outputDir] 下所有 `<namePrefix>-*.png` 文件，但保留 [keep] 自身。
+     *
+     * 用于「每个逻辑菜单只保留最新一张」语义。删除失败不抛错，只 debug 日志——
+     * 个别文件被占用 / 权限问题不应影响渲染主流程。
+     */
+    private fun cleanupOldVersions(namePrefix: String, keep: Path) {
+        val keepFileName = keep.fileName.toString()
+        runCatching {
+            Files.list(outputDir).use { paths ->
+                paths.filter { p ->
+                    val name = p.fileName.toString()
+                    name.startsWith("${namePrefix}-") &&
+                        name.endsWith(".png") &&
+                        name != keepFileName
+                }.forEach { stale ->
+                    runCatching { Files.deleteIfExists(stale) }
+                        .onFailure { logger.debug("清理旧菜单图失败 {}: {}", stale, it.message) }
+                }
+            }
+        }.onFailure { logger.debug("枚举旧菜单图失败: {}", it.message) }
     }
 
     private fun sha256Hex(input: String): String {

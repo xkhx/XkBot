@@ -82,6 +82,43 @@ class TavoloMenuRendererTest {
         }
     }
 
+    @Test
+    fun `总览内容变化时旧图被清理只保留最新一张`(@TempDir tmp: Path) = runBlocking {
+        ImageRenderer(tmp).use { renderer ->
+            val menu = TavoloMenuRenderer(renderer)
+            val a = menu.renderOverview("菜单", listOf(MenuEntry("help")))
+            val b = menu.renderOverview("菜单", listOf(MenuEntry("help"), MenuEntry("draw")))
+            val c = menu.renderOverview("菜单", listOf(MenuEntry("help"), MenuEntry("draw"), MenuEntry("status")))
+            assertNotNull(a); assertNotNull(b); assertNotNull(c)
+            // 三次内容都不同 → 三次 hash 都不同 → 但每次都清理同 prefix 旧图
+            // 最终目录里只剩最新那张
+            val menuFiles = Files.list(tmp).use { paths ->
+                paths.filter { it.fileName.toString().startsWith("menu-") && it.toString().endsWith(".png") }.toList()
+            }
+            assertTrue(menuFiles.size == 1, "应只有 1 个总览文件，实际 ${menuFiles.size}: $menuFiles")
+            assertTrue(menuFiles[0].toString() == c!!.file, "保留的应是最后渲染的那张")
+        }
+    }
+
+    @Test
+    fun `不同命令的子树各保留一张互不覆盖`(@TempDir tmp: Path) = runBlocking {
+        ImageRenderer(tmp).use { renderer ->
+            val menu = TavoloMenuRenderer(renderer)
+            // 渲染 /draw 子树两次（内容不同），再渲染 /help 子树一次
+            val draw1 = menu.renderTree("/draw", "v1")
+            val draw2 = menu.renderTree("/draw", "v2")
+            val help = menu.renderTree("/help", "tree")
+            assertNotNull(draw1); assertNotNull(draw2); assertNotNull(help)
+            // 期望：/draw 只剩最新一张（v2），/help 一张，共 2 个文件
+            val treeFiles = Files.list(tmp).use { paths ->
+                paths.filter { it.fileName.toString().startsWith("menu-tree-") && it.toString().endsWith(".png") }.toList()
+            }
+            assertTrue(treeFiles.size == 2, "应只有 2 个子树文件（/draw 一张 + /help 一张），实际 ${treeFiles.size}: $treeFiles")
+            assertTrue(treeFiles.any { it.toString() == draw2!!.file }, "/draw 应保留最新版本")
+            assertTrue(treeFiles.any { it.toString() == help!!.file }, "/help 应保留")
+        }
+    }
+
     private fun assertPngMagic(bytes: ByteArray) {
         assertTrue(bytes.size >= PNG_MAGIC.size, "字节数不足以包含 PNG 魔数")
         for (i in PNG_MAGIC.indices) {
