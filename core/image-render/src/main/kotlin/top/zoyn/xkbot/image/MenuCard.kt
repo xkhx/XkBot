@@ -173,4 +173,47 @@ public object MenuCard {
             }
         }
     }
+
+    /**
+     * 代码块卡片：标题 + 一段多行预格式化文本（整段渲染在一个深色框里）。
+     *
+     * 适合渲染命令子树、ASCII 树形结构等"保持原样换行"的内容。文本作为单个 [text] 渲染，
+     * 依赖换行符自然折行；用 [FontProvider] 默认字体（非真正等宽，但中文树形对齐足够）。
+     *
+     * @param title 主标题，如 "/help"
+     * @param body 多行文本（含换行）
+     * @param width 卡片固定宽度（px）
+     * @param theme 配色
+     */
+    public fun codeBlock(
+        title: String,
+        body: String,
+        width: Float = 560f,
+        theme: Theme = Theme.DARK,
+    ): Composable = {
+        column(
+            modifier = Modifier
+                .sizeIn(minWidth = width, maxWidth = width)
+                .clip(Shape.RoundedRect(24f))
+                .background(theme.background)
+                .padding(32f),
+        ) {
+            text(title, fontSize = 30f, textColor = theme.title, fontFamily = FontProvider.defaultFamily)
+            column(
+                modifier = Modifier
+                    .padding(top = 18f)
+                    .sizeIn(minWidth = width - 64f, maxWidth = width - 64f)
+                    .clip(Shape.RoundedRect(16f))
+                    .background(theme.surface)
+                    .padding(horizontal = 22f, vertical = 18f),
+            ) {
+                text(
+                    body.ifBlank { "（无内容）" },
+                    fontSize = 19f,
+                    textColor = theme.itemValue,
+                    fontFamily = FontProvider.defaultFamily,
+                )
+            }
+        }
+    }
 }

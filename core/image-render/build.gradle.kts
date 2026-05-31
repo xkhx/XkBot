@@ -6,8 +6,10 @@ plugins {
 dependencies {
     // 拿 Message / MessageSegment.Image，把渲染结果包成可直接发送的消息段
     implementation(project(":api:core-api"))
+    // MenuRenderer 接口 + MenuEntry：命令菜单图片渲染契约
+    implementation(project(":api:command-api"))
 
-    // Tavolo Compose 风格渲染 DSL（GPL-3.0，自用阶段不受影响；分发前需评估）
+    // Tavolo Compose 风格渲染 DSL（Apache-2.0）
     api(libs.tavolo.graphics)
     // Skiko native runtime：开发/运行平台各引一份。runtimeOnly 避免编译期误用平台专有 API
     runtimeOnly(libs.skiko.awt.runtime.windows.x64)

@@ -15,6 +15,8 @@ import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.ConsoleCommandSource
 import top.zoyn.xkbot.api.command.ExecuteResult
 import top.zoyn.xkbot.api.command.MessageCommandSource
+import top.zoyn.xkbot.api.command.MenuEntry
+import top.zoyn.xkbot.api.command.MenuRenderer
 import top.zoyn.xkbot.api.command.audit.CommandAuditSink
 import top.zoyn.xkbot.api.command.audit.CommandSourceKind
 import top.zoyn.xkbot.api.command.cooldown.Cooldown
@@ -55,6 +57,16 @@ import top.zoyn.xkbot.api.event.GroupMessageEvent
 public class BrigadierCommandRegistry(
     private val eventBus: EventBus? = null,
     private val auditSinkProvider: () -> CommandAuditSink? = { null },
+    /**
+     * 命令菜单图片渲染器；null 表示不支持图片菜单（始终走文字）。
+     * 由装配方（app 层）注入 image-render 的实现。
+     */
+    private val menuRenderer: MenuRenderer? = null,
+    /**
+     * 运行时读取「是否用图片菜单」。每次 `/help` 执行时调用，便于配置热更后立即生效。
+     * 仅当返回 true **且** [menuRenderer] 非 null 时才尝试图片，渲染失败仍回退文字。
+     */
+    private val useImageMenu: () -> Boolean = { false },
 ) : CommandRegistry {
 
     private val dispatcher: CommandDispatcher<CommandSource> = CommandDispatcher()
@@ -348,24 +360,13 @@ public class BrigadierCommandRegistry(
         CommandDescriptionRegistry.register("help", "查看可用命令列表")
         val help = LiteralArgumentBuilder.literal<CommandSource>("help")
             .executes { ctx ->
-                val text = kotlinx.coroutines.runBlocking {
-                    HelpFormatter.renderOverview(dispatcher, ctx.source)
-                }
-                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
+                kotlinx.coroutines.runBlocking { replyOverview(ctx.source) }
                 Command.SINGLE_SUCCESS
             }
         val nameArg = RequiredArgumentBuilder.argument<CommandSource, String>("name", StringArgumentType.word())
             .executes { ctx ->
                 val name = StringArgumentType.getString(ctx, "name")
-                val node = dispatcher.root.children.firstOrNull { it.name == name }
-                val text = if (node != null) {
-                    kotlinx.coroutines.runBlocking {
-                        buildCommandMenu(node, ctx.source, name)
-                    } ?: "/$name — 无子命令"
-                } else {
-                    "未找到命令: $name"
-                }
-                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
+                kotlinx.coroutines.runBlocking { replyCommandTree(ctx.source, name) }
                 Command.SINGLE_SUCCESS
             }
         help.then(nameArg)
@@ -376,28 +377,56 @@ public class BrigadierCommandRegistry(
     private fun buildHelpAliasCommand(alias: String): LiteralCommandNode<CommandSource> {
         val node = LiteralArgumentBuilder.literal<CommandSource>(alias)
             .executes { ctx ->
-                val text = kotlinx.coroutines.runBlocking {
-                    HelpFormatter.renderOverview(dispatcher, ctx.source)
-                }
-                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
+                kotlinx.coroutines.runBlocking { replyOverview(ctx.source) }
                 Command.SINGLE_SUCCESS
             }
         val nameArg = RequiredArgumentBuilder.argument<CommandSource, String>("name", StringArgumentType.word())
             .executes { ctx ->
                 val name = StringArgumentType.getString(ctx, "name")
-                val cmdNode = dispatcher.root.children.firstOrNull { it.name == name }
-                val text = if (cmdNode != null) {
-                    kotlinx.coroutines.runBlocking {
-                        buildCommandMenu(cmdNode, ctx.source, name)
-                    } ?: "/$name — 无子命令"
-                } else {
-                    "未找到命令: $name"
-                }
-                kotlinx.coroutines.runBlocking { ctx.source.reply(text) }
+                kotlinx.coroutines.runBlocking { replyCommandTree(ctx.source, name) }
                 Command.SINGLE_SUCCESS
             }
         node.then(nameArg)
         return node.build()
+    }
+
+    /**
+     * 回复命令总览。图片菜单开启且渲染成功时发图，否则回退文字。
+     */
+    private suspend fun replyOverview(source: CommandSource) {
+        val renderer = menuRenderer
+        if (renderer != null && useImageMenu()) {
+            val entries: List<MenuEntry> = HelpFormatter.overviewEntries(dispatcher, source)
+            if (entries.isNotEmpty()) {
+                val image = renderer.renderOverview("命令菜单", entries)
+                if (image != null) {
+                    source.reply(top.zoyn.xkbot.api.message.Message(listOf(image)))
+                    return
+                }
+            }
+        }
+        source.reply(HelpFormatter.renderOverview(dispatcher, source))
+    }
+
+    /**
+     * 回复单个命令子树。图片菜单开启且渲染成功时发图，否则回退文字。
+     */
+    private suspend fun replyCommandTree(source: CommandSource, name: String) {
+        val node = dispatcher.root.children.firstOrNull { it.name == name }
+        if (node == null) {
+            source.reply("未找到命令: $name")
+            return
+        }
+        val text = buildCommandMenu(node, source, name) ?: "/$name — 无子命令"
+        val renderer = menuRenderer
+        if (renderer != null && useImageMenu()) {
+            val image = renderer.renderTree("/$name", text)
+            if (image != null) {
+                source.reply(top.zoyn.xkbot.api.message.Message(listOf(image)))
+                return
+            }
+        }
+        source.reply(text)
     }
 
     /**

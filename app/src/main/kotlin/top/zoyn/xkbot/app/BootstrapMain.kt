@@ -175,6 +175,20 @@ public object BootstrapMain {
          * 通过 supplier 拿这里的引用。重启 / 关闭 webConsole 时回收为 null。
          */
         private val auditLogServiceRef = java.util.concurrent.atomic.AtomicReference<top.zoyn.xkbot.web.service.AuditLogService>()
+
+        /**
+         * 命令菜单图片渲染器。构造失败（缺字体环境异常 / image-render 依赖未就位等）时为 null，
+         * `/help` 自动走纯文字。即便 `help.render=text` 也会尝试创建，以支持运行时热切到 image。
+         */
+        private val menuRenderer: top.zoyn.xkbot.api.command.MenuRenderer? = runCatching {
+            val outputDir = configPath.toAbsolutePath().parent?.resolve("data/rendered-menu")
+                ?: Paths.get("data/rendered-menu")
+            val imageRenderer = top.zoyn.xkbot.image.ImageRenderer(outputDir)
+            top.zoyn.xkbot.image.TavoloMenuRenderer(imageRenderer, subtitle = "前缀 ${config.command.prefixes.joinToString(" / ")}")
+        }.onFailure {
+            LoggerFactory.getLogger(Runtime::class.java).warn("命令菜单图片渲染器初始化失败，/help 将使用纯文字: {}", it.message)
+        }.getOrNull()
+
         private val commandRegistry = BrigadierCommandRegistry(
             eventBus = context.eventBus,
             auditSinkProvider = {
@@ -183,6 +197,8 @@ public object BootstrapMain {
                     service.record(source = source, type = type, target = target, ok = ok, message = message)
                 }
             },
+            menuRenderer = menuRenderer,
+            useImageMenu = { config.help.render.equals("image", ignoreCase = true) },
         )
         private val configLoader = HopliteConfigLoader()
         private val configSerializer = HoconConfigSerializer()

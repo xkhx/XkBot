@@ -19,6 +19,7 @@ dependencies {
     implementation(project(":core:plugin-loader"))
     implementation(project(":core:storage-impl"))
     implementation(project(":core:web-console"))
+    implementation(project(":core:image-render"))
     implementation(project(":permission-luckperms"))
     implementation(project(":protocol:protocol-common"))
     implementation(project(":protocol:protocol-onebot11"))

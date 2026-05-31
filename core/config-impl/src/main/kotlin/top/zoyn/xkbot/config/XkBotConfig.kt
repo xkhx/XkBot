@@ -9,6 +9,7 @@ public data class XkBotConfig(
     val database: DatabaseConfig = DatabaseConfig(),
     val permission: PermissionConfig = PermissionConfig(),
     val command: CommandConfig = CommandConfig(),
+    val help: HelpConfig = HelpConfig(),
     val serialization: SerializationConfig = SerializationConfig(),
     val protocol: ProtocolConfig = ProtocolConfig(),
     val webConsole: WebConsoleConfig = WebConsoleConfig(),
@@ -50,6 +51,17 @@ public data class LuckPermsConfig(
 
 public data class CommandConfig(
     val prefixes: List<String> = listOf("/", "#"),
+)
+
+/**
+ * `/help` 命令菜单渲染方式。
+ *
+ * @property render `"text"`（默认，纯文字）或 `"image"`（渲染成图片发送）。
+ *  图片模式需要 image-render 模块就位 + 服务器有可用中文字体（否则渲染中文为方块）；
+ *  渲染失败会自动回退文字，不会导致 `/help` 不可用。大小写不敏感，未知值按 text 处理。
+ */
+public data class HelpConfig(
+    val render: String = "text",
 )
 
 public data class SerializationConfig(

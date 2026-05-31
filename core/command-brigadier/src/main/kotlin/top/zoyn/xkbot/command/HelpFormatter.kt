@@ -5,6 +5,7 @@ import com.mojang.brigadier.tree.ArgumentCommandNode
 import com.mojang.brigadier.tree.CommandNode
 import com.mojang.brigadier.tree.LiteralCommandNode
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.MenuEntry
 import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
 
 /**
@@ -12,6 +13,7 @@ import top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry
  *
  * - [renderOverview] 返回当前用户有权限的命令列表，格式 `/name - 描述`
  * - [renderTree] 递归输出某个命令的子树为多行文本
+ * - [overviewEntries] 返回结构化的命令总览数据（给图片菜单渲染用）
  */
 public object HelpFormatter {
 
@@ -79,6 +81,31 @@ public object HelpFormatter {
             sb.append(prefix).append(formatCommandLine(node.name, descriptions))
         }
         return sb.toString()
+    }
+
+    /**
+     * 结构化命令总览：有权限过滤，给图片菜单渲染用。
+     *
+     * 与 [renderOverview] 同样的过滤规则（权限 + 排除别名），但返回 [MenuEntry] 列表而非文本，
+     * 便于渲染器自由排版。空列表表示无可用命令。
+     */
+    public suspend fun overviewEntries(
+        dispatcher: CommandDispatcher<CommandSource>,
+        source: CommandSource,
+    ): List<MenuEntry> {
+        val descriptions = CommandDescriptionRegistry.all()
+        return dispatcher.root.children
+            .filterIsInstance<LiteralCommandNode<CommandSource>>()
+            .filter { node -> node.canUse(source) }
+            .filter { node -> !CommandDescriptionRegistry.isAlias(node.name) }
+            .sortedBy { it.name }
+            .map { node ->
+                MenuEntry(
+                    command = node.name,
+                    aliases = CommandDescriptionRegistry.aliasesOf(node.name),
+                    description = descriptions[node.name],
+                )
+            }
     }
 
     private fun formatCommandLine(name: String, descriptions: Map<String, String>): String {
