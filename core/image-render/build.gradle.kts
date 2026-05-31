@@ -1,6 +1,7 @@
 plugins {
     id("xkbot.kotlin-conventions")
     kotlin("plugin.serialization")
+    `maven-publish`
 }
 
 dependencies {
@@ -24,4 +25,15 @@ dependencies {
 // Skiko 走 AWT toolkit，服务器无显示环境必须 headless，否则初始化报 HeadlessException
 tasks.withType<Test>().configureEach {
     systemProperty("java.awt.headless", "true")
+}
+
+// 让插件项目能通过 mavenLocal 引用 image-render（与 api 模块一致）。
+// 用法：./gradlew :core:image-render:publishToMavenLocal
+// 坐标：top.zoyn.xkbot:image-render:<version>
+publishing {
+    publications {
+        create<MavenPublication>("maven") {
+            from(components["java"])
+        }
+    }
 }

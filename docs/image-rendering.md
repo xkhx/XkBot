@@ -19,6 +19,12 @@ XkBot 通过 `core:image-render` 模块为插件提供把"任意 Compose DSL 布
 
 ### 1.1 插件依赖
 
+`xkbot-image-render-*.jar` 在运行时由 framework/ 目录提供，插件用 `compileOnly` 引入即可，**不要打进插件 jar**。
+
+#### 场景一：插件项目用 composite build（最常见）
+
+如果你的 `settings.gradle.kts` 已经 `includeBuild("D:/1NF/XkBot")`（如官方示例 `draw-image-plugin`），直接按 maven 坐标声明依赖，composite build 会自动重定向到本地 XkBot 项目的 image-render 模块：
+
 ```kotlin
 dependencies {
     compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")
@@ -27,11 +33,37 @@ dependencies {
 }
 ```
 
-如果你的插件用 composite build 引用 XkBot 项目，对应路径：
+注意三点：
+
+1. 版本号建议与 XkBot 当前 `version`（`build.gradle.kts` 顶层 `version = "1.2.0"`）保持一致。composite build 不强校验版本号，但视觉一致便于排错。
+2. 一定是 `compileOnly` 而非 `implementation` —— framework 在运行时已加载 image-render，重复引入会触发类冲突。
+3. plugin-api 透传了 `core-api`（含 `MessageSegment`）和 `command-api`（含 `MenuRenderer` 接口），无需单独声明。
+
+#### 场景二：纯 Gradle 项目，无 composite build
+
+`core:image-render` 已配置 `maven-publish`，在 XkBot 项目里执行一次：
+
+```bash
+cd D:/1NF/XkBot
+./gradlew :core:image-render:publishToMavenLocal
+```
+
+随后在插件 `settings.gradle.kts` 的 `dependencyResolutionManagement.repositories` 加 `mavenLocal()`，依赖按场景一写。框架升级换版本号时需要重跑该命令。
+
+`core-api` / `command-api` / `plugin-api` 已经在走 `maven-publish`，正常情况下走场景一更省事；本路径只在你不想用 composite build 时使用。
+
+#### 场景三：本仓库内置插件（在 XkBot 项目里写新插件）
+
+直接 `project(...)` 引用：
 
 ```kotlin
-compileOnly(project(":XkBot:core:image-render"))
+dependencies {
+    compileOnly(project(":api:plugin-api"))
+    compileOnly(project(":core:image-render"))
+}
 ```
+
+参考 `samples/echo-plugin` 的 build 风格。
 
 ### 1.2 服务器字体（重要）
 

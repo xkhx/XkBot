@@ -3,6 +3,10 @@
 ## 1.2.0
 
 ### 新功能
+- **配置 schema 升级辅助（ConfigDiffReporter）**：解决"框架升级带来新配置项 → 用户已存在的 config.conf 不会自动得到这些键"的对账问题
+  - 启动时把内置 `application.conf` 完整快照写到 `data/reference.conf`，作为始终与当前框架版本对齐的"权威范例"，可直接 `diff config.conf data/reference.conf` 看差异
+  - 同步对用户 `config.conf` 与内置默认做叶子键级别 diff，把缺失键以单条 WARN 列出（含内置默认值），不动用户文件、不影响启动；HOCON 没有可靠的 round-trip 写（自动覆盖会丢注释 / `${?ENV}` 占位），所以只警告不改写
+  - `${?ENV}` 占位（如 `access-token = ${?ONEBOT_TOKEN}`）通过 `setAllowUnresolved=true` 容错；用户 `cooldowns."admin-ops"` 这类自定义额外键不反向报警（diff 单向）
 - **图片消息渲染（image-render 模块）**: 基于 Tavolo（Apache-2.0）+ Skiko 的 headless 图片渲染
   - `ImageRenderer`：单线程串行渲染，强制 headless，支持写本地文件返回 `MessageSegment.Image`（同机部署免 base64）
   - `MenuCard`：内置 `menu` 命令菜单 / `keyValue` 状态卡片 / `codeBlock` 代码块三个模板，深色主题

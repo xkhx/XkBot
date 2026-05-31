@@ -10,6 +10,7 @@ import top.zoyn.xkbot.api.permission.PermissionManager
 import top.zoyn.xkbot.command.BrigadierCommandRegistry
 import top.zoyn.xkbot.command.CommandStats
 import top.zoyn.xkbot.command.MessageDispatcher
+import top.zoyn.xkbot.config.ConfigDiffReporter
 import top.zoyn.xkbot.config.ConfigWatchService
 import top.zoyn.xkbot.config.CooldownOverrideMapper
 import top.zoyn.xkbot.config.HoconConfigSerializer
@@ -69,6 +70,15 @@ public object BootstrapMain {
         val configPath = parseConfigPath(args)
         val pluginsDir = parsePluginsDir(args)
         val config = loadXkBotConfig(configPath)
+        // 框架升级带来的新配置项不会自动出现在用户已存在的 config.conf 里。
+        // 这里做两件事：把内置默认配置完整快照写到 data/reference.conf（diff 用），
+        // 并把用户文件里缺失的内置键以 WARN 列出。失败仅记日志，不影响启动。
+        runCatching {
+            val referenceTarget = configPath.toAbsolutePath().parent
+                ?.resolve("data/reference.conf")
+                ?: Paths.get("data/reference.conf")
+            ConfigDiffReporter.runStartupCheck(configPath, referenceTarget)
+        }.onFailure { logger.debug("配置 schema 检查跳过: {}", it.message) }
         logger.info("XkBot {} 启动 配置文件={}", VERSION, configPath)
 
         return try {
