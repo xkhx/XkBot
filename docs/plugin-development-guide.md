@@ -1293,7 +1293,68 @@ on<GroupMessageEvent> { event ->
 
 ---
 
-## 11. 完整示例
+## 11. 图片消息渲染
+
+XkBot 内置 `core:image-render` 模块，用 Compose 风格 DSL（基于 Tavolo + Skiko）把"任意布局 + 内置模板"渲染成 PNG 图片消息发送。适合命令菜单、状态卡片、用户信息等结构化图文。
+
+### 最小用法
+
+```kotlin
+import top.zoyn.xkbot.image.ImageRenderer
+import top.zoyn.xkbot.image.MenuCard
+import top.zoyn.xkbot.api.message.Message
+
+public class MyPlugin : XkBotPlugin() {
+    private lateinit var renderer: ImageRenderer
+
+    override suspend fun onLoad() {
+        renderer = ImageRenderer(dataDir.resolve("rendered"))
+    }
+
+    override suspend fun onDisable() {
+        renderer.close()
+    }
+
+    override suspend fun onEnable() {
+        commands("status") {
+            executes { ctx ->
+                val seg = renderer.renderToImageSegmentCached(
+                    namePrefix = "status",
+                    cacheKey = "status\u0000v1",
+                    keepOnlyLatest = true,            // 旧图自动清理
+                    content = MenuCard.keyValue(
+                        title = "运行状态",
+                        rows = listOf(
+                            "版本" to "1.2.0",
+                            "运行时长" to "3 天",
+                        ),
+                    ),
+                )
+                ctx.source.reply(Message(listOf(seg)))
+                SINGLE_SUCCESS
+            }
+        }
+    }
+}
+```
+
+### build.gradle.kts 依赖
+
+```kotlin
+compileOnly("top.zoyn.xkbot:image-render:1.2.0")
+```
+
+### 服务器字体
+
+Linux 服务器需要中文字体才能正常渲染。把霞鹜文楷或任意中文 ttf 放到 bot 工作目录的 `data/font/` 即可。
+
+### 完整文档
+
+API 全集 / Tavolo Compose DSL / 缓存机制 / 故障排查见 [`docs/image-rendering.md`](image-rendering.md)。
+
+---
+
+## 12. 完整示例
 
 ```kotlin
 package com.example.demo
@@ -1415,7 +1476,7 @@ interface DemoService {
 
 ---
 
-## 12. 注意事项
+## 13. 注意事项
 
 1. **不要在构造器或 init 块中访问 `context` / `logger` / `dataDir`**——此时 context 尚未注入，会抛 `IllegalStateException`。
 2. **`@Config` 字段必须是 `public lateinit var`**，类型必须是所有字段都有默认值的 data class。
@@ -1430,7 +1491,7 @@ interface DemoService {
 
 ---
 
-## 13. 热加载
+## 14. 热加载
 
 框架支持运行时加载、卸载和重载插件，无需重启。
 
@@ -1495,7 +1556,7 @@ interface DemoService {
 
 ---
 
-## 14. 命令描述与菜单
+## 15. 命令描述与菜单
 
 ### 自动命令菜单（分层）
 
@@ -1580,7 +1641,7 @@ literal("info", aliases = listOf("i", "detail")) {
 
 ---
 
-## 15. 版本兼容性
+## 16. 版本兼容性
 
 - **API 版本升级策略**：框架只做新增，不删除/修改已有方法签名
 - **二进制兼容**：用旧版 API（如 1.1.0）编译的插件 jar 可以直接在新版框架（如 1.2.0）上运行，无需重新编译

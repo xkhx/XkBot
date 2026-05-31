@@ -3,12 +3,23 @@
 ## 1.2.0
 
 ### 新功能
+- **图片消息渲染（image-render 模块）**: 基于 Tavolo（Apache-2.0）+ Skiko 的 headless 图片渲染
+  - `ImageRenderer`：单线程串行渲染，强制 headless，支持写本地文件返回 `MessageSegment.Image`（同机部署免 base64）
+  - `MenuCard`：内置 `menu` 命令菜单 / `keyValue` 状态卡片 / `codeBlock` 代码块三个模板，深色主题
+  - `FontProvider`：字体优雅降级（`data/font/` → 系统中文字体 → Skiko 默认）
+  - `renderToImageSegmentCached(cacheKey, keepOnlyLatest)`：按内容 SHA-256 命名缓存复用，相同输入永远复用同一文件；`keepOnlyLatest` 让每个逻辑菜单只保留最新一张，避免输出目录无限堆积
+  - 详见 [`docs/image-rendering.md`](image-rendering.md)
+- **/help 命令菜单支持图片**: `help.render = "image"` 配置开启后 `/help` 总览与 `/help <name>` 子树渲染成图片发送，渲染失败自动回退文字
+  - command-api 新增 `MenuRenderer` 接口 + `MenuEntry`，核心命令模块不直接依赖图片渲染栈，由 app 层装配 `TavoloMenuRenderer` 注入
 - **Web 控制台**: 浏览器管理界面，包含状态、实时日志、插件列表三个面板
   - React 19 + React Router 7 (SPA) + Tailwind 4 + shadcn/ui radix-nova 风格
   - Token 鉴权（HTTP Authorization 头 + WebSocket query 参数）
   - 实时日志通过 WebSocket 推送，自定义 logback `MemoryLogAppender` 收集
   - 默认关闭、仅监听本地，配置见 `xkbot.web-console`
   - IP 白名单（`ip-allow-list`）：公网暴露时名单外来源直接 403；可用 `/web allow|list|remove` 命令运行时动态增删并持久化到 H2，loopback 永久放行、控制台命令不受限作为逃生通道，权限节点 `xkbot.web.admin`（群聊禁用）
+  - 三级账号角色（user / admin / superadmin）：superadmin 唯一可创建管理员，防止管理员互踢锁死
+  - 审计区分白名单拒绝（`auth.deny`）与 token 鉴权失败（`auth.fail`），便于运营在审计页过滤扫描器流量
+  - 控制台 UI：侧栏可折叠（仅图标态）+ 状态持久化、主题切换二态化（light/dark）+ 圆形扩散动画 + 按钮点击旋转特效、HTTP 部署的复制按钮加 execCommand fallback
 - **插件 description 字段**: `xkbot-plugin.json` 新增可选 `description` 字段，用于展示插件描述
 - **Flag 可选参数**: 命令支持末尾 `-key value` 语法的可选参数，通过 DSL `flag()` / `booleanFlag()` 声明，`ctx.flag()` / `ctx.flagLong()` / `ctx.hasFlag()` 读取
 - **命令执行统计**: 记录每个命令的调用次数，持久化到 KV 存储，在 `/status` 中展示 top 10
@@ -17,10 +28,16 @@
 - **树形命令菜单**: 帮助菜单和子命令菜单改为树形结构展示（K3-A 风格）
 
 ### 修复
+- **事件分派与 WS 读循环线程隔离**: 事件 dispatch 改用独立线程池（每连接一个，CPU×2 取 4~16），与 `Dispatchers.IO` 物理隔离。修复"插件用阻塞调用（如 `HttpURLConnection` 同步请求）饿死 WS 读循环 → echo 路由瘫痪 → 整个 bot 失去响应"的卡死问题
+- **修复插件 `context.bot` 启动早期固化为 `NoopBotClient`**: 改用 `LazyBotClient` 透传代理，每次方法调用现取真实 BotClient。之前在 OneBot 连接前注入的 NoopBotClient 会被永久持有，导致插件保存的 `context.bot` 引用无法在 Bot 上线后切换
+- **修复账号页 superadmin 被踢回 dashboard**: 改用 `useRequireAdmin` hook 统一放行 admin/superadmin
+- **修复账号「我的账号」页 superadmin 角色显示为"普通用户"**: 补三态分支
+- **修复主题按钮 spin timer 卸载未清理**: 加 useEffect cleanup + 回调判空
 - 修复命令菜单 `menuPath` 包含无效 token 的 bug（输入不存在的子命令时菜单路径错误）
 - 修复 `CommandSyntaxException` 时菜单生成逻辑，向上查找最近有子节点的祖先节点
 
 ### 改进
+- **ClassLoader 泄漏检测改进**: 单次 5s + `System.gc()` 在 G1 / ZGC 下不可靠且 Kotlin 反射 SoftReference 短暂持有插件类常导致误报，改为 5/10/20 秒三轮检测，每轮 `System.gc()` + `runFinalization()`，三轮都未回收才 warn
 - `/status` 输出重新排版：运行时间显示天/时/分，边框分区，新增命令统计区
 - `MessageDispatcher` 仅允许 Reply（引用消息）段触发命令前缀跳过，其他非文本段不再跳过
 
