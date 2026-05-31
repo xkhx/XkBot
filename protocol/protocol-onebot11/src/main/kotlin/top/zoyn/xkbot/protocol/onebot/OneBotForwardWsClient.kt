@@ -62,6 +62,9 @@ internal class OneBotForwardWsClient(
     private val logger = LoggerFactory.getLogger(OneBotForwardWsClient::class.java)
     private val supervisor = SupervisorJob(parentScope?.coroutineContext?.get(Job))
     private val scope = (parentScope ?: CoroutineScope(supervisor + Dispatchers.IO))
+    // 事件分派专用 dispatcher：与 WS 读循环（scope/IO）隔离，避免阻塞型监听器（插件命令里
+    // 的同步 HTTP / 长任务）饿死读循环，进而拖垮 echo 路由与整个 bot 响应。详见 runIncomingLoop。
+    private val eventDispatcher = OneBotDispatchers.newEventDispatcher(sessionLabel = "forward:$url")
     private val httpClient: HttpClient = HttpClient(OkHttp) { install(WebSockets) }
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
@@ -128,6 +131,7 @@ internal class OneBotForwardWsClient(
         running.value = false
         httpClient.close()
         if (supervisor.isActive) supervisor.cancel()
+        OneBotDispatchers.closeQuietly(eventDispatcher)
     }
 
     override suspend fun sendAction(action: OneBotAction<*>): JsonElement {
@@ -208,6 +212,7 @@ internal class OneBotForwardWsClient(
                     logger = logger,
                     json = json,
                     onHeartbeat = { heartbeatAtMs = System.currentTimeMillis() },
+                    eventDispatcher = eventDispatcher,
                 )
                 val close = closeReason.await()
                 logger.info(

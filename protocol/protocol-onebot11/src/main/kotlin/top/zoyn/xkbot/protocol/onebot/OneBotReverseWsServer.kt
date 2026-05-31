@@ -70,6 +70,9 @@ internal class OneBotReverseWsServer(
     private val logger = LoggerFactory.getLogger(OneBotReverseWsServer::class.java)
     private val supervisor = SupervisorJob(parentScope?.coroutineContext?.get(Job))
     private val scope = (parentScope ?: CoroutineScope(supervisor + Dispatchers.IO))
+    // 事件分派专用 dispatcher：所有入站会话共享，与 WS 读循环（scope/IO）隔离。
+    // 避免阻塞型监听器饿死读循环，进而拖垮 echo 路由。详见 runIncomingLoop。
+    private val eventDispatcher = OneBotDispatchers.newEventDispatcher(sessionLabel = "reverse:$host:$port$path")
     private val running = MutableStateFlow(false)
     private val connectionSeq = AtomicInteger()
 
@@ -142,6 +145,7 @@ internal class OneBotReverseWsServer(
         engine?.stop(gracePeriodMillis = 1000, timeoutMillis = 3000)
         engine = null
         if (supervisor.isActive) supervisor.cancel()
+        OneBotDispatchers.closeQuietly(eventDispatcher)
     }
 
     private suspend fun handleSession(session: WebSocketServerSession) {
@@ -163,6 +167,7 @@ internal class OneBotReverseWsServer(
             onSelfIdResolved = { lastBotId = it },
             onHeartbeat = { lastHeartbeatMs = System.currentTimeMillis() },
             rateLimit = rateLimit,
+            eventDispatcher = eventDispatcher,
         )
         activeInboundCount++
         try {
@@ -211,6 +216,7 @@ private class ReverseConnection(
     private val onSelfIdResolved: (Long) -> Unit = {},
     private val onHeartbeat: () -> Unit = {},
     private val rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
+    private val eventDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
 ) : OneBotActionSender {
 
     private val logger = LoggerFactory.getLogger(ReverseConnection::class.java)
@@ -257,6 +263,7 @@ private class ReverseConnection(
                 logger = logger,
                 json = json,
                 onHeartbeat = onHeartbeat,
+                eventDispatcher = eventDispatcher,
             )
         } finally {
             handshakeJob?.cancel()
