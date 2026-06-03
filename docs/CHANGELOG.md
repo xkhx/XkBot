@@ -32,6 +32,7 @@
 - **树形命令菜单**: 帮助菜单和子命令菜单改为树形结构展示（K3-A 风格）
 
 ### 修复
+- **合并转发失败可被插件感知**：OneBot `send_group_forward_msg` / `send_private_forward_msg` 以前收到 `status=failed` 只打 warn，`BotClient.send*ForwardMsg` 返回 `Unit` 导致插件误判成功。新增 `BotActionException`，合并转发响应非 JsonObject、缺少 `status` 或 `status != ok` 时抛出，保留 `action` / `status` / `retcode` / `message` / `wording` 字段，插件可 `try/catch` 后降级提示或重试；普通消息发送和查询动作暂不改变行为。
 - **控制台执行 /help 不应走图片菜单**：`help.render = "image"` 模式下控制台 `/help` 拿到 `MessageSegment.Image`，`ConsoleCommandSource.reply` 通过 `Message.contentToString` 渲染图片段为 `[图片]` 字面量打到控制台，对运维毫无用处还易被误认为 bug。`BrigadierCommandRegistry` 新增 `shouldUseImageMenu(source)` 判定，控制台源（`ConsoleCommandSource`）总是走纯文字菜单；`replyOverview` 与 `replyMenuTextOrImage` 都接入该判定。
 - **Flag 真正支持任意位置**：`extractFlags` 之前实际只在 payload 末尾匹配，与 `docs/command-system.md` 承诺的"任意位置"不一致；改为基于 token 的全局扫描，仅消费已声明的 flag，未声明的 `-X` 保留原样。开头/中间/末尾/混排都能正确提取，对贪婪参数（`messageRest` / `greedyString`）友好。
 - **/help 显示 flag**：`/help` 总览每行尾部追加 `[-name <描述>]` 格式的 flag 提示；用户直接发 `/<命令名>` 触发的子命令菜单开头新增 `flags:` 汇总行；图片菜单（`MenuRenderer`）的 `MenuEntry` 加 `flags` 字段，`TavoloMenuRenderer` 同步在描述行下方展示。

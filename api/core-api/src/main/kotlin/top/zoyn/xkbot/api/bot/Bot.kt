@@ -3,6 +3,28 @@ package top.zoyn.xkbot.api.bot
 import top.zoyn.xkbot.api.message.Message
 
 /**
+ * Bot 主动动作失败异常。
+ *
+ * 用于协议层已经收到上游响应、但响应表示业务失败的场景。例如 OneBot v11 返回
+ * `{"status":"failed","retcode":...,"wording":"..."}`。连接断开 / echo 超时等底层问题
+ * 仍可能抛出对应的网络或协程异常。
+ *
+ * @property action 协议动作名，如 `send_group_forward_msg`
+ * @property status 协议响应状态，如 `failed`
+ * @property retcode 协议错误码字符串
+ * @property oneBotMessage OneBot 响应中的 `message` 字段
+ * @property wording OneBot 响应中的 `wording` 字段，通常是对人更友好的描述
+ */
+public class BotActionException(
+    message: String,
+    public val action: String? = null,
+    public val status: String? = null,
+    public val retcode: String? = null,
+    public val oneBotMessage: String? = null,
+    public val wording: String? = null,
+) : RuntimeException(message)
+
+/**
  * 单个连接到上游协议（如 OneBot）的机器人实例。
  */
 public interface Bot {
@@ -127,6 +149,7 @@ public interface BotClient {
      *
      * @param groupId 目标群号
      * @param nodes 转发节点列表，每个节点包含发送者信息和消息内容
+     * @throws BotActionException 协议返回业务失败时抛出（例如 OneBot `status=failed`）
      */
     public suspend fun sendGroupForwardMsg(groupId: Long, nodes: List<ForwardNode>): Unit =
         throw UnsupportedOperationException("当前 BotClient 不支持 sendGroupForwardMsg")
@@ -136,6 +159,7 @@ public interface BotClient {
      *
      * @param userId 目标用户
      * @param nodes 转发节点列表
+     * @throws BotActionException 协议返回业务失败时抛出（例如 OneBot `status=failed`）
      */
     public suspend fun sendPrivateForwardMsg(userId: Long, nodes: List<ForwardNode>): Unit =
         throw UnsupportedOperationException("当前 BotClient 不支持 sendPrivateForwardMsg")

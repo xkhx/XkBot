@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.bot.BotActionException
 import top.zoyn.xkbot.api.bot.BotClient
 import top.zoyn.xkbot.api.bot.BotLoginInfo
 import top.zoyn.xkbot.api.bot.GroupInfo
@@ -76,12 +77,12 @@ internal class OneBotBotClient(
 
     override suspend fun sendGroupForwardMsg(groupId: Long, nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>) {
         val resp = sender.sendAction(SendGroupForwardMsg(groupId, nodes)) as? JsonObject
-        warnIfFailed(resp, "send_group_forward_msg group=$groupId nodes=${nodes.size}")
+        requireOk(resp, "send_group_forward_msg group=$groupId nodes=${nodes.size}", "send_group_forward_msg")
     }
 
     override suspend fun sendPrivateForwardMsg(userId: Long, nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>) {
         val resp = sender.sendAction(SendPrivateForwardMsg(userId, nodes)) as? JsonObject
-        warnIfFailed(resp, "send_private_forward_msg user=$userId nodes=${nodes.size}")
+        requireOk(resp, "send_private_forward_msg user=$userId nodes=${nodes.size}", "send_private_forward_msg")
     }
 
     override suspend fun getLoginInfo(): BotLoginInfo {
@@ -178,17 +179,63 @@ internal class OneBotBotClient(
 
     private fun warnIfFailed(resp: JsonObject?, ctx: String) {
         if (resp == null) return
-        val status = (resp["status"] as? JsonPrimitive)?.content ?: return
-        if (status == "ok") return
-        // OneBot 协议失败响应里 retcode 表示错误码，wording 是对人友好的中文描述
-        val retcode = (resp["retcode"] as? JsonPrimitive)?.content
-        val message = (resp["message"] as? JsonPrimitive)?.content
-        val wording = (resp["wording"] as? JsonPrimitive)?.content
+        val failure = parseFailure(resp) ?: return
         logger.warn(
             "OneBot 动作失败 {} status={} retcode={} message={} wording={}",
-            ctx, status, retcode, message, wording,
+            ctx, failure.status, failure.retcode, failure.message, failure.wording,
         )
     }
+
+    private fun requireOk(resp: JsonObject?, ctx: String, action: String) {
+        if (resp == null) {
+            throw BotActionException(
+                message = "OneBot 动作响应非 JsonObject: $ctx action=$action",
+                action = action,
+            )
+        }
+        val status = (resp["status"] as? JsonPrimitive)?.content
+        if (status == null) {
+            throw BotActionException(
+                message = "OneBot 动作响应缺少 status: $ctx action=$action",
+                action = action,
+            )
+        }
+        if (status == "ok") return
+        val failure = parseFailure(resp) ?: OneBotFailure(status, null, null, null)
+        throw BotActionException(
+            message = buildString {
+                append("OneBot 动作失败 ").append(ctx)
+                append(" status=").append(failure.status)
+                if (failure.retcode != null) append(" retcode=").append(failure.retcode)
+                if (failure.message != null) append(" message=").append(failure.message)
+                if (failure.wording != null) append(" wording=").append(failure.wording)
+            },
+            action = action,
+            status = failure.status,
+            retcode = failure.retcode,
+            oneBotMessage = failure.message,
+            wording = failure.wording,
+        )
+    }
+
+    private fun parseFailure(resp: JsonObject): OneBotFailure? {
+        val status = (resp["status"] as? JsonPrimitive)?.content ?: return null
+        if (status == "ok") return null
+        // OneBot 协议失败响应里 retcode 表示错误码，wording 是对人友好的中文描述
+        return OneBotFailure(
+            status = status,
+            retcode = (resp["retcode"] as? JsonPrimitive)?.content,
+            message = (resp["message"] as? JsonPrimitive)?.content,
+            wording = (resp["wording"] as? JsonPrimitive)?.content,
+        )
+    }
+
+    private data class OneBotFailure(
+        val status: String,
+        val retcode: String?,
+        val message: String?,
+        val wording: String?,
+    )
 
     private fun extractMessageId(resp: JsonObject?): String? {
         val data = resp?.get("data") as? JsonObject ?: return null

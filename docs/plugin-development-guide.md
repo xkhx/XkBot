@@ -1215,6 +1215,7 @@ bot.handleGroupRequest(flag, subType = "add", approve = true)
 ### 合并转发消息
 
 ```kotlin
+import top.zoyn.xkbot.api.bot.BotActionException
 import top.zoyn.xkbot.api.bot.ForwardNode
 import top.zoyn.xkbot.api.message.Message
 import top.zoyn.xkbot.api.message.message
@@ -1230,13 +1231,21 @@ val nodes = listOf(
 
 // 方式 1：event.replyForward（推荐，自动判断群聊/私聊）
 on<GroupMessageEvent> { event ->
-    event.replyForward(nodes)
+    try {
+        event.replyForward(nodes)
+    } catch (e: BotActionException) {
+        logger.warn("合并转发发送失败", e)
+        event.reply("合并转发发送失败：${e.wording ?: e.message}")
+    }
 }
 
 // 方式 2：手动调 BotClient
 context.bot.sendGroupForwardMsg(groupId = 123456L, nodes = nodes)
 context.bot.sendPrivateForwardMsg(userId = 654321L, nodes = nodes)
 ```
+
+合并转发发送失败（例如 OneBot 返回 `status=failed`）时会抛出 `BotActionException`，
+可通过 `action` / `retcode` / `wording` 等字段判断原因并做降级处理。连接断开、echo 超时等底层问题仍会抛对应的网络或协程异常。
 
 `ForwardNode` 参数说明：
 
