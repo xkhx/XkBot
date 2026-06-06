@@ -52,8 +52,8 @@ clikt                 = "5.0.3"
 
 # 图片渲染（Tavolo + Skiko）；core:image-render 用
 # Tavolo 是 GPL-3.0，进程内依赖有传染性，分发前需评估（自用阶段不受影响）
-tavolo                = "2.6.0"
-skiko                 = "0.9.30"     # 与 tavolo-graphics 2.6.0 传递依赖一致
+tavolo                = "2.6.4"
+skiko                 = "0.9.30"     # 与 tavolo-graphics 2.6.x 传递依赖一致
 
 # 测试
 junit-jupiter         = "5.11.4"
