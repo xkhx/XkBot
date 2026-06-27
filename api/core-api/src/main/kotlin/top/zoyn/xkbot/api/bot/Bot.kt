@@ -90,6 +90,26 @@ public interface BotClient {
     public suspend fun getGroupList(): List<GroupInfo> =
         throw UnsupportedOperationException("当前 BotClient 不支持 getGroupList")
 
+    /** 查询单个群基础信息。底层失败时返回 null。 */
+    public suspend fun getGroupInfo(groupId: Long, noCache: Boolean = false): GroupInfo? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getGroupInfo")
+
+    /** 获取好友列表。 */
+    public suspend fun getFriendList(): List<FriendInfo> =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getFriendList")
+
+    /** 查询陌生人信息。底层失败时返回 null。 */
+    public suspend fun getStrangerInfo(userId: Long, noCache: Boolean = false): StrangerInfo? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getStrangerInfo")
+
+    /** 获取合并转发消息内容。底层失败时返回 null。 */
+    public suspend fun getForwardMessage(id: String): ForwardMessage? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getForwardMessage")
+
+    /** 获取群荣誉信息。 */
+    public suspend fun getGroupHonorInfo(groupId: Long, type: GroupHonorType = GroupHonorType.ALL): GroupHonorInfo? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getGroupHonorInfo")
+
     /** 根据 messageId 查询消息详情（内容、发送者等）。查询失败返回 null。 */
     public suspend fun getMessage(messageId: String): MessageDetail? =
         throw UnsupportedOperationException("当前 BotClient 不支持 getMessage")
@@ -118,6 +138,31 @@ public interface BotClient {
 
     public suspend fun setGroupWholeBan(groupId: Long, enable: Boolean): Unit =
         throw UnsupportedOperationException("当前 BotClient 不支持 setGroupWholeBan")
+
+    public suspend fun setGroupAdmin(groupId: Long, userId: Long, enable: Boolean = true): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 setGroupAdmin")
+
+    public suspend fun setGroupCard(groupId: Long, userId: Long, card: String = ""): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 setGroupCard")
+
+    public suspend fun setGroupName(groupId: Long, groupName: String): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 setGroupName")
+
+    public suspend fun leaveGroup(groupId: Long, dismiss: Boolean = false): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 leaveGroup")
+
+    public suspend fun setGroupSpecialTitle(
+        groupId: Long,
+        userId: Long,
+        specialTitle: String = "",
+        durationSeconds: Long = -1,
+    ): Unit = throw UnsupportedOperationException("当前 BotClient 不支持 setGroupSpecialTitle")
+
+    public suspend fun setGroupAnonymous(groupId: Long, enable: Boolean = true): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 setGroupAnonymous")
+
+    public suspend fun setGroupAnonymousBan(groupId: Long, flag: String, durationSeconds: Long): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 setGroupAnonymousBan")
 
     // -- 请求处理（给 RequestEvent.accept/reject 用） --
 
@@ -163,6 +208,29 @@ public interface BotClient {
      */
     public suspend fun sendPrivateForwardMsg(userId: Long, nodes: List<ForwardNode>): Unit =
         throw UnsupportedOperationException("当前 BotClient 不支持 sendPrivateForwardMsg")
+
+    // -- 资源 / 状态 --
+
+    public suspend fun getImage(file: String): FileResource? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getImage")
+
+    public suspend fun getRecord(file: String, outFormat: String): FileResource? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getRecord")
+
+    public suspend fun canSendImage(): Boolean =
+        throw UnsupportedOperationException("当前 BotClient 不支持 canSendImage")
+
+    public suspend fun canSendRecord(): Boolean =
+        throw UnsupportedOperationException("当前 BotClient 不支持 canSendRecord")
+
+    public suspend fun getStatus(): BotRuntimeStatus? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getStatus")
+
+    public suspend fun getVersionInfo(): OneBotVersionInfo? =
+        throw UnsupportedOperationException("当前 BotClient 不支持 getVersionInfo")
+
+    public suspend fun cleanCache(): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 cleanCache")
 }
 
 /**
@@ -180,6 +248,41 @@ public data class MessageReceipt(
 public data class BotLoginInfo(
     public val userId: Long,
     public val nickname: String,
+)
+
+/** 好友信息。 */
+public data class FriendInfo(
+    public val userId: Long,
+    public val nickname: String,
+    public val remark: String,
+)
+
+/** 陌生人信息。 */
+public data class StrangerInfo(
+    public val userId: Long,
+    public val nickname: String,
+    public val sex: String,
+    public val age: Int,
+)
+
+/** 文件类 API 返回的本地资源路径。 */
+public data class FileResource(
+    public val file: String,
+)
+
+/** OneBot 实现运行状态。 */
+public data class BotRuntimeStatus(
+    public val online: Boolean?,
+    public val good: Boolean?,
+    public val raw: Map<String, String> = emptyMap(),
+)
+
+/** OneBot 实现版本信息。 */
+public data class OneBotVersionInfo(
+    public val appName: String,
+    public val appVersion: String,
+    public val protocolVersion: String,
+    public val raw: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -236,6 +339,42 @@ public data class ForwardNode(
     public val userId: Long,
     public val nickname: String,
     public val content: Message,
+)
+
+/** 合并转发消息内容。 */
+public data class ForwardMessage(
+    public val message: Message,
+)
+
+/** 群荣誉查询类型。 */
+public enum class GroupHonorType(public val raw: String) {
+    TALKATIVE("talkative"), PERFORMER("performer"), LEGEND("legend"),
+    STRONG_NEWBIE("strong_newbie"), EMOTION("emotion"), ALL("all");
+}
+
+/** 群荣誉信息。 */
+public data class GroupHonorInfo(
+    public val groupId: Long,
+    public val currentTalkative: CurrentTalkativeHonor?,
+    public val talkativeList: List<GroupHonorMember> = emptyList(),
+    public val performerList: List<GroupHonorMember> = emptyList(),
+    public val legendList: List<GroupHonorMember> = emptyList(),
+    public val strongNewbieList: List<GroupHonorMember> = emptyList(),
+    public val emotionList: List<GroupHonorMember> = emptyList(),
+)
+
+public data class CurrentTalkativeHonor(
+    public val userId: Long,
+    public val nickname: String,
+    public val avatar: String,
+    public val dayCount: Int,
+)
+
+public data class GroupHonorMember(
+    public val userId: Long,
+    public val nickname: String,
+    public val avatar: String,
+    public val description: String,
 )
 
 /**

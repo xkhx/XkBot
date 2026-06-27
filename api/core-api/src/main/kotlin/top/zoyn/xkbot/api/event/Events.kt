@@ -58,6 +58,19 @@ public data class GroupMessageEvent(
     override val message: Message,
     override val messageId: String,
     override val timestamp: Long = System.currentTimeMillis(),
+    /** OneBot 原始消息子类型：normal / anonymous / notice / 其它实现扩展值。 */
+    public val subType: String = "",
+    public val rawMessage: String = "",
+    public val font: Int = 0,
+    /** 匿名群消息信息；非匿名消息为 null。 */
+    public val anonymous: AnonymousInfo? = null,
+    public val senderCard: String? = null,
+    public val senderSex: String? = null,
+    public val senderAge: Int? = null,
+    public val senderArea: String? = null,
+    public val senderLevel: String? = null,
+    public val senderRole: String? = null,
+    public val senderTitle: String? = null,
 ) : MessageEvent {
     override suspend fun reply(message: Message) {
         bot.client.sendGroupMessage(groupId, message)
@@ -76,6 +89,12 @@ public data class PrivateMessageEvent(
     override val message: Message,
     override val messageId: String,
     override val timestamp: Long = System.currentTimeMillis(),
+    /** OneBot 原始消息子类型：friend / group / other / 其它实现扩展值。 */
+    public val subType: String = "",
+    public val rawMessage: String = "",
+    public val font: Int = 0,
+    public val senderSex: String? = null,
+    public val senderAge: Int? = null,
 ) : MessageEvent {
     override suspend fun reply(message: Message) {
         bot.client.sendPrivateMessage(senderId, message)
@@ -86,6 +105,14 @@ public data class PrivateMessageEvent(
     }
 }
 
+/** OneBot 匿名群消息信息。 */
+public data class AnonymousInfo(
+    public val id: Long,
+    public val name: String,
+    /** 处理匿名禁言等 API 时需要原样传入的 flag。 */
+    public val flag: String,
+)
+
 // ---------------------------------------------------------------------------
 // 通知事件（NoticeEvent）
 //
@@ -94,6 +121,63 @@ public data class PrivateMessageEvent(
 // ---------------------------------------------------------------------------
 
 public sealed interface NoticeEvent : BotEvent
+
+/** 群文件上传。 */
+public data class GroupUploadEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val file: GroupFileInfo,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent
+
+/** OneBot 群文件信息。 */
+public data class GroupFileInfo(
+    public val id: String,
+    public val name: String,
+    public val size: Long,
+    public val busId: Long,
+)
+
+/** 好友已添加。 */
+public data class FriendAddEvent(
+    override val bot: Bot,
+    public val userId: Long,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent
+
+/** 群内戳一戳。 */
+public data class GroupPokeEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val targetId: Long,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent
+
+/** 群红包运气王。 */
+public data class GroupLuckyKingEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    /** 红包发送者。 */
+    public val userId: Long,
+    /** 运气王。 */
+    public val targetId: Long,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent
+
+/** 群成员荣誉变更。 */
+public data class GroupHonorEvent(
+    override val bot: Bot,
+    public val groupId: Long,
+    public val userId: Long,
+    public val honorType: HonorType,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : NoticeEvent {
+    public enum class HonorType(public val raw: String) {
+        TALKATIVE("talkative"), PERFORMER("performer"), EMOTION("emotion"), UNKNOWN("");
+    }
+}
 
 /** 群成员增加（入群）。 */
 public data class GroupIncreaseEvent(
@@ -159,7 +243,10 @@ public data class GroupMuteEvent(
     public val operatorId: Long,
     public val durationSeconds: Long,
     override val timestamp: Long = System.currentTimeMillis(),
-) : NoticeEvent
+    public val subType: SubType = SubType.UNKNOWN,
+) : NoticeEvent {
+    public enum class SubType { BAN, LIFT_BAN, UNKNOWN }
+}
 
 /** 群管理员变动。 */
 public data class GroupAdminChangeEvent(
@@ -233,8 +320,7 @@ public data class GroupRequestEvent(
 // ---------------------------------------------------------------------------
 // 元事件（MetaEvent）
 //
-// OneBot 心跳（meta_event_type=heartbeat）由协议层 fast-path 丢弃，不发布到 EventBus；
-// 这里只覆盖 lifecycle。
+// OneBot 心跳（meta_event_type=heartbeat）默认由协议层 fast-path 处理，可选发布时使用 [BotHeartbeatEvent]。
 // ---------------------------------------------------------------------------
 
 public sealed interface MetaEvent : BotEvent
@@ -247,6 +333,15 @@ public data class BotLifecycleEvent(
 ) : MetaEvent {
     public enum class SubType { ENABLE, DISABLE, CONNECT, UNKNOWN }
 }
+
+/** OneBot 心跳元事件；默认连接层只记录心跳时间，启用发布后插件可订阅该事件。 */
+public data class BotHeartbeatEvent(
+    override val bot: Bot,
+    public val online: Boolean?,
+    public val good: Boolean?,
+    public val interval: Long,
+    override val timestamp: Long = System.currentTimeMillis(),
+) : MetaEvent
 
 // ---------------------------------------------------------------------------
 // 框架事件

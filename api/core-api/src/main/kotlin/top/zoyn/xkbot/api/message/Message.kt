@@ -40,7 +40,7 @@ public data class Message(
                 when (segment) {
                     is MessageSegment.Text -> append(segment.text)
                     is MessageSegment.At -> {
-                        if (segment.qq <= 0L) append("@全体成员") else append('@').append(segment.qq)
+                        if (segment.all || segment.qq <= 0L) append("@全体成员") else append('@').append(segment.qq)
                     }
                     is MessageSegment.Image -> append("[图片]")
                     is MessageSegment.Reply -> append("[回复]")
@@ -52,6 +52,14 @@ public data class Message(
                     is MessageSegment.Poke -> append("[戳一戳]")
                     is MessageSegment.Music -> append("[音乐]")
                     is MessageSegment.Xml -> append("[XML卡片]")
+                    MessageSegment.Rps -> append("[猜拳]")
+                    MessageSegment.Dice -> append("[骰子]")
+                    MessageSegment.Shake -> append("[窗口抖动]")
+                    is MessageSegment.Anonymous -> append("[匿名]")
+                    is MessageSegment.Share -> append("[分享]")
+                    is MessageSegment.Contact -> append("[推荐]")
+                    is MessageSegment.Location -> append("[位置]")
+                    is MessageSegment.Node -> append("[转发节点]")
                     is MessageSegment.Custom -> append('[').append(segment.type).append(']')
                 }
             }
@@ -67,29 +75,82 @@ public data class Message(
             for (segment in segments) {
                 when (segment) {
                     is MessageSegment.Text -> append(segment.text)
-                    is MessageSegment.At -> append("[CQ:at,qq=").append(segment.qq).append(']')
-                    is MessageSegment.Image -> append("[CQ:image,file=").append(segment.file).append(']')
+                    is MessageSegment.At -> append("[CQ:at,qq=").append(if (segment.all) "all" else segment.qq.toString()).append(']')
+                    is MessageSegment.Image -> {
+                        append("[CQ:image,file=").append(segment.file)
+                        segment.imageType?.let { append(",type=").append(it) }
+                        segment.url?.let { append(",url=").append(it) }
+                        segment.cache?.let { append(",cache=").append(if (it) 1 else 0) }
+                        segment.proxy?.let { append(",proxy=").append(if (it) 1 else 0) }
+                        segment.timeout?.let { append(",timeout=").append(it) }
+                        append(']')
+                    }
                     is MessageSegment.Reply -> append("[CQ:reply,id=").append(segment.messageId).append(']')
                     is MessageSegment.Face -> append("[CQ:face,id=").append(segment.id).append(']')
-                    is MessageSegment.Record -> append("[CQ:record,file=").append(segment.file).append(']')
+                    is MessageSegment.Record -> {
+                        append("[CQ:record,file=").append(segment.file)
+                        segment.magic?.let { append(",magic=").append(if (it) 1 else 0) }
+                        segment.url?.let { append(",url=").append(it) }
+                        segment.cache?.let { append(",cache=").append(if (it) 1 else 0) }
+                        segment.proxy?.let { append(",proxy=").append(if (it) 1 else 0) }
+                        segment.timeout?.let { append(",timeout=").append(it) }
+                        append(']')
+                    }
                     is MessageSegment.Forward -> append("[CQ:forward,id=").append(segment.id).append(']')
                     is MessageSegment.Json -> append("[CQ:json,data=").append(segment.data).append(']')
                     is MessageSegment.Video -> {
                         append("[CQ:video,file=").append(segment.file)
                         segment.url?.let { append(",url=").append(it) }
+                        segment.cache?.let { append(",cache=").append(if (it) 1 else 0) }
+                        segment.proxy?.let { append(",proxy=").append(if (it) 1 else 0) }
+                        segment.timeout?.let { append(",timeout=").append(it) }
                         append(']')
                     }
-                    is MessageSegment.Poke -> append("[CQ:poke,type=").append(segment.pokeType).append(",id=").append(segment.id).append(']')
+                    is MessageSegment.Poke -> {
+                        append("[CQ:poke,type=").append(segment.pokeType).append(",id=").append(segment.id)
+                        segment.name?.let { append(",name=").append(it) }
+                        append(']')
+                    }
                     is MessageSegment.Music -> {
                         append("[CQ:music,type=").append(segment.musicType)
                         if (segment.id.isNotEmpty()) append(",id=").append(segment.id)
                         segment.url?.let { append(",url=").append(it) }
                         segment.audio?.let { append(",audio=").append(it) }
                         segment.title?.let { append(",title=").append(it) }
+                        segment.content?.let { append(",content=").append(it) }
                         segment.image?.let { append(",image=").append(it) }
                         append(']')
                     }
                     is MessageSegment.Xml -> append("[CQ:xml,data=").append(segment.data).append(']')
+                    MessageSegment.Rps -> append("[CQ:rps]")
+                    MessageSegment.Dice -> append("[CQ:dice]")
+                    MessageSegment.Shake -> append("[CQ:shake]")
+                    is MessageSegment.Anonymous -> {
+                        append("[CQ:anonymous")
+                        segment.ignore?.let { append(",ignore=").append(if (it) 1 else 0) }
+                        append(']')
+                    }
+                    is MessageSegment.Share -> {
+                        append("[CQ:share,url=").append(segment.url).append(",title=").append(segment.title)
+                        segment.content?.let { append(",content=").append(it) }
+                        segment.image?.let { append(",image=").append(it) }
+                        append(']')
+                    }
+                    is MessageSegment.Contact -> append("[CQ:contact,type=").append(segment.contactType).append(",id=").append(segment.id).append(']')
+                    is MessageSegment.Location -> {
+                        append("[CQ:location,lat=").append(segment.lat).append(",lon=").append(segment.lon)
+                        segment.title?.let { append(",title=").append(it) }
+                        segment.content?.let { append(",content=").append(it) }
+                        append(']')
+                    }
+                    is MessageSegment.Node -> {
+                        append("[CQ:node")
+                        segment.id?.let { append(",id=").append(it) }
+                        segment.userId?.let { append(",user_id=").append(it) }
+                        segment.nickname?.let { append(",nickname=").append(it) }
+                        segment.content?.let { append(",content=").append(it.toCQString()) }
+                        append(']')
+                    }
                     is MessageSegment.Custom -> {
                         append("[CQ:").append(segment.type)
                         for ((k, v) in segment.data) append(',').append(k).append('=').append(v)
@@ -130,7 +191,7 @@ public data class Message(
                 when (segment) {
                     is MessageSegment.Text -> append(segment.text)
                     is MessageSegment.At -> {
-                        if (segment.qq <= 0L) append("[At:All]") else append("[At:").append(segment.qq).append(']')
+                        if (segment.all || segment.qq <= 0L) append("[At:All]") else append("[At:").append(segment.qq).append(']')
                     }
                     is MessageSegment.Image -> appendImage(segment)
                     is MessageSegment.Reply -> append("[Reply:").append(segment.messageId).append(']')
@@ -151,6 +212,14 @@ public data class Message(
                     is MessageSegment.Poke -> append("[Poke:").append(segment.pokeType).append(',').append(segment.id).append(']')
                     is MessageSegment.Music -> append("[Music:").append(segment.musicType).append(']')
                     is MessageSegment.Xml -> append("[Xml]")
+                    MessageSegment.Rps -> append("[Rps]")
+                    MessageSegment.Dice -> append("[Dice]")
+                    MessageSegment.Shake -> append("[Shake]")
+                    is MessageSegment.Anonymous -> append("[Anonymous]")
+                    is MessageSegment.Share -> append("[Share:").append(segment.title).append(']')
+                    is MessageSegment.Contact -> append("[Contact:").append(segment.contactType).append(':').append(segment.id).append(']')
+                    is MessageSegment.Location -> append("[Location:").append(segment.lat).append(',').append(segment.lon).append(']')
+                    is MessageSegment.Node -> append("[Node]")
                     is MessageSegment.Custom -> {
                         append('[').append(segment.type)
                         if (segment.data.isNotEmpty()) {
@@ -200,6 +269,7 @@ public class MessageBuilder @PublishedApi internal constructor() {
 
     public fun text(value: String): MessageBuilder = apply { segments += MessageSegment.Text(value) }
     public fun at(qq: Long): MessageBuilder = apply { segments += MessageSegment.At(qq) }
+    public fun atAll(): MessageBuilder = apply { segments += MessageSegment.At(0L, all = true) }
     public fun image(file: String, url: String? = null): MessageBuilder = apply { segments += MessageSegment.Image(file, url) }
     public fun reply(messageId: String): MessageBuilder = apply { segments += MessageSegment.Reply(messageId) }
     public fun face(id: Int): MessageBuilder = apply { segments += MessageSegment.Face(id) }

@@ -5,16 +5,23 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.slf4j.LoggerFactory
 import top.zoyn.xkbot.api.bot.Bot
+import top.zoyn.xkbot.api.event.AnonymousInfo
 import top.zoyn.xkbot.api.event.BotLifecycleEvent
 import top.zoyn.xkbot.api.event.EventBus
+import top.zoyn.xkbot.api.event.FriendAddEvent
 import top.zoyn.xkbot.api.event.FriendRequestEvent
 import top.zoyn.xkbot.api.event.GroupAdminChangeEvent
 import top.zoyn.xkbot.api.event.GroupDecreaseEvent
+import top.zoyn.xkbot.api.event.GroupFileInfo
+import top.zoyn.xkbot.api.event.GroupHonorEvent
 import top.zoyn.xkbot.api.event.GroupIncreaseEvent
+import top.zoyn.xkbot.api.event.GroupLuckyKingEvent
 import top.zoyn.xkbot.api.event.GroupMessageEvent
 import top.zoyn.xkbot.api.event.GroupMessageRecallEvent
 import top.zoyn.xkbot.api.event.GroupMuteEvent
+import top.zoyn.xkbot.api.event.GroupPokeEvent
 import top.zoyn.xkbot.api.event.GroupRequestEvent
+import top.zoyn.xkbot.api.event.GroupUploadEvent
 import top.zoyn.xkbot.api.event.PrivateMessageEvent
 import top.zoyn.xkbot.api.event.PrivateMessageRecallEvent
 import top.zoyn.xkbot.api.message.Message
@@ -82,9 +89,12 @@ internal class OneBotEventDispatcher(
     private suspend fun handleMessage(json: JsonObject) {
         val messageType = (json["message_type"] as? JsonPrimitive)?.content
         val senderObj = json["sender"] as? JsonObject
-        val nickname = (senderObj?.get("nickname") as? JsonPrimitive)?.content
-        val senderId = (json["user_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
-        val messageId = (json["message_id"] as? JsonPrimitive)?.content ?: ""
+        val nickname = senderObj?.string("nickname")
+        val senderId = json.long("user_id") ?: return
+        val messageId = json.string("message_id") ?: ""
+        val subType = json.string("sub_type") ?: ""
+        val rawMessage = json.string("raw_message") ?: ""
+        val font = json.int("font") ?: 0
         val content: Message = MessageCodec.decodeStringOrArray(json["message"])
         // 入近期消息缓存：撤回事件回填原文用；空 messageId 由缓存层自身过滤
         top.zoyn.xkbot.core.message.RecentMessageCache.put(messageId, content)
@@ -101,6 +111,17 @@ internal class OneBotEventDispatcher(
                         senderNickname = nickname,
                         message = content,
                         messageId = messageId,
+                        subType = subType,
+                        rawMessage = rawMessage,
+                        font = font,
+                        anonymous = parseAnonymous(json["anonymous"] as? JsonObject),
+                        senderCard = senderObj?.string("card"),
+                        senderSex = senderObj?.string("sex"),
+                        senderAge = senderObj?.int("age"),
+                        senderArea = senderObj?.string("area"),
+                        senderLevel = senderObj?.string("level"),
+                        senderRole = senderObj?.string("role"),
+                        senderTitle = senderObj?.string("title"),
                     )
                 )
             }
@@ -114,6 +135,11 @@ internal class OneBotEventDispatcher(
                         senderNickname = nickname,
                         message = content,
                         messageId = messageId,
+                        subType = subType,
+                        rawMessage = rawMessage,
+                        font = font,
+                        senderSex = senderObj?.string("sex"),
+                        senderAge = senderObj?.int("age"),
                     )
                 )
             }
@@ -147,6 +173,32 @@ internal class OneBotEventDispatcher(
     private suspend fun handleNotice(json: JsonObject) {
         val noticeType = (json["notice_type"] as? JsonPrimitive)?.content
         when (noticeType) {
+            "group_upload" -> {
+                val groupId = json.long("group_id") ?: return
+                val userId = json.long("user_id") ?: return
+                val fileObj = json["file"] as? JsonObject ?: return
+                eventBus.publish(
+                    GroupUploadEvent(
+                        bot = bot,
+                        groupId = groupId,
+                        userId = userId,
+                        file = GroupFileInfo(
+                            id = fileObj.string("id") ?: "",
+                            name = fileObj.string("name") ?: "",
+                            size = fileObj.long("size") ?: 0L,
+                            busId = fileObj.long("busid") ?: 0L,
+                        ),
+                    )
+                )
+            }
+
+            "friend_add" -> {
+                val userId = json.long("user_id") ?: return
+                eventBus.publish(FriendAddEvent(bot = bot, userId = userId))
+            }
+
+            "notify" -> handleNotify(json)
+
             "group_increase" -> {
                 val groupId = json.long("group_id") ?: return
                 val userId = json.long("user_id") ?: return
@@ -214,6 +266,7 @@ internal class OneBotEventDispatcher(
                 val userId = json.long("user_id") ?: 0L  // 全员禁言时 user_id 通常 = 0
                 val operatorId = json.long("operator_id") ?: 0L
                 val duration = json.long("duration") ?: 0L
+                val sub = json.string("sub_type")
                 eventBus.publish(
                     GroupMuteEvent(
                         bot = bot,
@@ -221,6 +274,7 @@ internal class OneBotEventDispatcher(
                         userId = userId,
                         operatorId = operatorId,
                         durationSeconds = duration,
+                        subType = mapGroupMuteSubType(sub),
                     )
                 )
             }
@@ -241,6 +295,55 @@ internal class OneBotEventDispatcher(
 
             null -> logger.debug("notice 缺少 notice_type body={}", json)
             else -> logger.debug("忽略未识别 notice_type={} body={}", noticeType, json)
+        }
+    }
+
+    private suspend fun handleNotify(json: JsonObject) {
+        val subType = json.string("sub_type")
+        when (subType) {
+            "poke" -> {
+                val groupId = json.long("group_id") ?: return
+                val userId = json.long("user_id") ?: return
+                val targetId = json.long("target_id") ?: return
+                eventBus.publish(
+                    GroupPokeEvent(
+                        bot = bot,
+                        groupId = groupId,
+                        userId = userId,
+                        targetId = targetId,
+                    )
+                )
+            }
+
+            "lucky_king" -> {
+                val groupId = json.long("group_id") ?: return
+                val userId = json.long("user_id") ?: return
+                val targetId = json.long("target_id") ?: return
+                eventBus.publish(
+                    GroupLuckyKingEvent(
+                        bot = bot,
+                        groupId = groupId,
+                        userId = userId,
+                        targetId = targetId,
+                    )
+                )
+            }
+
+            "honor" -> {
+                val groupId = json.long("group_id") ?: return
+                val userId = json.long("user_id") ?: return
+                eventBus.publish(
+                    GroupHonorEvent(
+                        bot = bot,
+                        groupId = groupId,
+                        userId = userId,
+                        honorType = mapGroupHonorType(json.string("honor_type")),
+                    )
+                )
+            }
+
+            null -> logger.debug("notify 缺少 sub_type body={}", json)
+            else -> logger.debug("忽略未识别 notify sub_type={} body={}", subType, json)
         }
     }
 
@@ -316,11 +419,39 @@ internal class OneBotEventDispatcher(
         else -> GroupAdminChangeEvent.SubType.UNKNOWN
     }
 
+    private fun mapGroupMuteSubType(s: String?): GroupMuteEvent.SubType = when (s) {
+        "ban" -> GroupMuteEvent.SubType.BAN
+        "lift_ban" -> GroupMuteEvent.SubType.LIFT_BAN
+        else -> GroupMuteEvent.SubType.UNKNOWN
+    }
+
+    private fun mapGroupHonorType(s: String?): GroupHonorEvent.HonorType = when (s) {
+        "talkative" -> GroupHonorEvent.HonorType.TALKATIVE
+        "performer" -> GroupHonorEvent.HonorType.PERFORMER
+        "emotion" -> GroupHonorEvent.HonorType.EMOTION
+        else -> GroupHonorEvent.HonorType.UNKNOWN
+    }
+
     private fun mapGroupRequestSubType(s: String?): GroupRequestEvent.SubType = when (s) {
         "add" -> GroupRequestEvent.SubType.ADD
         "invite" -> GroupRequestEvent.SubType.INVITE
         else -> GroupRequestEvent.SubType.UNKNOWN
     }
+
+    private fun parseAnonymous(obj: JsonObject?): AnonymousInfo? {
+        if (obj == null) return null
+        return AnonymousInfo(
+            id = obj.long("id") ?: 0L,
+            name = obj.string("name") ?: "",
+            flag = obj.string("flag") ?: "",
+        )
+    }
+
+    private fun JsonObject.string(key: String): String? =
+        (this[key] as? JsonPrimitive)?.content
+
+    private fun JsonObject.int(key: String): Int? =
+        (this[key] as? JsonPrimitive)?.content?.toIntOrNull()
 
     /** OneBot 数字字段在不同实现里可能是 number 也可能是 string，都尽量当 string 取再 toLong。 */
     private fun JsonObject.long(key: String): Long? =

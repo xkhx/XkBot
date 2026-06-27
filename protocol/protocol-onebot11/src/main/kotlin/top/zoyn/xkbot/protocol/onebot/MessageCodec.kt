@@ -30,23 +30,38 @@ public object MessageCodec {
 
     private fun encodeSegment(seg: MessageSegment): JsonElement = when (seg) {
         is MessageSegment.Text -> obj("text") { put("text", seg.text) }
-        is MessageSegment.At -> obj("at") { put("qq", seg.qq.toString()) }
+        is MessageSegment.At -> obj("at") { put("qq", if (seg.all) "all" else seg.qq.toString()) }
         is MessageSegment.Image -> obj("image") {
             put("file", seg.file)
+            seg.imageType?.let { put("type", it) }
             seg.url?.let { put("url", it) }
+            seg.cache?.let { put("cache", bool01(it)) }
+            seg.proxy?.let { put("proxy", bool01(it)) }
+            seg.timeout?.let { put("timeout", it.toString()) }
         }
         is MessageSegment.Reply -> obj("reply") { put("id", seg.messageId) }
         is MessageSegment.Face -> obj("face") { put("id", seg.id.toString()) }
-        is MessageSegment.Record -> obj("record") { put("file", seg.file) }
+        is MessageSegment.Record -> obj("record") {
+            put("file", seg.file)
+            seg.magic?.let { put("magic", bool01(it)) }
+            seg.url?.let { put("url", it) }
+            seg.cache?.let { put("cache", bool01(it)) }
+            seg.proxy?.let { put("proxy", bool01(it)) }
+            seg.timeout?.let { put("timeout", it.toString()) }
+        }
         is MessageSegment.Forward -> obj("forward") { put("id", seg.id) }
         is MessageSegment.Json -> obj("json") { put("data", seg.data) }
         is MessageSegment.Video -> obj("video") {
             put("file", seg.file)
             seg.url?.let { put("url", it) }
+            seg.cache?.let { put("cache", bool01(it)) }
+            seg.proxy?.let { put("proxy", bool01(it)) }
+            seg.timeout?.let { put("timeout", it.toString()) }
         }
         is MessageSegment.Poke -> obj("poke") {
             put("type", seg.pokeType.toString())
             put("id", seg.id.toString())
+            seg.name?.let { put("name", it) }
         }
         is MessageSegment.Music -> obj("music") {
             put("type", seg.musicType)
@@ -54,9 +69,38 @@ public object MessageCodec {
             seg.url?.let { put("url", it) }
             seg.audio?.let { put("audio", it) }
             seg.title?.let { put("title", it) }
+            seg.content?.let { put("content", it) }
             seg.image?.let { put("image", it) }
         }
         is MessageSegment.Xml -> obj("xml") { put("data", seg.data) }
+        MessageSegment.Rps -> obj("rps") {}
+        MessageSegment.Dice -> obj("dice") {}
+        MessageSegment.Shake -> obj("shake") {}
+        is MessageSegment.Anonymous -> obj("anonymous") {
+            seg.ignore?.let { put("ignore", bool01(it)) }
+        }
+        is MessageSegment.Share -> obj("share") {
+            put("url", seg.url)
+            put("title", seg.title)
+            seg.content?.let { put("content", it) }
+            seg.image?.let { put("image", it) }
+        }
+        is MessageSegment.Contact -> obj("contact") {
+            put("type", seg.contactType)
+            put("id", seg.id)
+        }
+        is MessageSegment.Location -> obj("location") {
+            put("lat", seg.lat)
+            put("lon", seg.lon)
+            seg.title?.let { put("title", it) }
+            seg.content?.let { put("content", it) }
+        }
+        is MessageSegment.Node -> obj("node") {
+            seg.id?.let { put("id", it) }
+            seg.userId?.let { put("user_id", it.toString()) }
+            seg.nickname?.let { put("nickname", it) }
+            seg.content?.let { put("content", encodeArray(it)) }
+        }
         is MessageSegment.Custom -> obj(seg.type) {
             seg.data.forEach { (k, v) -> put(k, v) }
         }
@@ -84,17 +128,41 @@ public object MessageCodec {
         val map = data.mapValues { (_, v) -> if (v is JsonPrimitive) v.content else v.toString() }
         return when (type) {
             "text" -> MessageSegment.Text(map["text"].orEmpty())
-            "at" -> MessageSegment.At(map["qq"]?.toLongOrNull() ?: 0L)
-            "image" -> MessageSegment.Image(map["file"].orEmpty(), map["url"])
+            "at" -> {
+                val qq = map["qq"].orEmpty()
+                MessageSegment.At(qq.toLongOrNull() ?: 0L, all = qq == "all")
+            }
+            "image" -> MessageSegment.Image(
+                file = map["file"].orEmpty(),
+                url = map["url"],
+                imageType = map["type"],
+                cache = map["cache"]?.toOneBotBoolean(),
+                proxy = map["proxy"]?.toOneBotBoolean(),
+                timeout = map["timeout"]?.toIntOrNull(),
+            )
             "reply" -> MessageSegment.Reply(map["id"].orEmpty())
             "face" -> MessageSegment.Face(map["id"]?.toIntOrNull() ?: 0)
-            "record" -> MessageSegment.Record(map["file"].orEmpty())
+            "record" -> MessageSegment.Record(
+                file = map["file"].orEmpty(),
+                magic = map["magic"]?.toOneBotBoolean(),
+                url = map["url"],
+                cache = map["cache"]?.toOneBotBoolean(),
+                proxy = map["proxy"]?.toOneBotBoolean(),
+                timeout = map["timeout"]?.toIntOrNull(),
+            )
             "forward" -> MessageSegment.Forward(map["id"].orEmpty())
             "json" -> MessageSegment.Json(map["data"].orEmpty())
-            "video" -> MessageSegment.Video(map["file"].orEmpty(), map["url"])
+            "video" -> MessageSegment.Video(
+                file = map["file"].orEmpty(),
+                url = map["url"],
+                cache = map["cache"]?.toOneBotBoolean(),
+                proxy = map["proxy"]?.toOneBotBoolean(),
+                timeout = map["timeout"]?.toIntOrNull(),
+            )
             "poke" -> MessageSegment.Poke(
                 pokeType = map["type"]?.toIntOrNull() ?: 0,
                 id = map["id"]?.toIntOrNull() ?: 0,
+                name = map["name"],
             )
             "music" -> MessageSegment.Music(
                 musicType = map["type"].orEmpty(),
@@ -103,10 +171,46 @@ public object MessageCodec {
                 audio = map["audio"],
                 title = map["title"],
                 image = map["image"],
+                content = map["content"],
             )
             "xml" -> MessageSegment.Xml(map["data"].orEmpty())
+            "rps" -> MessageSegment.Rps
+            "dice" -> MessageSegment.Dice
+            "shake" -> MessageSegment.Shake
+            "anonymous" -> MessageSegment.Anonymous(ignore = map["ignore"]?.toOneBotBoolean())
+            "share" -> MessageSegment.Share(
+                url = map["url"].orEmpty(),
+                title = map["title"].orEmpty(),
+                content = map["content"],
+                image = map["image"],
+            )
+            "contact" -> MessageSegment.Contact(
+                contactType = map["type"].orEmpty(),
+                id = map["id"].orEmpty(),
+            )
+            "location" -> MessageSegment.Location(
+                lat = map["lat"].orEmpty(),
+                lon = map["lon"].orEmpty(),
+                title = map["title"],
+                content = map["content"],
+            )
+            "node" -> decodeNode(data, map)
             else -> MessageSegment.Custom(type, map.filterValues { it.isNotEmpty() })
         }
+    }
+
+    private fun decodeNode(data: JsonObject, map: Map<String, String>): MessageSegment.Node {
+        val content = when (val raw = data["content"]) {
+            is JsonArray -> decodeArray(raw)
+            is JsonPrimitive -> if (raw.isString) decodeCq(raw.content) else Message.text(raw.content)
+            else -> null
+        }
+        return MessageSegment.Node(
+            id = map["id"],
+            userId = map["user_id"]?.toLongOrNull(),
+            nickname = map["nickname"],
+            content = content,
+        )
     }
 
     public fun encodeCq(message: Message): String = message.toCQString()
@@ -152,6 +256,14 @@ public object MessageCodec {
             .replace("&#91;", "[")
             .replace("&#93;", "]")
             .replace("&#44;", ",")
+
+    private fun String.toOneBotBoolean(): Boolean? = when (lowercase()) {
+        "1", "yes", "true" -> true
+        "0", "no", "false" -> false
+        else -> null
+    }
+
+    private fun bool01(value: Boolean): String = if (value) "1" else "0"
 
     private inline fun obj(type: String, build: JsonObjectBuilder.() -> Unit): JsonObject =
         buildJsonObject {

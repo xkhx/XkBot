@@ -13,15 +13,21 @@ import top.zoyn.xkbot.api.event.BotLifecycleEvent
 import top.zoyn.xkbot.api.event.Event
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.event.EventPriority
+import top.zoyn.xkbot.api.event.FriendAddEvent
 import top.zoyn.xkbot.api.event.FriendRequestEvent
 import top.zoyn.xkbot.api.event.GroupAdminChangeEvent
 import top.zoyn.xkbot.api.event.GroupDecreaseEvent
+import top.zoyn.xkbot.api.event.GroupHonorEvent
 import top.zoyn.xkbot.api.event.GroupIncreaseEvent
+import top.zoyn.xkbot.api.event.GroupLuckyKingEvent
 import top.zoyn.xkbot.api.event.GroupMessageEvent
 import top.zoyn.xkbot.api.event.GroupMessageRecallEvent
 import top.zoyn.xkbot.api.event.GroupMuteEvent
+import top.zoyn.xkbot.api.event.GroupPokeEvent
 import top.zoyn.xkbot.api.event.GroupRequestEvent
+import top.zoyn.xkbot.api.event.GroupUploadEvent
 import top.zoyn.xkbot.api.event.ListenerRegistration
+import top.zoyn.xkbot.api.event.PrivateMessageEvent
 import top.zoyn.xkbot.api.event.PrivateMessageRecallEvent
 import top.zoyn.xkbot.api.message.Message
 
@@ -56,7 +62,116 @@ class OneBotEventDispatcherTest {
         assertEquals("m", e.messageId)
     }
 
+    @Test
+    fun groupMessageExtendedFieldsPublished() {
+        feed(
+            """
+            {"post_type":"message","message_type":"group","sub_type":"anonymous",
+             "group_id":1,"user_id":2,"message_id":"m","raw_message":"hi","font":14,
+             "anonymous":{"id":9,"name":"匿名","flag":"anon-flag"},
+             "sender":{"nickname":"alice","card":"群名片","sex":"female","age":18,
+                       "area":"earth","level":"lv1","role":"admin","title":"头衔"},
+             "message":"hi"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupMessageEvent
+        assertEquals("anonymous", e.subType)
+        assertEquals("hi", e.rawMessage)
+        assertEquals(14, e.font)
+        assertEquals("anon-flag", e.anonymous?.flag)
+        assertEquals("群名片", e.senderCard)
+        assertEquals("female", e.senderSex)
+        assertEquals(18, e.senderAge)
+        assertEquals("earth", e.senderArea)
+        assertEquals("lv1", e.senderLevel)
+        assertEquals("admin", e.senderRole)
+        assertEquals("头衔", e.senderTitle)
+    }
+
+    @Test
+    fun privateMessageExtendedFieldsPublished() {
+        feed(
+            """
+            {"post_type":"message","message_type":"private","sub_type":"friend",
+             "user_id":2,"message_id":"m","raw_message":"hi","font":12,
+             "sender":{"nickname":"bob","sex":"male","age":20},"message":"hi"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as PrivateMessageEvent
+        assertEquals("friend", e.subType)
+        assertEquals("hi", e.rawMessage)
+        assertEquals(12, e.font)
+        assertEquals("male", e.senderSex)
+        assertEquals(20, e.senderAge)
+    }
+
     // ---------------- 通知 ----------------
+
+    @Test
+    fun groupUploadEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_upload","group_id":1,"user_id":2,
+             "file":{"id":"fid","name":"a.txt","size":123,"busid":456}}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupUploadEvent
+        assertEquals(1L, e.groupId)
+        assertEquals(2L, e.userId)
+        assertEquals("fid", e.file.id)
+        assertEquals("a.txt", e.file.name)
+        assertEquals(123L, e.file.size)
+        assertEquals(456L, e.file.busId)
+    }
+
+    @Test
+    fun friendAddEvent() {
+        feed("""{"post_type":"notice","notice_type":"friend_add","user_id":2}""")
+        val e = bus.captured.single() as FriendAddEvent
+        assertEquals(2L, e.userId)
+    }
+
+    @Test
+    fun notifyPokeEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"notify","sub_type":"poke",
+             "group_id":1,"user_id":2,"target_id":3}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupPokeEvent
+        assertEquals(1L, e.groupId)
+        assertEquals(2L, e.userId)
+        assertEquals(3L, e.targetId)
+    }
+
+    @Test
+    fun notifyLuckyKingEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"notify","sub_type":"lucky_king",
+             "group_id":1,"user_id":2,"target_id":3}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupLuckyKingEvent
+        assertEquals(1L, e.groupId)
+        assertEquals(2L, e.userId)
+        assertEquals(3L, e.targetId)
+    }
+
+    @Test
+    fun notifyHonorEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"notify","sub_type":"honor",
+             "group_id":1,"user_id":2,"honor_type":"talkative"}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupHonorEvent
+        assertEquals(1L, e.groupId)
+        assertEquals(2L, e.userId)
+        assertEquals(GroupHonorEvent.HonorType.TALKATIVE, e.honorType)
+    }
 
     @Test
     fun groupIncreaseInviteSubtype() {
@@ -172,12 +287,26 @@ class OneBotEventDispatcherTest {
     fun groupBanEvent() {
         feed(
             """
-            {"post_type":"notice","notice_type":"group_ban","group_id":1,
+            {"post_type":"notice","notice_type":"group_ban","sub_type":"ban","group_id":1,
              "user_id":2,"operator_id":3,"duration":600}
             """.trimIndent()
         )
         val e = bus.captured.single() as GroupMuteEvent
         assertEquals(600L, e.durationSeconds)
+        assertEquals(GroupMuteEvent.SubType.BAN, e.subType)
+    }
+
+    @Test
+    fun groupLiftBanEvent() {
+        feed(
+            """
+            {"post_type":"notice","notice_type":"group_ban","sub_type":"lift_ban","group_id":1,
+             "user_id":2,"operator_id":3,"duration":0}
+            """.trimIndent()
+        )
+        val e = bus.captured.single() as GroupMuteEvent
+        assertEquals(0L, e.durationSeconds)
+        assertEquals(GroupMuteEvent.SubType.LIFT_BAN, e.subType)
     }
 
     @Test

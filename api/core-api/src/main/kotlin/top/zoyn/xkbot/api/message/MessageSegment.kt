@@ -22,7 +22,11 @@ public sealed interface MessageSegment {
     }
 
     @Serializable
-    public data class At(public val qq: Long) : MessageSegment {
+    public data class At(
+        /** 被 @ 的 QQ；[all] 为 true 时该值仅作兼容占位。 */
+        public val qq: Long,
+        public val all: Boolean = false,
+    ) : MessageSegment {
         override val type: String get() = "at"
     }
 
@@ -30,6 +34,11 @@ public sealed interface MessageSegment {
     public data class Image(
         public val file: String,
         public val url: String? = null,
+        /** OneBot `type` 字段，例如 flash；null 表示普通图片。 */
+        public val imageType: String? = null,
+        public val cache: Boolean? = null,
+        public val proxy: Boolean? = null,
+        public val timeout: Int? = null,
     ) : MessageSegment {
         override val type: String get() = "image"
     }
@@ -49,7 +58,14 @@ public sealed interface MessageSegment {
     }
 
     @Serializable
-    public data class Record(public val file: String) : MessageSegment {
+    public data class Record(
+        public val file: String,
+        public val magic: Boolean? = null,
+        public val url: String? = null,
+        public val cache: Boolean? = null,
+        public val proxy: Boolean? = null,
+        public val timeout: Int? = null,
+    ) : MessageSegment {
         override val type: String get() = "record"
     }
 
@@ -67,6 +83,9 @@ public sealed interface MessageSegment {
     public data class Video(
         public val file: String,
         public val url: String? = null,
+        public val cache: Boolean? = null,
+        public val proxy: Boolean? = null,
+        public val timeout: Int? = null,
     ) : MessageSegment {
         override val type: String get() = "video"
     }
@@ -76,6 +95,7 @@ public sealed interface MessageSegment {
     public data class Poke(
         public val pokeType: Int,
         public val id: Int,
+        public val name: String? = null,
     ) : MessageSegment {
         override val type: String get() = "poke"
     }
@@ -95,6 +115,7 @@ public sealed interface MessageSegment {
         public val audio: String? = null,
         public val title: String? = null,
         public val image: String? = null,
+        public val content: String? = null,
     ) : MessageSegment {
         override val type: String get() = "music"
     }
@@ -102,6 +123,74 @@ public sealed interface MessageSegment {
     @Serializable
     public data class Xml(public val data: String) : MessageSegment {
         override val type: String get() = "xml"
+    }
+
+    /** 猜拳魔法表情。 */
+    @Serializable
+    public data object Rps : MessageSegment {
+        override val type: String get() = "rps"
+    }
+
+    /** 掷骰子魔法表情。 */
+    @Serializable
+    public data object Dice : MessageSegment {
+        override val type: String get() = "dice"
+    }
+
+    /** 窗口抖动。 */
+    @Serializable
+    public data object Shake : MessageSegment {
+        override val type: String get() = "shake"
+    }
+
+    /** 匿名发消息段。 */
+    @Serializable
+    public data class Anonymous(
+        public val ignore: Boolean? = null,
+    ) : MessageSegment {
+        override val type: String get() = "anonymous"
+    }
+
+    /** 链接分享。 */
+    @Serializable
+    public data class Share(
+        public val url: String,
+        public val title: String,
+        public val content: String? = null,
+        public val image: String? = null,
+    ) : MessageSegment {
+        override val type: String get() = "share"
+    }
+
+    /** 推荐好友 / 推荐群。 */
+    @Serializable
+    public data class Contact(
+        public val contactType: String,
+        public val id: String,
+    ) : MessageSegment {
+        override val type: String get() = "contact"
+    }
+
+    /** 位置分享。 */
+    @Serializable
+    public data class Location(
+        public val lat: String,
+        public val lon: String,
+        public val title: String? = null,
+        public val content: String? = null,
+    ) : MessageSegment {
+        override val type: String get() = "location"
+    }
+
+    /** 合并转发节点；[id] 非空时表示引用已有消息，否则使用自定义节点字段。 */
+    @Serializable
+    public data class Node(
+        public val id: String? = null,
+        public val userId: Long? = null,
+        public val nickname: String? = null,
+        public val content: Message? = null,
+    ) : MessageSegment {
+        override val type: String get() = "node"
     }
 
     /** 自定义 / 未识别的段，原样保留。 */

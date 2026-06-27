@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import top.zoyn.xkbot.api.bot.GroupHonorType
 import top.zoyn.xkbot.api.message.Message
 import top.zoyn.xkbot.protocol.ProtocolAction
 
@@ -98,6 +99,93 @@ public data class SetGroupKick(
     }
 }
 
+public data class SetGroupAdmin(
+    val groupId: Long,
+    val userId: Long,
+    val enable: Boolean = true,
+) : OneBotAction<JsonElement> {
+    override val action: String = "set_group_admin"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("user_id", userId)
+        put("enable", enable)
+    }
+}
+
+public data class SetGroupCard(
+    val groupId: Long,
+    val userId: Long,
+    val card: String = "",
+) : OneBotAction<JsonElement> {
+    override val action: String = "set_group_card"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("user_id", userId)
+        put("card", card)
+    }
+}
+
+public data class SetGroupName(
+    val groupId: Long,
+    val groupName: String,
+) : OneBotAction<JsonElement> {
+    override val action: String = "set_group_name"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("group_name", groupName)
+    }
+}
+
+public data class SetGroupLeave(
+    val groupId: Long,
+    val dismiss: Boolean = false,
+) : OneBotAction<JsonElement> {
+    override val action: String = "set_group_leave"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("is_dismiss", dismiss)
+    }
+}
+
+public data class SetGroupSpecialTitle(
+    val groupId: Long,
+    val userId: Long,
+    val specialTitle: String = "",
+    val durationSeconds: Long = -1,
+) : OneBotAction<JsonElement> {
+    override val action: String = "set_group_special_title"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("user_id", userId)
+        put("special_title", specialTitle)
+        put("duration", durationSeconds)
+    }
+}
+
+public data class SetGroupAnonymous(
+    val groupId: Long,
+    val enable: Boolean = true,
+) : OneBotAction<JsonElement> {
+    override val action: String = "set_group_anonymous"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("enable", enable)
+    }
+}
+
+public data class SetGroupAnonymousBan(
+    val groupId: Long,
+    val flag: String,
+    val durationSeconds: Long,
+) : OneBotAction<JsonElement> {
+    override val action: String = "set_group_anonymous_ban"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("flag", flag)
+        put("duration", durationSeconds)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 信息查询
 // ---------------------------------------------------------------------------
@@ -138,6 +226,53 @@ public data object GetGroupList : OneBotAction<JsonElement> {
     override fun params(): JsonObject = buildJsonObject {}
 }
 
+public data class GetGroupInfo(
+    val groupId: Long,
+    val noCache: Boolean = false,
+) : OneBotAction<JsonElement> {
+    override val action: String = "get_group_info"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("no_cache", noCache)
+    }
+}
+
+public data object GetFriendList : OneBotAction<JsonElement> {
+    override val action: String = "get_friend_list"
+    override fun params(): JsonObject = buildJsonObject {}
+}
+
+public data class GetStrangerInfo(
+    val userId: Long,
+    val noCache: Boolean = false,
+) : OneBotAction<JsonElement> {
+    override val action: String = "get_stranger_info"
+    override fun params(): JsonObject = buildJsonObject {
+        put("user_id", userId)
+        put("no_cache", noCache)
+    }
+}
+
+public data class GetForwardMsg(
+    val id: String,
+) : OneBotAction<JsonElement> {
+    override val action: String = "get_forward_msg"
+    override fun params(): JsonObject = buildJsonObject {
+        put("id", id)
+    }
+}
+
+public data class GetGroupHonorInfo(
+    val groupId: Long,
+    val type: GroupHonorType = GroupHonorType.ALL,
+) : OneBotAction<JsonElement> {
+    override val action: String = "get_group_honor_info"
+    override fun params(): JsonObject = buildJsonObject {
+        put("group_id", groupId)
+        put("type", type.raw)
+    }
+}
+
 /** 根据 message_id 查询消息详情。 */
 public data class GetMsg(
     val messageId: String,
@@ -146,6 +281,49 @@ public data class GetMsg(
     override fun params(): JsonObject = buildJsonObject {
         put("message_id", messageId)
     }
+}
+
+public data class GetImage(
+    val file: String,
+) : OneBotAction<JsonElement> {
+    override val action: String = "get_image"
+    override fun params(): JsonObject = buildJsonObject { put("file", file) }
+}
+
+public data class GetRecord(
+    val file: String,
+    val outFormat: String,
+) : OneBotAction<JsonElement> {
+    override val action: String = "get_record"
+    override fun params(): JsonObject = buildJsonObject {
+        put("file", file)
+        put("out_format", outFormat)
+    }
+}
+
+public data object CanSendImage : OneBotAction<JsonElement> {
+    override val action: String = "can_send_image"
+    override fun params(): JsonObject = buildJsonObject {}
+}
+
+public data object CanSendRecord : OneBotAction<JsonElement> {
+    override val action: String = "can_send_record"
+    override fun params(): JsonObject = buildJsonObject {}
+}
+
+public data object GetStatus : OneBotAction<JsonElement> {
+    override val action: String = "get_status"
+    override fun params(): JsonObject = buildJsonObject {}
+}
+
+public data object GetVersionInfo : OneBotAction<JsonElement> {
+    override val action: String = "get_version_info"
+    override fun params(): JsonObject = buildJsonObject {}
+}
+
+public data object CleanCache : OneBotAction<JsonElement> {
+    override val action: String = "clean_cache"
+    override fun params(): JsonObject = buildJsonObject {}
 }
 
 // ---------------------------------------------------------------------------
