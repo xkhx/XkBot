@@ -51,6 +51,22 @@ internal class OneBotBotClient(
         return MessageReceipt(extractMessageId(resp))
     }
 
+    override suspend fun sendMessage(messageType: String, targetId: Long, message: Message): MessageReceipt {
+        val resp = sender.sendAction(SendMsg(messageType, targetId, message)) as? JsonObject
+        warnIfFailed(resp, "send_msg type=$messageType target=$targetId")
+        if (messageType == "group") {
+            chatLogger.info("[OneBot][Group:{}] Bot: {}", targetId, message.toLogString())
+        } else {
+            chatLogger.info("[OneBot][Private] Bot -> {}: {}", targetId, message.toLogString())
+        }
+        return MessageReceipt(extractMessageId(resp))
+    }
+
+    override suspend fun sendLike(userId: Long, times: Int) {
+        val resp = sender.sendAction(SendLike(userId, times)) as? JsonObject
+        warnIfFailed(resp, "send_like user=$userId times=$times")
+    }
+
     override suspend fun deleteMessage(messageId: String) {
         val resp = sender.sendAction(DeleteMsg(messageId)) as? JsonObject
         warnIfFailed(resp, "delete_msg id=$messageId")

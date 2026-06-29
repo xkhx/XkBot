@@ -63,6 +63,20 @@ public interface BotClient {
     public suspend fun sendGroupMessage(groupId: Long, message: String): MessageReceipt =
         sendGroupMessage(groupId, Message.text(message))
 
+    /**
+     * 统一发送消息。对应 OneBot v11 `send_msg`。
+     *
+     * @param messageType `group` 表示群消息（[targetId] 为群号），其它值（如 `private`）表示私聊（[targetId] 为用户号）
+     *
+     * 默认实现按 [messageType] 委托到 [sendGroupMessage] / [sendPrivateMessage]，协议实现可覆盖为原生 `send_msg`。
+     */
+    public suspend fun sendMessage(messageType: String, targetId: Long, message: Message): MessageReceipt =
+        if (messageType == "group") sendGroupMessage(targetId, message) else sendPrivateMessage(targetId, message)
+
+    /** 给好友点赞。对应 OneBot v11 `send_like`。[times] 为赞的次数（每日有上限，通常 1-10）。 */
+    public suspend fun sendLike(userId: Long, times: Int = 1): Unit =
+        throw UnsupportedOperationException("当前 BotClient 不支持 sendLike")
+
     // -- 信息查询 --
 
     /** 查询机器人自身登录信息。 */

@@ -119,6 +119,24 @@ class OneBotBotClientExtendedApiTest {
     }
 
     @Test
+    fun `send_msg and send_like send expected actions and params`() = runBlocking {
+        val sender = RecordingSender()
+        val client = OneBotBotClient(sender)
+
+        client.sendMessage("group", 100, Message.text("hi"))
+        client.sendMessage("private", 200, Message.text("yo"))
+        client.sendLike(300, 5)
+
+        assertEquals(listOf("send_msg", "send_msg", "send_like"), sender.actions.map { it.first })
+        assertEquals("group", sender.actions[0].second.primitive("message_type"))
+        assertEquals("100", sender.actions[0].second.primitive("group_id"))
+        assertEquals("private", sender.actions[1].second.primitive("message_type"))
+        assertEquals("200", sender.actions[1].second.primitive("user_id"))
+        assertEquals("300", sender.actions[2].second.primitive("user_id"))
+        assertEquals("5", sender.actions[2].second.primitive("times"))
+    }
+
+    @Test
     fun `forward message decodes node message segment`() = runBlocking {
         val client = OneBotBotClient(QueueSender(
             """

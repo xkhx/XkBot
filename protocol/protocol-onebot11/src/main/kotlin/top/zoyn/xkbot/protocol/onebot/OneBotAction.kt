@@ -45,6 +45,32 @@ public data class SendPrivateMsg(
     }
 }
 
+/** 统一发送消息；[messageType] 为 `group` 时按群号发送，否则按用户号发送。 */
+public data class SendMsg(
+    val messageType: String,
+    val targetId: Long,
+    val message: Message,
+) : OneBotAction<JsonElement> {
+    override val action: String = "send_msg"
+    override fun params(): JsonObject = buildJsonObject {
+        put("message_type", messageType)
+        if (messageType == "group") put("group_id", targetId) else put("user_id", targetId)
+        put("message", MessageCodec.encodeArray(message))
+    }
+}
+
+/** 给好友点赞（每日有上限）。[times] 取值 1-10。 */
+public data class SendLike(
+    val userId: Long,
+    val times: Int = 1,
+) : OneBotAction<JsonElement> {
+    override val action: String = "send_like"
+    override fun params(): JsonObject = buildJsonObject {
+        put("user_id", userId)
+        put("times", times)
+    }
+}
+
 /** 撤回消息（统一群 / 私聊）。 */
 public data class DeleteMsg(
     val messageId: String,
