@@ -3,6 +3,10 @@
 ## 1.2.0
 
 ### 新功能
+- **插件配置写回 API（ConfigStore）**：`PluginContext` / `XkBotPlugin` 新增 `configStore`，支持插件在运行时对自己的 HOCON 配置做整体对象级 `load/save/update`。
+  - 推荐写法：`config = configStore.update<MyConfig> { it.copy(enabled = false) }`，写盘后立即返回新对象，避免等待异步热重载。
+  - 文件路径限制在 `plugins/<id>/` 数据目录内，并使用临时文件 + atomic move 写入，降低热重载读到半截文件的风险。
+  - 本版暂不提供 `set("a.b", value)` 局部 path 写入，优先保证 data class 配置模型的类型安全。
 - **配置 schema 升级辅助（ConfigDiffReporter）**：解决"框架升级带来新配置项 → 用户已存在的 config.conf 不会自动得到这些键"的对账问题
   - 启动时把内置 `application.conf` 完整快照写到 `data/reference.conf`，作为始终与当前框架版本对齐的"权威范例"，可直接 `diff config.conf data/reference.conf` 看差异
   - 同步对用户 `config.conf` 与内置默认做叶子键级别 diff，把缺失键以单条 WARN 列出（含内置默认值），不动用户文件、不影响启动；HOCON 没有可靠的 round-trip 写（自动覆盖会丢注释 / `${?ENV}` 占位），所以只警告不改写

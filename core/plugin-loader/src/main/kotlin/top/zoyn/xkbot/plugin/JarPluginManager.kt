@@ -25,6 +25,7 @@ import top.zoyn.xkbot.api.plugin.XkBotPlugin
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
 import top.zoyn.xkbot.config.ConfigWatchService
+import top.zoyn.xkbot.config.HoconConfigStore
 import top.zoyn.xkbot.storage.PluginMigrationRunner
 import java.nio.file.Files
 import java.nio.file.Path
@@ -392,6 +393,11 @@ public class JarPluginManager(
             // 同时 `%logger{1}` 等更长截断也能保留 `Plugin.` 前缀，方便后续过滤。
             val pluginLogger = LoggerFactory.getLogger("Plugin.${record.description.id}")
             val scope = PluginResourceScope(record.description.id, pluginLogger)
+            val configStore = HoconConfigStore(
+                dataDirectory = dataDir,
+                configLoader = configLoader,
+                configSerializer = configSerializer,
+            )
             resourceScope = scope
 
             val context = DefaultPluginContext(
@@ -405,6 +411,7 @@ public class JarPluginManager(
                 permissionRegistry = permissionRegistry,
                 configLoader = configLoader,
                 configSerializer = configSerializer,
+                configStore = configStore,
                 storage = storage,
                 scheduler = scheduler,
                 services = services,

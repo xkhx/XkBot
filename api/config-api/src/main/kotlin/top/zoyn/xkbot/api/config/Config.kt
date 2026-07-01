@@ -36,6 +36,34 @@ public interface ConfigLoader {
 public inline fun <reified T : Any> ConfigLoader.load(source: ConfigSource): T = load(T::class, source)
 
 /**
+ * 插件配置读写仓库。
+ *
+ * 该接口面向插件自己的数据目录，所有 [file] 都应被实现限制在插件数据目录内。
+ * 第一版只提供整体对象级读写 / 更新能力，推荐配合 Kotlin data class 的 `copy(...)` 使用。
+ */
+public interface ConfigStore {
+    /** 从插件配置文件加载 [klass] 类型的配置对象。 */
+    public fun <T : Any> load(klass: KClass<T>, file: String = "config.conf"): T
+
+    /** 把 [value] 作为完整配置对象写入插件配置文件。 */
+    public fun save(file: String = "config.conf", value: Any)
+
+    /** 读取当前配置，经过 [transform] 生成新配置，写回文件并返回新对象。 */
+    public fun <T : Any> update(
+        klass: KClass<T>,
+        file: String = "config.conf",
+        transform: (T) -> T,
+    ): T
+}
+
+public inline fun <reified T : Any> ConfigStore.load(file: String = "config.conf"): T = load(T::class, file)
+
+public inline fun <reified T : Any> ConfigStore.update(
+    file: String = "config.conf",
+    noinline transform: (T) -> T,
+): T = update(T::class, file, transform)
+
+/**
  * 配置反向序列化器。把 Kotlin data class 实例渲染为 HOCON 文本，便于"首次启用时把默认实例写盘"。
  */
 public interface ConfigSerializer {

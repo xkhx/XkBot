@@ -235,7 +235,8 @@ public interface PluginContext {
     val permissionService: PermissionService
     val permissionRegistry: PermissionRegistry
     val configLoader: ConfigLoader
-    val configSerializer: ConfigSerializer  // HOCON 渲染（saveConfig 使用）
+    val configSerializer: ConfigSerializer
+    val configStore: ConfigStore     // 插件配置读写（load/save/update）
     val storage: StorageService      // KV 存储 + DataSource
     val scheduler: Scheduler         // 定时任务
     val services: ServiceRegistry    // 跨插件服务
@@ -667,20 +668,44 @@ features {
 }
 ```
 
-### 保存配置
+### 更新并保存配置
 
-修改配置后调用 `saveConfig()` 把当前值写回文件：
+推荐使用 `configStore.update<T>()` 读取当前配置、生成新对象、写回文件，并把返回值赋给 `@Config` 字段：
 
 ```kotlin
-// data class 配置（推荐）：用 copy() 修改后保存
-config = config.copy(greeting = "新问候语", maxRetries = 5)
-saveConfig()
+// data class 配置（推荐）：用 copy() 生成新配置，update 会写回 plugins/<id>/config.conf
+config = configStore.update<MyConfig> {
+    it.copy(greeting = "新问候语", maxRetries = 5)
+}
 
-// 只保存特定 @Config(key = "database") 字段
-saveConfig("database")
+// 只更新特定 @Config(key = "database") 对应的 plugins/<id>/database.conf
+dbConfig = configStore.update<DatabaseConfig>(file = "database.conf") {
+    it.copy(url = "jdbc:h2:./data/new-db")
+}
 ```
 
-如果希望直接 `config.xx = xxx` 修改，配置类可以用普通 class + `var`：
+也可以显式保存一个完整配置对象：
+
+```kotlin
+config = config.copy(greeting = "新问候语")
+configStore.save(value = config)
+
+// 保存到自定义文件名
+configStore.save(file = "database.conf", value = dbConfig)
+```
+
+或手动加载：
+
+```kotlin
+val latest: MyConfig = configStore.load()
+val latestDb: DatabaseConfig = configStore.load(file = "database.conf")
+```
+
+`ConfigStore` 的文件路径会被限制在当前插件数据目录内，不能写绝对路径或 `../` 逃逸路径。
+
+> 注意：本版只提供整体配置对象级的 `load/save/update`，暂不提供 `set("a.b", value)` 这种按 HOCON path 局部修改。这样更符合 data class 配置模型，也能避免字段名写错、类型转换不明确等问题。
+
+如果希望直接 `config.xx = xxx` 修改，配置类可以用普通 class + `var`，但仍建议保存完整对象：
 
 ```kotlin
 class MyConfig(
@@ -688,12 +713,11 @@ class MyConfig(
     var maxRetries: Int = 3,
 )
 
-// 直接修改后保存
 config.greeting = "新问候语"
-saveConfig()
+configStore.save(value = config)
 ```
 
-注意：普通 class 会失去 data class 的 `copy()`/`equals()`/`toString()` 便利，且 Hoplite 对普通 class 的支持不如 data class 稳定。大多数场景推荐 data class + `copy()`。
+注意：普通 class 会失去 data class 的 `copy()`/`equals()`/`toString()` 便利，且 Hoplite 对普通 class 的支持不如 data class 稳定。大多数场景推荐 data class + `copy()` + `configStore.update<T>()`。
 
 ---
 

@@ -11,6 +11,7 @@ import top.zoyn.xkbot.api.command.dsl.LiteralBuilder
 import top.zoyn.xkbot.api.config.Config
 import top.zoyn.xkbot.api.config.ConfigLoader
 import top.zoyn.xkbot.api.config.ConfigSerializer
+import top.zoyn.xkbot.api.config.ConfigStore
 import top.zoyn.xkbot.api.event.Event
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.event.EventPriority
@@ -72,6 +73,7 @@ public abstract class XkBotPlugin {
     public val logger: Logger get() = context.logger
     public val dataDir: Path get() = context.dataDirectory
     public val description: PluginDescription get() = context.description
+    public val configStore: ConfigStore get() = context.configStore
 
     /** 资源表；外部通常不需要直接访问，但 inline helper 需要它对外可见。 */
     public val resourceScope: PluginResourceScope get() = context.resourceScope
@@ -319,6 +321,8 @@ public interface PluginContext {
     public val permissionRegistry: PermissionRegistry
     public val configLoader: ConfigLoader
     public val configSerializer: ConfigSerializer
+    /** 插件配置读写仓库；文件路径限定在当前插件数据目录下。 */
+    public val configStore: ConfigStore
     public val storage: StorageService
     public val scheduler: Scheduler
     public val services: ServiceRegistry
