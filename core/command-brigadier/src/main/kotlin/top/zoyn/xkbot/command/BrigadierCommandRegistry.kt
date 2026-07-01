@@ -468,6 +468,7 @@ public class BrigadierCommandRegistry(
         source: CommandSource,
         menuPath: String,
     ): Pair<List<top.zoyn.xkbot.api.command.CommandTreeEntry>, List<top.zoyn.xkbot.api.command.MenuFlag>> {
+        val registryPath = menuPath.replace(' ', '/')
         val flags = FlagRegistry.flagsOf(node)
             .sortedBy { it.name }
             .map { f ->
@@ -480,7 +481,7 @@ public class BrigadierCommandRegistry(
 
         val children = node.children
             .filter { it.canUse(source) }
-            .filter { !isAliasNode(menuPath, it) }
+            .filter { !isAliasNode(registryPath, it) }
             .sortedWith(compareBy({ if (it is LiteralCommandNode<*>) 0 else 1 }, { it.name }))
 
         val entries = children.map { child ->
@@ -495,9 +496,9 @@ public class BrigadierCommandRegistry(
                     appendInlineArgsToBuilder(this, child)
                 }
             }
-            val aliasText = findAliasesForChild(menuPath, child)
+            val aliasText = findAliasesForChild(registryPath, child)
             val aliases = aliasText?.split(", ")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-            val path = "$menuPath/${child.name}"
+            val path = "$registryPath/${child.name}"
             val desc = CommandDescriptionRegistry.get(path)
             val childFlags = FlagRegistry.flagsOf(child)
                 .sortedBy { it.name }
@@ -550,15 +551,16 @@ public class BrigadierCommandRegistry(
         source: CommandSource,
         payload: String,
     ): String? {
-        val menuPath = payload.trim()
+        val displayPath = payload.trim()
+        val registryPath = displayPath.replace(' ', '/')
         val children = node.children
             .filter { it.canUse(source) }
-            .filter { !isAliasNode(menuPath, it) }
+            .filter { !isAliasNode(registryPath, it) }
             .sortedWith(compareBy({ if (it is LiteralCommandNode<*>) 0 else 1 }, { it.name }))
         if (children.isEmpty()) return null
 
         val sb = StringBuilder()
-        sb.append("── /").append(menuPath).append(" 命令菜单 ──")
+        sb.append("── /").append(displayPath).append(" 命令菜单 ──")
         // 顶层 flag 汇总：声明在当前 [node] 自身上的 flags（非递归收集子树）。
         // 子节点专属 flag 仍在该子节点行尾展示（下方循环），父节点的 flag 在这里集中亮相。
         val ownFlags = FlagRegistry.flagsOf(node)
@@ -579,7 +581,7 @@ public class BrigadierCommandRegistry(
             val childLabel = if (child is LiteralCommandNode<*>) child.name else "<${child.name}>"
             sb.append(childLabel)
             // 别名合并
-            val aliasText = findAliasesForChild(menuPath, child)
+            val aliasText = findAliasesForChild(registryPath, child)
             if (aliasText != null) sb.append(" (").append(aliasText).append(')')
             // 子节点展示策略:
             // - 有 literal 子节点 → 还有下级菜单，显示 ...
@@ -593,7 +595,7 @@ public class BrigadierCommandRegistry(
                 appendInlineArgs(sb, child)
             }
             // 描述
-            val path = "$menuPath/${child.name}"
+            val path = "$registryPath/${child.name}"
             val desc = CommandDescriptionRegistry.get(path)
             if (desc != null) sb.append(" — ").append(desc)
             // Flag 展示
