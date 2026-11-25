@@ -52,9 +52,11 @@ public class SharedFlowEventBus(
             } catch (t: Throwable) {
                 logger.error("事件监听器抛出异常: type={} priority={}", event.javaClass.name, sub.priority, t)
                 if (event !is PluginErrorEvent) {
+                    // 能确定所属插件时填真实 id（监听器 lambda 的 ClassLoader / 异常栈），否则保留 <listener>
+                    val pluginId = top.zoyn.xkbot.core.runtime.PluginAttribution.resolve(sub.listener, t, "<listener>")
                     scope.launch {
                         try {
-                            publish(PluginErrorEvent(pluginId = "<listener>", cause = t))
+                            publish(PluginErrorEvent(pluginId = pluginId, cause = t))
                         } catch (ignored: Throwable) {
                             // 防止级联抛错
                         }

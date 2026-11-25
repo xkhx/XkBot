@@ -22,6 +22,35 @@ import kotlin.reflect.KClass
 @Retention(AnnotationRetention.RUNTIME)
 public annotation class Config(public val key: String = "")
 
+/**
+ * 给 `@Config` 数据类的字段补充 Web 控制台配置表单（Tier 0）的展示信息。普通运行时注解，
+ * 不要求数据类带 `@Serializable`。标在主构造参数上即可（也接受属性 / 字段）。
+ *
+ * ```kotlin
+ * data class SigninConfig(
+ *     @WebField(label = "每日奖励下限", help = "单位：积分", order = 1)
+ *     val rewardMin: Int = 5,
+ *     @WebField(label = "API 密钥", secret = true)
+ *     val apiKey: String = "",
+ * )
+ * ```
+ *
+ * @param label 显示名；空串时前端用字段名
+ * @param help 字段说明
+ * @param secret 敏感字段：读取时返回 `"******"`，提交 `"******"` 视为不修改
+ * @param order 排序，小的在前；相同时按声明顺序
+ * @param multiline 字符串字段用多行文本框（`textarea`）
+ */
+@Target(AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.RUNTIME)
+public annotation class WebField(
+    public val label: String = "",
+    public val help: String = "",
+    public val secret: Boolean = false,
+    public val order: Int = 0,
+    public val multiline: Boolean = false,
+)
+
 /** 配置加载来源；本轮主要使用 [ConfigSource.File]。 */
 public sealed interface ConfigSource {
     public data class File(public val path: Path) : ConfigSource

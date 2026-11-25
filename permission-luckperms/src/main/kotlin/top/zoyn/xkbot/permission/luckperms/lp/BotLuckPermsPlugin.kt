@@ -357,17 +357,44 @@ internal class BotLuckPermsPlugin(private val bootstrap: BotLuckPermsBootstrap) 
         return result.name
     }
 
-    /** 把 LP `Node` 序列化为跨 CL 安全的 `Map<String, Any>`。 */
+    /**
+     * 把 LP `Node` 序列化为跨 CL 安全的 `Map<String, Any>`。
+     *
+     * 临时节点（`node.hasExpiry()`）额外带 `expiry`：到期时刻的 epoch 毫秒（Long）；
+     * 永久节点不放这个键。
+     */
     private fun nodeToMap(node: Node): Map<String, Any> {
         val ctxMap = HashMap<String, String>()
         for (entry in node.contexts) {
             ctxMap[entry.key] = entry.value
         }
-        return mapOf(
+        val map = linkedMapOf<String, Any>(
             "key" to node.key,
             "value" to node.value,
             "contexts" to ctxMap,
         )
+        // Node.getExpiry() 返回 @Nullable Instant，只在 hasExpiry() 为 true 时非空
+        val expiry: java.time.Instant? = node.expiry
+        if (node.hasExpiry() && expiry != null) {
+            map["expiry"] = expiry.toEpochMilli()
+        }
+        return map
+    }
+
+    /**
+     * 返回 user 当前生效的主组名；取不到返回 null。
+     *
+     * 用 `PrimaryGroupHolder.calculateValue(QueryOptions)`：`User` 构造时按
+     * `primary-group-calculation` 配置选出实现（stored / parents-by-weight /
+     * all-parents-by-weight），LP 自身在 `PermissionHolder` 给 meta 填主组时也是这样调用。
+     * QueryOptions 取 `user.queryOptions`（本平台没有在线玩家，会落到静态上下文）。
+     * 计算结果为 null 时退回 `getStoredValue()`。
+     */
+    fun getUserPrimaryGroup(uniqueId: UUID): String? {
+        val user: User = storage.loadUser(uniqueId, null).join()
+        val holder = user.primaryGroup
+        return holder.calculateValue(user.queryOptions)
+            ?: holder.storedValue.orElse(null)
     }
 
     // -- 继承（父组）专用接口 --

@@ -40,7 +40,9 @@ public class RuntimeContext public constructor() : AutoCloseable {
         // 用 launch 异步发布，不阻塞当前线程
         scope.launch {
             try {
-                eventBus.publish(PluginErrorEvent(pluginId = "<runtime>", cause = throwable))
+                // 从异常栈找所属插件；拿不到保留 <runtime>
+                val pluginId = PluginAttribution.fromThrowable(throwable) ?: "<runtime>"
+                eventBus.publish(PluginErrorEvent(pluginId = pluginId, cause = throwable))
             } catch (e: Throwable) {
                 // 监听器内再抛异常时不让级联进入本 handler
                 logger.warn("发布 PluginErrorEvent 失败: {}", e.message)

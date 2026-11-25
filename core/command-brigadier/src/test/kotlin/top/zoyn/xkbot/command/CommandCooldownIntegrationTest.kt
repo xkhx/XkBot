@@ -428,6 +428,31 @@ class CommandCooldownIntegrationTest {
     }
 
     @Test
+    fun `ruleSpec 返回合并覆盖后的生效 spec，resetByName 后清除`() = runBlocking {
+        CooldownEngine.applyOverrides(mapOf(
+            "test-rule-spec" to CooldownOverride(capacity = 4)
+        ))
+        assertEquals(null, CooldownEngine.ruleSpec("test-rule-spec"), "桶构造前应为 null")
+
+        val registry = BrigadierCommandRegistry()
+        registry.register(
+            commands("rspec") {
+                cooldown { user(90.seconds, capacity = 1, name = "test-rule-spec") }
+                executes { _ -> SINGLE_SUCCESS }
+            }
+        )
+        registry.execute("rspec", ConsoleCommandSource())
+
+        val spec = CooldownEngine.ruleSpec("test-rule-spec")
+        assertEquals("USER", spec?.scope?.name)
+        assertEquals(90_000L, spec?.window?.inWholeMilliseconds)
+        assertEquals(4, spec?.capacity, "应是覆盖后的 capacity")
+
+        CooldownEngine.resetByName("test-rule-spec")
+        assertEquals(null, CooldownEngine.ruleSpec("test-rule-spec"), "resetByName 后应清除")
+    }
+
+    @Test
     fun `匿名规则名 anon 前缀仍可被覆盖`() = runBlocking {
         // 极少用：匿名规则名会随节点路径漂移，但仍允许配置层显式覆盖。
         // 这里直接给规则起一个 anon-* 风格的固定名字模拟。

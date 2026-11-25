@@ -78,6 +78,10 @@ public class LuckPermsPermissionProvider : PermissionProvider {
     @Volatile
     private var unsetGroupInheritanceMethod: java.lang.reflect.Method? = null
 
+    /** 用户主组查询；单独查找，缺失时只让 [getUserPrimaryGroup] 返回 null，不影响其他能力。 */
+    @Volatile
+    private var getUserPrimaryGroupMethod: java.lang.reflect.Method? = null
+
     /** D-2: LP → framework EventBus 桥接句柄；attach 成功且 env.eventBus 非空时设置。 */
     @Volatile
     private var eventBridgeHandle: AutoCloseable? = null
@@ -169,6 +173,12 @@ public class LuckPermsPermissionProvider : PermissionProvider {
                 String::class.java,
                 Map::class.java,
             )
+            getUserPrimaryGroupMethod = runCatching {
+                attached.pluginAny.javaClass.getMethod("getUserPrimaryGroup", UUID::class.java)
+            }.getOrElse { e ->
+                logger.warn("lp 侧缺少 getUserPrimaryGroup(UUID)，主组查询将返回 null: {}", e.toString())
+                null
+            }
             env.logger.info(
                 "LuckPerms runtime attached (stage 6b-3: {} 个 jar/root 已挂入 lp-CL；" +
                     "plugin.enable 完成；check / setNode / unsetNode 全部桥接). data-dir={} bootstrap-cl={} plugin-cl={}",
@@ -202,6 +212,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
             unsetUserInheritanceMethod = null
             setGroupInheritanceMethod = null
             unsetGroupInheritanceMethod = null
+            getUserPrimaryGroupMethod = null
             runCatching { eventBridgeHandle?.close() }
             eventBridgeHandle = null
             env.logger.error(
@@ -233,6 +244,7 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         unsetUserInheritanceMethod = null
         setGroupInheritanceMethod = null
         unsetGroupInheritanceMethod = null
+        getUserPrimaryGroupMethod = null
         logger.debug("LuckPerms provider stop（M6b 完成: disable + 关闭隔离 CL + 解除事件订阅）")
     }
 
@@ -453,13 +465,37 @@ public class LuckPermsPermissionProvider : PermissionProvider {
         }
     }
 
+    /**
+     * 返回用户当前生效的主组名（LP 按 primary-group-calculation 配置计算）。
+     *
+     * 未 attach、lp 侧缺少该方法或调用失败时返回 null 并记 warn，不向 Web 层抛异常。
+     */
+    public suspend fun getUserPrimaryGroup(subject: PermissionSubject): String? {
+        val rt = runtime ?: return null
+        val method = getUserPrimaryGroupMethod
+        if (method == null) {
+            logger.warn("LP getUserPrimaryGroup 不可用（lp 侧缺少该方法） subject={}", subject)
+            return null
+        }
+        val uuid = mapper.uuidOf(subject)
+        return runCatching {
+            rt.runOnIsolatedClassLoader { method.invoke(rt.pluginAny, uuid) as String? }
+        }.getOrElse { e ->
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            logger.warn("LP getUserPrimaryGroup 失败 subject={} err={}", subject, cause.message, cause)
+            null
+        }
+    }
+
     /** 把 lp-CL 返回的 `Map<String, Any>` 解析为 framework 端的 [NodeRow]。 */
-    private fun nodeRowFromMap(m: Map<String, Any>): NodeRow {
+    internal fun nodeRowFromMap(m: Map<String, Any>): NodeRow {
         val key = m["key"] as String
         val value = m["value"] as Boolean
         @Suppress("UNCHECKED_CAST")
         val contexts = (m["contexts"] as? Map<String, String>).orEmpty()
-        return NodeRow(key = key, value = value, contexts = contexts)
+        // 临时节点才有 expiry（epoch 毫秒）；按 Number 读，兼容 lp 侧装箱类型差异
+        val expiry = (m["expiry"] as? Number)?.toLong()
+        return NodeRow(key = key, value = value, contexts = contexts, expiry = expiry)
     }
 
     /** 把 lp-CL 返回的 inheritance map 解析为 framework 端 [InheritanceRow]。 */
@@ -644,11 +680,13 @@ public class LuckPermsPermissionProvider : PermissionProvider {
  * @property key 节点 key（如 `xkbot.admin`）
  * @property value 节点值；LP 节点同时表达"key + true/false"两个维度
  * @property contexts 上下文键值；空 map 表示全局节点
+ * @property expiry 临时节点的到期时刻（epoch 毫秒）；null 表示永久节点
  */
 public data class NodeRow(
     public val key: String,
     public val value: Boolean,
     public val contexts: Map<String, String>,
+    public val expiry: Long? = null,
 )
 
 /**

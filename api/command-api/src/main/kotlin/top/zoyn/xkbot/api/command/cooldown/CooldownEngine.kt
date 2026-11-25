@@ -28,6 +28,9 @@ public object CooldownEngine {
 
     private val specCooldowns = ConcurrentHashMap<String, Cooldown>()
 
+    /** 规则名 → 构造桶时实际生效的 spec（已合并配置覆盖），给 [ruleSpec] 只读展示用。 */
+    private val effectiveSpecs = ConcurrentHashMap<String, CooldownRuleSpec>()
+
     /**
      * 由配置层注入的命名规则覆盖表（[CooldownRuleSpec.name] → [CooldownOverride]）。
      *
@@ -108,7 +111,14 @@ public object CooldownEngine {
     public fun resetAll() {
         specCooldowns.values.forEach { runCatching { it.resetAll() } }
         specCooldowns.clear()
+        effectiveSpecs.clear()
     }
+
+    /**
+     * 已构造规则实际生效的 spec（作用域、策略、窗口、容量、是否持久化，已合并配置覆盖）。
+     * 规则未构造过返回 null。只读展示用。
+     */
+    public fun ruleSpec(name: String): CooldownRuleSpec? = effectiveSpecs[name]
 
     /**
      * 列出当前所有"已被构造过"的内联规则及其活跃桶快照。
@@ -134,6 +144,7 @@ public object CooldownEngine {
      * @return true 表示确实存在并清掉了该规则的桶；false 表示该规则名当前没有被构造过
      */
     public fun resetByName(name: String): Boolean {
+        effectiveSpecs.remove(name)
         return specCooldowns.remove(name)?.also { runCatching { it.resetAll() } } != null
     }
 
@@ -198,6 +209,7 @@ public object CooldownEngine {
     private fun cooldownFor(rule: CooldownRuleSpec): Cooldown {
         return specCooldowns.computeIfAbsent(rule.name) {
             val effectiveSpec = overrides[rule.name]?.let(rule::applyOverride) ?: rule
+            effectiveSpecs[rule.name] = effectiveSpec
             cooldown(effectiveSpec.name) {
                 window = effectiveSpec.window
                 capacity = effectiveSpec.capacity
