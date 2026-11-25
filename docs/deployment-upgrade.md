@@ -1,9 +1,9 @@
 # 部署与升级
 
-适用：把 XkBot 从旧版本更新到 **1.3.1**，或在服务器上首次部署。
+适用：把 XkBot 从旧版本更新到 **1.4.0**，或在服务器上首次部署。
 
 一句话原则：**框架 jar 必须整目录替换，不能按需挑单个 jar。**
-所有模块同版本号（`xkbot-*-1.3.1.jar`），挑错一个就会启动失败，而且报错点往往不是根因。
+所有模块同版本号（`xkbot-*-1.4.0.jar`），挑错一个就会启动失败，而且报错点往往不是根因。
 
 ---
 
@@ -11,8 +11,8 @@
 
 ```
 xkbot/
-├── xkbot-bootstrap-1.3.1.jar      # 启动器：下载外部依赖 + 扫描 framework/ 组类加载器
-├── framework/                     # 框架自身全部模块 jar（当前 24 个：框架模块）
+├── xkbot-bootstrap-1.4.0.jar      # 启动器：下载外部依赖 + 扫描 framework/ 组类加载器
+├── framework/                     # 框架自身全部模块 jar（当前 25 个：框架模块）
 ├── libs/                          # 外部依赖（bootstrap 按 libs.json 自动下载，勿手动改）
 ├── plugins/                       # 你的插件 jar
 ├── data/                          # ★ 运行期数据：bot-profiles.json、H2 数据库文件
@@ -25,7 +25,7 @@ parent-last 的隔离类加载器。
 
 ---
 
-## 2. 升级步骤（1.2.x → 1.3.1）
+## 2. 升级步骤（1.3.x → 1.4.0）
 
 ```bash
 # ① 停服
@@ -36,7 +36,7 @@ mv xkbot-bootstrap-1.2.0.jar xkbot-bootstrap-1.2.0.jar.bak
 
 # ③ 覆盖
 cp -r /本地/build/runtime/framework .
-cp /本地/build/runtime/xkbot-bootstrap-1.3.1.jar .
+cp /本地/build/runtime/xkbot-bootstrap-1.4.0.jar .
 
 # ④ 清理历史残留（关键，见 §3）
 ls framework | grep -E 'okhttp|okio'      # 若有输出，把它们移出 framework/
@@ -52,7 +52,7 @@ ls framework | grep '1\.2\.0'             # 若有输出，说明旧 jar 没清�
 | 项 | 说明 |
 |---|---|
 | `application.conf` | **可以不改**：`history {}` 等新块在代码里有默认值。想改保留期等再加 |
-| 插件 pom/gradle | 只有想用 `context.history` / `webUi` 的插件才需要把 `plugin-api` 升到 `1.3.1` 并重编；老插件 jar 不用动 |
+| 插件 pom/gradle | 只有想用 `context.history` / `webUi` 的插件才需要把 `plugin-api` 升到 `1.4.0` 并重编；老插件 jar 不用动 |
 | mavenLocal | 框架侧：`./gradlew :api:plugin-api:publishToMavenLocal` 等（9 个 api 模块 + image-render） |
 
 ---
@@ -107,9 +107,9 @@ Gradle 的 `Copy` 不会删除目标目录里多余的文件。所以：
 - 旧版本删掉的依赖（如被排除的 `okhttp-*.jar` / `okio-*.jar`）会残留并造成包名撕裂；
 - 旧版本号的 jar（`xkbot-*-1.2.0.jar`）会和新 jar 同时存在，父加载器抓哪个算哪个。
 
-`framework/` 里应只有 `xkbot-*-1.3.1.jar`，共 24 个文件。
+`framework/` 里应只有 `xkbot-*-1.4.0.jar`，共 25 个文件。
 
-> 从 1.3.1 之前的版本升级时注意：LuckPerms 已移除，`framework/` 里旧的
+> 从 1.3.x 或更早版本升级时注意：LuckPerms 已在 1.4.0 移除，`framework/` 里旧的
 > `luckperms-*.jar` 与 `xkbot-permission-luckperms-*.jar` 必须手动删掉，否则会被父加载器
 > 扫到并留在 classpath 上。旧版 `data/` 里的 LuckPerms 存储目录也可以一并删除。
 
@@ -129,13 +129,13 @@ Gradle 的 `Copy` 不会删除目标目录里多余的文件。所以：
 ## 5. 启动后核对清单
 
 ```
-从 …/framework 加载 50 个框架 jar
-XkBot bootstrap 启动 frameworkVersion=1.3.1 javaTarget=21
+从 …/framework 加载 25 个框架 jar
+XkBot bootstrap 启动 frameworkVersion=1.4.0 javaTarget=21
 聊天记录服务已启动：保留 30 天（墓碑 90 天）、总量上限 2000000、队列 10000
 已开启采集的会话数：0
 ```
 
-- 第二行版本必须是 `1.3.1`；
+- 第二行版本必须是 `1.4.0`；
 - `已开启采集的会话数：0` 会附一条 WARN，属正常（默认不采集任何会话）；
 - 控制台 `/history status` → `collecting=false`、`coverage.kind=FULL`（开启后才采集）；
 - `/history enable all` 后再 `/history status` → `collecting=true`；
@@ -147,8 +147,8 @@ XkBot bootstrap 启动 frameworkVersion=1.3.1 javaTarget=21
 
 ```bash
 mv framework framework.failed && mv framework.bak.<时间戳> framework
-mv xkbot-bootstrap-1.3.1.jar xkbot-bootstrap-1.3.1.jar.bak
-mv xkbot-bootstrap-1.2.0.jar.bak xkbot-bootstrap-1.2.0.jar
+mv xkbot-bootstrap-1.4.0.jar xkbot-bootstrap-1.4.0.jar.bak
+mv xkbot-bootstrap-1.3.1.jar.bak xkbot-bootstrap-1.3.1.jar
 ```
 
 注意：1.3.1 建的三张历史表在回滚后**留着无害**（旧版本不认识它们，也不会读写）；

@@ -105,9 +105,9 @@ repositories {
 }
 
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")
+    compileOnly("top.zoyn.xkbot:plugin-api:1.4.0")
     // 可选：图片渲染
-    compileOnly("top.zoyn.xkbot:image-render:1.3.1")
+    compileOnly("top.zoyn.xkbot:image-render:1.4.0")
 }
 ```
 
