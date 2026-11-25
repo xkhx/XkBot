@@ -6,8 +6,9 @@ import top.zoyn.xkbot.api.permission.GroupMemberSubject
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.permission.PermissionSubject
 import top.zoyn.xkbot.api.permission.UserSubject
-import top.zoyn.xkbot.api.permission.mergedPermissionContext
+import top.zoyn.xkbot.api.permission.mergedResolvedPermissionContext
 import top.zoyn.xkbot.api.permission.permissionSubject
+import top.zoyn.xkbot.api.permission.resolvedPermissionSubject
 
 /**
  * 事件场景下的权限检查便捷扩展。
@@ -44,9 +45,9 @@ public suspend fun XkBotPlugin.hasPermission(
     ctx: ContextSet = ContextSet.EMPTY,
 ): Boolean {
     return context.permissionService.hasPermission(
-        event.permissionSubject(),
+        event.resolvedPermissionSubject(),
         node,
-        event.mergedPermissionContext(ctx),
+        event.mergedResolvedPermissionContext(ctx),
     )
 }
 
@@ -71,12 +72,17 @@ public suspend fun MessageEvent.hasPermission(
     node: String,
     ctx: ContextSet = ContextSet.EMPTY,
 ): Boolean {
-    return service.hasPermission(permissionSubject(), node, mergedPermissionContext(ctx))
+    return service.hasPermission(resolvedPermissionSubject(), node, mergedResolvedPermissionContext(ctx))
 }
 
 /**
  * 获取消息发送者对应的 [PermissionSubject]。
  *
  * 群消息会返回带角色的 [GroupMemberSubject]，私聊返回 [UserSubject]。
+ * 注意：本函数不能挂起，只用事件自带的 `senderRole`；需要「身份缺失时兜底查询」请用
+ * [resolvedSenderSubject]。
  */
 public fun MessageEvent.senderSubject(): PermissionSubject = permissionSubject()
+
+/** 同 [senderSubject]，但群身份缺失时会查一次群成员信息（结果缓存 10 分钟）。 */
+public suspend fun MessageEvent.resolvedSenderSubject(): PermissionSubject = resolvedPermissionSubject()

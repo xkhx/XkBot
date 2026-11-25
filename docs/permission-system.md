@@ -128,6 +128,10 @@ Provider 的运行方式：读走不可变快照（无锁）+ 判定缓存（约
 
 - `event.hasPermission(node)` 现在带群作用域与群身份：群消息里自动带 `qq-group` 与 `qq-role`，
   私聊只有 `channel=private`。以前插件侧一律按 `UserSubject(senderId)` 且上下文为空的问题已修。
+- **群身份兜底**：网关没下发 `sender.role` 时，框架会调一次 `getGroupMemberInfo` 补上身份，
+  结果按 (bot, 群, 用户) 缓存 10 分钟；查不到时缓存 1 分钟再重试。所以 `qq.owner` / `qq.admin`
+  身份组不依赖具体 OneBot 实现是否带这个字段。需要「不查接口」的场景用
+  `event.permissionSubject()`（只用事件自带身份），需要兜底用 `event.resolvedPermissionSubject()`。
 - 想声明节点（出现在 `/perm nodes` 与 Web 列表里）：在 `xkbot-plugin.json` 的 `permissions`
   数组里写 `{ "node": "samples.echo.ping", "description": "允许 /ping", "default": false }`，
   加载时自动注册进 `PermissionRegistry`；没声明的节点 `UNDEFINED` 时按拒绝处理。

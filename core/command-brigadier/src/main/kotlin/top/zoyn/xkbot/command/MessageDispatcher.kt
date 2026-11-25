@@ -12,7 +12,8 @@ import top.zoyn.xkbot.api.event.MessageEvent
 import top.zoyn.xkbot.api.event.subscribe
 import top.zoyn.xkbot.api.message.MessageSegment
 import top.zoyn.xkbot.api.permission.PermissionService
-import top.zoyn.xkbot.api.permission.permissionSubject
+import top.zoyn.xkbot.api.permission.resolvedPermissionContext
+import top.zoyn.xkbot.api.permission.resolvedPermissionSubject
 
 /**
  * 消息派发器: 把 [MessageEvent] 转成 Brigadier 可解析的字符串并 execute。
@@ -74,14 +75,16 @@ public class MessageDispatcher(
         val payload = raw.removePrefix(matched).trim()
         if (payload.isEmpty()) return
 
-        // 统一走 permission-api 的构造：群消息会带上群身份（角色），供 xkperm 判定身份组
-        val subject = event.permissionSubject()
+        // 统一走 permission-api 的构造：群消息会带上群身份（角色），供 xkperm 判定身份组。
+        // 网关没下发 sender.role 时这里会查一次群成员信息并缓存（见 resolveRole）。
+        val subject = event.resolvedPermissionSubject()
         val source: CommandSource = MessageCommandSource(
             bot = event.bot,
             event = event,
             subject = subject,
             permissionService = permissionService,
             segmentRefs = segmentRefs,
+            contextOverride = event.resolvedPermissionContext(),
         )
         when (val result = commands.execute(payload, source)) {
             is top.zoyn.xkbot.api.command.ExecuteResult.Executed -> Unit

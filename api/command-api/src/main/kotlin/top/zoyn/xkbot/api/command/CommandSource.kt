@@ -75,13 +75,20 @@ public sealed interface CommandSource {
 /**
  * 来自消息事件的命令源（群消息 / 私聊）。
  */
-public class MessageCommandSource(
+public class MessageCommandSource @JvmOverloads constructor(
     public val bot: Bot,
     public val event: MessageEvent,
     override val subject: PermissionSubject,
     private val permissionService: PermissionService,
     override val segmentRefs: List<MessageSegment> = emptyList(),
     initialFlags: Map<String, String> = emptyMap(),
+    /**
+     * 覆盖默认上下文。
+     *
+     * 命令派发会传入按 [event] 解析好的上下文（群身份缺失时已经查过一遍并缓存），
+     * 避免同一事件重复查询；null 表示按事件现场推导。
+     */
+    private val contextOverride: ContextSet? = null,
 ) : CommandSource {
     public val sender: Sender = Sender(event.senderId, event.senderNickname)
 
@@ -98,7 +105,7 @@ public class MessageCommandSource(
      * - `channel=group / private`: 按 [event] 类型自动判定
      * - `qq-group=<gid>`: 仅 [GroupMessageEvent] 时附加
      */
-    override val defaultContext: ContextSet = buildDefaultContext(bot, event)
+    override val defaultContext: ContextSet = contextOverride ?: buildDefaultContext(bot, event)
 
     override suspend fun reply(message: Message): Unit = event.reply(message)
 
