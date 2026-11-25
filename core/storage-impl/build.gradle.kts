@@ -5,6 +5,7 @@ plugins {
 dependencies {
     api(project(":api:storage-api"))
     implementation(project(":api:core-api"))
+    implementation(project(":api:qqbot-api"))
     implementation(project(":core:config-impl"))
 
     api(libs.hikari)
