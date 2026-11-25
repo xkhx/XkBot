@@ -11,7 +11,7 @@ ktor                  = "3.4.0"
 
 # 配置
 hoplite               = "2.9.0"      # PLAN 锁 2.10.2 实际未发布；2.9.0 是 Maven Central 当前可用最新稳定版
-config-hocon          = "1.4.3"
+config-hocon          = "1.4.5"
 
 # 命令
 brigadier             = "1.3.10"
@@ -51,9 +51,10 @@ commons-lang3         = "3.12.0"     # commons-text 传递
 clikt                 = "5.0.3"
 
 # 图片渲染（Tavolo + Skiko）；core:image-render 用
-# Tavolo 是 GPL-3.0，进程内依赖有传染性，分发前需评估（自用阶段不受影响）
-tavolo                = "2.6.4"
-skiko                 = "0.9.30"     # 与 tavolo-graphics 2.6.x 传递依赖一致
+# Tavolo 以 Apache-2.0 分发（见 tavolo-graphics 的 POM），可进程内依赖
+# 2.10.0 仍要求 Skiko 0.9.30，故 skiko 暂不随动；升级 Tavolo 时务必核对它的 POM
+tavolo                = "2.10.0"
+skiko                 = "0.9.30"     # 2.10.0 的 tavolo-graphics 传递依赖同为 0.9.30
 
 # 测试
 junit-jupiter         = "5.11.4"
@@ -86,6 +87,7 @@ ktor-server-websockets              = { module = "io.ktor:ktor-server-websockets
 ktor-server-content-negotiation     = { module = "io.ktor:ktor-server-content-negotiation",                version.ref = "ktor" }
 ktor-server-status-pages            = { module = "io.ktor:ktor-server-status-pages",                       version.ref = "ktor" }
 ktor-serialization-kotlinx-json     = { module = "io.ktor:ktor-serialization-kotlinx-json",                version.ref = "ktor" }
+ktor-server-test-host               = { module = "io.ktor:ktor-server-test-host",                          version.ref = "ktor" }
 
 # Ktor 底层（CIO 引擎传递依赖；之前手补到 libs.json）
 ktor-io                             = { module = "io.ktor:ktor-io",                                         version.ref = "ktor" }

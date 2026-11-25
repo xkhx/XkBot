@@ -1,9 +1,13 @@
 # 图片渲染（image-render）
 
-> 基于 [Tavolo](https://github.com/4o4E/Tavolo)（Apache-2.0）+ Skiko 的 headless 图片渲染。
+> 基于 [Tavolo](https://github.com/4o4E/Tavolo)（Apache-2.0，当前 **2.10.0**）+ Skiko（0.9.30）的 headless 图片渲染。
 > 模块：`core:image-render` | 包：`top.zoyn.xkbot.image`
 
-XkBot 通过 `core:image-render` 模块为插件提供把"任意 Compose DSL 布局 + 内置模板"渲染成图片消息的能力。运行时在 framework/ 目录中以 `xkbot-image-render-1.2.0.jar` 形式提供，插件按 `compileOnly` 引入即可。
+XkBot 通过 `core:image-render` 模块为插件提供把"任意 Compose DSL 布局 + 内置模板"渲染成图片消息的能力。运行时在 framework/ 目录中以 `xkbot-image-render-1.3.1.jar` 形式提供，插件按 `compileOnly` 引入即可。
+
+> **运行时依赖（Tavolo 2.10.0 起）**：除 `tavolo-common` / `tavolo-graphics` 与 Skiko 外，还会用到
+> `icu4j`、`commonmark`（+7 个扩展）、`jsoup`、`highlights` 等传递依赖，由 bootstrap 按 `libs.json` 下载到 `libs/`。
+> **离线部署**需要预置这些 jar（`libs.json` 合计 90 项），否则用到 Markdown/代码高亮等能力时会缺类。
 
 ## 适用场景
 
@@ -27,15 +31,15 @@ XkBot 通过 `core:image-render` 模块为插件提供把"任意 Compose DSL 布
 
 ```kotlin
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")
+    compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")
     // 图片渲染（运行时由 framework/xkbot-image-render-*.jar 提供）
-    compileOnly("top.zoyn.xkbot:image-render:1.2.0")
+    compileOnly("top.zoyn.xkbot:image-render:1.3.1")
 }
 ```
 
 注意三点：
 
-1. 版本号建议与 XkBot 当前 `version`（`build.gradle.kts` 顶层 `version = "1.2.0"`）保持一致。composite build 不强校验版本号，但视觉一致便于排错。
+1. 版本号建议与 XkBot 当前 `version`（`build.gradle.kts` 顶层 `version = "1.3.1"`）保持一致。composite build 不强校验版本号，但视觉一致便于排错。
 2. 一定是 `compileOnly` 而非 `implementation` —— framework 在运行时已加载 image-render，重复引入会触发类冲突。
 3. plugin-api 透传了 `core-api`（含 `MessageSegment`）和 `command-api`（含 `MenuRenderer` 接口），无需单独声明。
 
@@ -260,7 +264,29 @@ MenuCard.codeBlock(
 
 适合命令子树、ASCII 树形结构、SQL 输出等"保持原样换行"的内容。
 
-### 4.4 `MenuCard.commandTree` 命令树菜单（结构化）
+### 4.4 `MenuCard.markdown` Markdown 卡片（Tavolo 2.10.0+）
+
+```kotlin
+MenuCard.markdown(
+    text: String,                   // CommonMark / GFM 源文本
+    width: Float = 640f,
+    theme: Theme = Theme.DARK,
+)
+```
+
+会**解析结构再排版**，不是把文字原样画：
+
+- 标题 / 有序无序列表 / 引用 / 脚注；
+- **GFM 表格**（自动列宽）、任务列表（`- [x]` / `- [ ]`）；
+- 代码块（JVM 语法高亮，依赖 Tavolo 的 `MarkdownCodeHighlighter`）；
+- 静态 HTML 子集（由 CommonMark 解析，不要指望完整 HTML 语义）。
+
+与 [4.3 `codeBlock`](image-rendering.md#43-menucardcodeblock-代码块) 的选择：要"格式好看"用本模板（日报、公告、文档摘要），
+要"一字不差保留空格与换行"用 `codeBlock`。
+
+> 复杂页面、Mermaid、LaTeX 官方不支持——外部渲染成图片后再用 `MenuSegment`/`Image` 段插入。
+
+### 4.5 `MenuCard.commandTree` 命令树菜单（结构化）
 
 为命令子菜单设计，比 [codeBlock] 提供更清晰的视觉层级：标题 + 全局选项区 +
 每个子命令独立的 surface 卡片。框架 `/help` 在「直接发 `/<命令名>` 触发的子菜单」
@@ -294,7 +320,7 @@ flag 的 name / valueLabel / description 三段分开传，渲染器用 `Modifie
 精确控制间距——避免拼字符串时被字体 trim 或挤压。`flags = emptyList()` 时
 「全局选项」整个分区不渲染（自适应留白）。
 
-### 4.5 自定义配色
+### 4.6 自定义配色
 
 ```kotlin
 val theme = MenuCard.Theme(
@@ -313,7 +339,6 @@ MenuCard.menu(title = "...", items = ..., theme = theme)
 `MenuCard.Theme.DARK` 是默认值。
 
 ## 5. 自定义布局：Tavolo Compose DSL
-
 需要超出模板的灵活布局时，直接用 Tavolo 的 Compose DSL：
 
 ```kotlin
@@ -555,6 +580,7 @@ top.zoyn.xkbot.image
     ├─ fun menu(title, items, subtitle, width, theme): Composable
     ├─ fun keyValue(title, rows, width, theme): Composable
     ├─ fun codeBlock(title, body, width, theme): Composable
+    ├─ fun markdown(text, width, theme): Composable          // Tavolo 2.10.0+：CommonMark/GFM
     └─ fun commandTree(title, items, subtitle, flags, width, theme): Composable
 
 top.zoyn.xkbot.api.command (image-render 实现接口)

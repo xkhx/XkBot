@@ -12,6 +12,7 @@ import top.e404.tavolo.draw.compose.padding
 import top.e404.tavolo.draw.compose.row
 import top.e404.tavolo.draw.compose.sizeIn
 import top.e404.tavolo.draw.compose.text
+import top.e404.tavolo.draw.compose.markdown as tavoloMarkdown
 
 /**
  * 常用图文卡片模板，把数据排版成 [Composable]，交给 [ImageRenderer.renderToImageSegment] 渲染。
@@ -414,6 +415,33 @@ public object MenuCard {
                     fontFamily = FontProvider.defaultFamily,
                 )
             }
+        }
+    }
+
+    /**
+     * Markdown 卡片：把一段 CommonMark / GFM 文本渲染成图片（Tavolo 2.10.0+）。
+     *
+     * 支持标题、有序/无序列表、引用、任务列表、**GFM 表格**、代码块（JVM 语法高亮）、
+     * 静态 HTML 子集与脚注。与 [codeBlock] 的区别：那个把整段文字当等宽文本画，
+     * 本模板会解析结构并排版，适合日报、公告、文档摘要这类"有格式"的内容。
+     *
+     * @param text Markdown 源文本
+     * @param width 卡片宽度（含内边距）
+     */
+    public fun markdown(
+        text: String,
+        width: Float = 640f,
+        theme: Theme = Theme.DARK,
+    ): Composable = {
+        column(
+            modifier = Modifier
+                .sizeIn(minWidth = width, maxWidth = width)
+                .clip(Shape.RoundedRect(24f))
+                .background(theme.background)
+                .padding(28f),
+        ) {
+            // 别名导入：本对象里也有同名 fun，不加别名会递归
+            tavoloMarkdown(source = text.ifBlank { "（无内容）" }, width = width - 56f)
         }
     }
 }

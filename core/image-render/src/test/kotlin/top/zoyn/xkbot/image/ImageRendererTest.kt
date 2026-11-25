@@ -22,6 +22,41 @@ class ImageRendererTest {
     )
 
     @Test
+    fun `渲染 Markdown 卡片产出有效 PNG（含表格与代码块）`(@TempDir tmp: Path) = runBlocking {
+        ImageRenderer(tmp).use { renderer ->
+            val md = """
+                # 每日播报
+
+                过去 24 小时共 **128** 条消息，*32* 人参与。
+
+                | 成员 | 条数 |
+                |---|--:|
+                | 小明 | 32 |
+                | 小红 | 18 |
+
+                - [x] 已含任务列表
+                - [ ] 代码块下面
+
+                ```kotlin
+                val x = 1
+                ```
+            """.trimIndent()
+
+            val png = renderer.renderToPng(content = MenuCard.markdown(md))
+            assertTrue(png.size > 1000, "PNG 字节数应远大于 0，实际 ${png.size}")
+            assertPngMagic(png)
+        }
+    }
+
+    @Test
+    fun `渲染空 Markdown 不抛异常`(@TempDir tmp: Path) = runBlocking {
+        ImageRenderer(tmp).use { renderer ->
+            val png = renderer.renderToPng(content = MenuCard.markdown(""))
+            assertPngMagic(png)
+        }
+    }
+
+    @Test
     fun `渲染菜单卡片产出有效 PNG 字节`(@TempDir tmp: Path) = runBlocking {
         ImageRenderer(tmp).use { renderer ->
             val png = renderer.renderToPng(
