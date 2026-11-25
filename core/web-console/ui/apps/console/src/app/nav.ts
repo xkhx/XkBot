@@ -43,7 +43,7 @@ export const NAV: NavGroup[] = [
   {
     id: "governance", title: "治理", items: [
       { to: "/plugins", label: "插件", icon: "plugin", keywords: "plugin 插件 重载 卸载", indicator: "plugins" },
-      { to: "/permissions", label: "权限", icon: "key", keywords: "luckperms 权限 节点 permission" },
+      { to: "/permissions", label: "权限", icon: "key", keywords: "权限 节点 permission xkperm" },
       { to: "/cooldowns", label: "冷却", icon: "timer", keywords: "cooldown 冷却", indicator: "cooldowns" },
       { to: "/config", label: "配置", icon: "sliders", keywords: "config 配置" },
     ],

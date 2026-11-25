@@ -579,8 +579,8 @@ public class JarPluginManager(
             registeredPermissionNodes = permissionNodes
 
             val dataDir = pluginsDirectory.resolve(record.description.id).also { it.createDirectories() }
-            // logger name 用 `Permission.LuckPerms` / `Plugin.echo` 这种点分前缀，
-            // 与 logback `%logger{0}` 取末段的渲染规则配合，控制台显示成 [LuckPerms] / [echo]，
+            // logger name 用 `Permission.XkPerm` / `Plugin.echo` 这种点分前缀，
+            // 与 logback `%logger{0}` 取末段的渲染规则配合，控制台显示成 [XkPerm] / [echo]，
             // 同时 `%logger{1}` 等更长截断也能保留 `Plugin.` 前缀，方便后续过滤。
             val pluginLogger = LoggerFactory.getLogger("Plugin.${record.description.id}")
             val scope = PluginResourceScope(record.description.id, pluginLogger)

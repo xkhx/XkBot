@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { format } from "@xkbot/ui";
 import type { InheritanceRowDto, PermissionGroupDto } from "@/api/types";
-import { EXPIRY_SOON_MS, expiryView, primaryGroup, resolvePrimaryGroup } from "./model";
+import { EXPIRY_SOON_MS, expiryView, parseDurationMs, primaryGroup, resolvePrimaryGroup, scopeContexts } from "./model";
 
 const NOW = new Date(2025, 0, 10, 12, 0, 0).getTime();
 
@@ -37,9 +37,9 @@ describe("到期列格式化", () => {
 
 describe("主组取值与回退", () => {
   const groups: PermissionGroupDto[] = [
-    { name: "default", displayName: "default", weight: 0 },
-    { name: "vip", displayName: "VIP", weight: 10 },
-    { name: "groupadmin", displayName: "群管理", weight: 50 },
+    { name: "default", displayName: "default", weight: 0, builtin: true },
+    { name: "vip", displayName: "VIP", weight: 10, builtin: false },
+    { name: "groupadmin", displayName: "群管理", weight: 50, builtin: false },
   ];
   const direct: InheritanceRowDto[] = [
     { groupName: "vip", value: true, contexts: {} },
@@ -67,5 +67,31 @@ describe("主组取值与回退", () => {
 
   it("本地推算：没有父组时为 default", () => {
     expect(primaryGroup([], groups)).toBe("default");
+  });
+});
+
+describe("作用域与有效期映射", () => {
+  it("群号 → contexts；空值 → 全局", () => {
+    expect(scopeContexts("123456")).toEqual({ "qq-group": "123456" });
+    expect(scopeContexts(" 123456 ")).toEqual({ "qq-group": "123456" });
+    expect(scopeContexts(null)).toEqual({});
+    expect(scopeContexts("")).toEqual({});
+  });
+
+  it("时长解析支持单段与组合，纯数字按秒", () => {
+    expect(parseDurationMs("30s")).toBe(30_000);
+    expect(parseDurationMs("10m")).toBe(600_000);
+    expect(parseDurationMs("2h")).toBe(7_200_000);
+    expect(parseDurationMs("7d")).toBe(604_800_000);
+    expect(parseDurationMs("1h30m")).toBe(5_400_000);
+    expect(parseDurationMs("120")).toBe(120_000);
+  });
+
+  it("非法时长返回 null", () => {
+    expect(parseDurationMs("")).toBeNull();
+    expect(parseDurationMs("abc")).toBeNull();
+    expect(parseDurationMs("1x")).toBeNull();
+    expect(parseDurationMs("0")).toBeNull();
+    expect(parseDurationMs("1h30")).toBeNull();
   });
 });

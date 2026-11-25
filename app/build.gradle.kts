@@ -21,7 +21,7 @@ dependencies {
     implementation(project(":core:web-console"))
     implementation(project(":core:image-render"))
     implementation(project(":core:history-impl"))
-    implementation(project(":permission-luckperms"))
+    implementation(project(":core:permission-xkperm"))
     implementation(project(":protocol:protocol-common"))
     implementation(project(":protocol:protocol-onebot11"))
     implementation(project(":protocol:protocol-qqbot"))

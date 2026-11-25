@@ -8,14 +8,6 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        // LuckPerms 通过 scripts/setup-luckperms.cmd 发布到 ~/.m2，仅限定 LP
-        // 自身坐标，避免 mavenLocal 命中其他陈旧或意外构件。
-        mavenLocal {
-            content {
-                includeGroup("net.luckperms")
-                includeGroup("me.lucko.luckperms")
-            }
-        }
         mavenCentral()
         // Mojang Brigadier 仓库
         maven("https://libraries.minecraft.net/")
@@ -48,6 +40,7 @@ include(
     "core:command-brigadier",
     "core:console-impl",
     "core:permission-core",
+    "core:permission-xkperm",
     "core:config-impl",
     "core:cooldown-impl",
     "core:plugin-loader",
@@ -56,9 +49,6 @@ include(
     "core:image-render",
     "core:history-impl",
 )
-
-// 权限：LuckPerms 适配器（独立模块）
-include("permission-luckperms")
 
 // 协议层
 include(

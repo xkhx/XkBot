@@ -1,5 +1,5 @@
 /**
- * 角色守卫（Web 账号角色，与 LuckPerms 无关）：user（只读）< admin（写操作）< superadmin（管理账号）。
+ * 角色守卫（Web 账号角色，与权限系统无关）：user（只读）< admin（写操作）< superadmin（管理账号）。
  * 服务端会强制校验；前端只负责让无权限的人看不到写操作入口。
  *
  *   const { role, can } = useRole();  can("admin") → boolean

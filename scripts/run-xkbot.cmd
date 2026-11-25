@@ -31,14 +31,4 @@ if "%BOOT_JAR%"=="" (
     exit /b 3
 )
 
-rem Detect LuckPerms runtime; missing -> noop fallback at startup, just print a hint here.
-rem Do NOT block startup, the user might intentionally want noop mode.
-set "LP_COMMON="
-for %%F in ("%~dp0framework\luckperms-common-*.jar") do set "LP_COMMON=%%~fF"
-if "%LP_COMMON%"=="" (
-    echo [run-xkbot] framework\ 下未发现 LuckPerms 运行时 luckperms-common-*.jar
-    echo [run-xkbot] permission.provider=luckperms 配置将退回 noop
-    echo [run-xkbot] 启用 LP: 在主仓跑 scripts\setup-luckperms.cmd 后再 gradlew assembleRuntime
-)
-
 java -jar "%BOOT_JAR%" %*

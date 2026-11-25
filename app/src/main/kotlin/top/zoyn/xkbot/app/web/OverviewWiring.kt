@@ -315,7 +315,7 @@ public class OverviewWiring(
     /**
      * 构造总览服务。之后 30 秒的维护任务会顺带调用它的 [OverviewService.tick]。
      *
-     * @param permission 权限后端状态（配置的 provider、实际激活的 provider、LuckPerms 是否可用）
+     * @param permission 权限后端状态（配置的 provider、实际激活的 provider、是否支持 Web 管理）
      * @param dataSource 主数据源：读数据库产品名 / 版本；是 HikariDataSource 时读连接池活跃数与上限
      */
     public fun overviewService(

@@ -26,7 +26,7 @@ class OverviewRulesTest {
         heapUsedBytes = 400L * 1024 * 1024,
         heapMaxBytes = 1024L * 1024 * 1024,
         diskFreeBytes = 50 * gib,
-        permission = PermissionState(configured = "luckperms", active = "luckperms", available = true),
+        permission = PermissionState(configured = "xkperm", active = "xkperm", available = true),
     )
 
     private fun eval(i: RuleInputs) = OverviewRules.evaluate(i)
@@ -164,14 +164,14 @@ class OverviewRulesTest {
 
     // 8. 权限后端
     @Test
-    fun `配置 LuckPerms 但未连接触发危险`() {
-        val i = healthy.copy(permission = PermissionState(configured = "luckperms", active = "noop", available = false))
+    fun `配置 xkperm 但未就绪触发危险`() {
+        val i = healthy.copy(permission = PermissionState(configured = "xkperm", active = "noop", available = false))
         val item = assertTriggered(i, OverviewRules.PERMISSION).single()
         assertEquals("/permissions", item.actions.single().to)
     }
 
     @Test
-    fun `LuckPerms 连上或有意配置 noop 时恢复`() {
+    fun `权限系统就绪或有意配置 noop 时恢复`() {
         assertRecovered(healthy, OverviewRules.PERMISSION)
         assertRecovered(healthy.copy(permission = PermissionState("noop", "noop", false)), OverviewRules.PERMISSION)
     }

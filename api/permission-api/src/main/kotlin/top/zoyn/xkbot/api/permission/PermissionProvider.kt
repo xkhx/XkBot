@@ -23,27 +23,49 @@ public interface ProviderEnv {
     public val classLoader: ClassLoader
 
     /**
-     * 框架 `EventBus`，Provider 可向其发布事件（M6b-4 起 LP 适配器用于桥接 NodeMutate 等）。
+     * 框架 `EventBus`，Provider 可向其发布事件（如 [PermissionChangedEvent]）。
      * 默认 `null`: noop / 测试场景下 Provider 不发事件，调用方按需判空。
      */
     public val eventBus: EventBus? get() = null
 }
 
-/** Provider 能力枚举，便于业务通过 `supports(cap)` 查询。 */
+/**
+ * Provider 能力枚举，便于业务通过 `supports(cap)` 查询。
+ *
+ * 新增常量会追加在末尾；后面标 `@Deprecated` 的几个是 LuckPerms 时代的旧值，
+ * **仅为兼容已编译的老插件而保留**（删除会让引用它们的插件抛 `NoSuchFieldError`）。
+ */
 public enum class PermissionCapability {
-    GROUPS, INHERITANCE, TEMPORARY_NODES, TRACKS, META, CONTEXTS, WEB_EDITOR
+    GROUPS,
+    INHERITANCE,
+    TEMPORARY_NODES,
+
+    /** 支持按群作用域授权。 */
+    GROUP_SCOPE,
+
+    @Deprecated("LuckPerms 时代的旧能力，xkperm 不再声明")
+    TRACKS,
+
+    @Deprecated("LuckPerms 时代的旧能力，xkperm 不再声明")
+    META,
+
+    @Deprecated("LuckPerms 时代的旧能力，xkperm 不再声明")
+    CONTEXTS,
+
+    @Deprecated("LuckPerms 时代的旧能力，xkperm 不再声明")
+    WEB_EDITOR,
 }
 
 /**
- * 权限 SPI。LuckPerms 是默认主实现；插件可注册自定义实现；内置 `noop` 兜底。
+ * 权限 SPI。`xkperm` 是默认实现；插件可注册自定义实现；内置 `noop` 兜底。
  */
 public interface PermissionProvider {
     public val id: String
     public val displayName: String
 
     /**
-     * Logger / 日志展示用的简短标签。默认把 [id] 首字母大写（`luckperms` → `Luckperms`）。
-     * 各 provider 可自行 override 出更规范的写法（LP 是 `LuckPerms`、骆驼峰）。
+     * Logger / 日志展示用的简短标签。默认把 [id] 首字母大写（`xkperm` → `Xkperm`）。
+     * 各 provider 可自行 override 出更规范的写法（xkperm 是 `XkPerm`）。
      *
      * 与 [id] 分离: [id] 是配置文件 / 注册中心 key，必须保持小写稳定；[logTag] 仅影响
      * `[Permission.<tag>]` 在控制台日志里的视觉。
@@ -63,4 +85,7 @@ public interface PermissionProvider {
     public suspend fun meta(subject: PermissionSubject, key: String, ctx: ContextSet): String? = null
 
     public fun supports(capability: PermissionCapability): Boolean = false
+
+    /** 写操作入口；不支持管理的 Provider 返回 null（默认）。 */
+    public fun admin(): PermissionAdmin? = null
 }

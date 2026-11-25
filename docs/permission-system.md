@@ -1,281 +1,142 @@
-# XkBot 权限系统
+# XkBot 权限系统（xkperm）
 
-## 架构概览
+XkBot 内置权限系统 `xkperm`：数据存在框架自己的数据库里（H2），判定走纯函数 Resolver，
+管理入口是 `/perm` 命令与 Web 控制台权限页。LuckPerms 已在 1.3.x 移除，老的
+`LuckPermsBridgeEvent` 等 public 类型仍以 `@Deprecated` 保留，避免老插件加载失败。
 
-XkBot 权限系统采用 SPI（Service Provider Interface）架构，核心由以下组件构成：
+## 架构
 
 ```
-┌─────────────────────────────────────────────────────┐
-│  命令层 (CommandSource.hasPermission)                │
-├─────────────────────────────────────────────────────┤
-│  PermissionService（高层服务，组合 Provider + Registry）│
-├─────────────────────────────────────────────────────┤
-│  PermissionManager（注册中心，管理 Provider 生命周期）  │
-├──────────────────┬──────────────────────────────────┤
-│  NoopProvider    │  LuckPermsPermissionProvider      │
-│  (内置兜底)       │  (生产实现)                        │
-└──────────────────┴──────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────┐
+│ 命令 / 插件 / Web：hasPermission(subject, node, ctx = ContextSet) │
+├───────────────────────────────────────────────────────────────┤
+│ PermissionService（组合 Provider 结果与 Registry 声明的默认值）    │
+├───────────────────────────────────────────────────────────────┤
+│ PermissionManager（注册 + 激活 Provider；本期只有 xkperm / noop）  │
+├───────────────────────┬───────────────────────────────────────┤
+│ XkPermProvider        │ NoopPermissionProvider                │
+│ 快照 + 缓存 + 管理能力  │ 永远 UNDEFINED（只看默认值，不可写）      │
+└───────────────────────┴───────────────────────────────────────┘
 ```
-
-### 核心接口
 
 | 接口 | 职责 |
 |------|------|
-| `PermissionProvider` | SPI 接口，定义 `check` / `setNode` / `supports` 等方法 |
-| `PermissionService` | 业务层高层服务，组合 Provider 查询结果与 Registry 默认值兜底 |
-| `PermissionManager` | Provider 注册中心，负责发现、激活、切换 Provider |
-| `PermissionRegistry` | 权限节点元信息注册表，记录节点描述与默认值 |
+| `PermissionProvider` | SPI：`check` / `setNode` / `admin()` / `logTag` 等 |
+| `PermissionAdmin` | 写操作与解释：节点、组、继承、成员、`explain` |
+| `PermissionService` | 业务层：判定 + `PermissionRegistry` 默认值兜底 |
+| `PermissionManager` | Provider 注册、激活、切换 |
+| `PermissionRegistry` | 节点元信息（描述 + `defaultValue`），插件声明节点时写入 |
 
-### 判定流程
+## 概念
 
-1. 命令系统调用 `PermissionService.hasPermission(subject, node, ctx)`
-2. Service 委托当前活跃的 `PermissionProvider.check(subject, node, ctx)`
-3. Provider 返回三态值 `Tristate`：
-   - `TRUE` → 允许
-   - `FALSE` → 拒绝
-   - `UNDEFINED` → 未设置，回退到 `PermissionRegistry` 中声明的 `defaultValue`
+- **Holder**：`Holder.User(qq)` 或 `Holder.Group(名字)`。
+- **Scope**：`PermScope.Global`（存 `0`）或 `PermScope.QqGroup(群号)`。**没有其他上下文键**——
+  群身份（群主/管理/成员）不是 scope，而是内置身份组，见下。
+- **内置组**：启动时自动创建、`builtin = true`，不可删除、不能当父组：
+  - `default` — L7/L8 的默认组，对所有人生效
+  - `qq.owner` / `qq.admin` / `qq.member` — 按群身份自动展开，继承方向是
+    「群主 ⊃ 管理 ⊃ 成员」：给 `qq.member` 配的节点对群管理、群主同样生效，
+    反过来不成立（这是内置规则，不依赖继承表数据）。
+- **继承**：组 → 组只能是全局的；用户 → 组可以全局或本群。成环会被拒绝。
+- **通配**：`fun.*` 匹配 `fun.a`、`fun.a.b`；`*` 匹配一切。
+- **超级管理员**：配置 `permission.superusers` 里的 QQ 号，判定直接返回允许（不查库、不看 scope）。
 
-## 权限节点命名规范
+## 判定顺序
 
-权限节点使用 **点分层级** 命名，遵循以下约定：
+从上到下，某一层得出结果立即返回；同层内比较规则是
+**继承距离 → 模式具体度 → 组权重 → 并列时 FALSE 胜**。
 
-```
-<命名空间>.<功能>.<子功能>
-```
+| 层 | 说明 |
+|---|---|
+| L1 | 用户在本群的节点 |
+| L2 | 用户在全局的节点 |
+| L3 | 用户加入的组（含继承闭包）在本群的节点 |
+| L4 | 用户加入的组在全局的节点 |
+| L5 | 群身份组（`qq.owner` / `qq.admin` / `qq.member`）在本群的节点 |
+| L6 | 同上，全局 |
+| L7 | `default` 组在本群的节点 |
+| L8 | `default` 组在全局的节点 |
 
-- 框架内置节点以 `xkbot.` 开头
-- 插件节点以插件 ID 或自定义前缀开头（如 `samples.echo.ping`）
-- 冷却豁免节点使用 `cooldown.bypass.<name>` 格式
-- 通配符 `*` 仅在特定场景使用（如 `cooldown.bypass.*` 匹配所有匿名冷却规则）
+都没命中 → `UNDEFINED` → 用插件声明的 `defaultValue`（没声明就是拒绝）。
 
-示例：
+### 三个例子
 
-| 节点 | 含义 |
-|------|------|
-| `xkbot.plugin` | 允许使用 `/plugin` 命令 |
-| `xkbot.lp` | 允许使用 `/lp` 命令 |
-| `xkbot.web.admin` | 允许使用 `/web` 命令管理 IP 白名单 |
-| `cooldown.bypass.ping` | 豁免名为 `ping` 的冷却规则 |
-| `cooldown.bypass.*` | 豁免所有匿名冷却规则 |
-| `samples.echo.ping` | 允许使用 echo 插件的 `/ping` 命令 |
-| `samples.echo.say` | 允许使用 `/echo say` 子命令 |
-| `samples.echo.admin` | 允许使用 `/echo reload` 管理命令 |
+1. **`/perm user @小明 set fun.dice false -here`（群 123）**
+   → 小明在群 123 掷骰被拒；他在别的群、私聊都仍然走 L2/L4/…，不受影响。
 
-## 在命令中使用权限
+2. **`/perm group qq.admin set fun.mute true`**
+   → 所有群的群管理可用 `fun.mute`，普通成员不行（L5 命中）。
 
-### 基本用法
+3. **`/perm group default set samples.echo.ping false -here`（群 123）**
+   → 群 123 里没人能 `/ping`（L7 命中），除非某人/某组在更靠前的层显式 `true`。
 
-在命令 DSL 中通过 `requires { hasPermission("node") }` 声明权限要求：
+判定解释（哪个层、哪个持有者、命中哪个模式、经由哪条继承路径）用
+`/perm check <节点> [目标] [-here|-g 群号]` 或 Web 权限页的「判定测试」面板查看。
 
-```kotlin
-commands("ping") {
-    requires { hasPermission("myplugin.ping") }
-    executes { src ->
-        src.reply("pong")
-        SINGLE_SUCCESS
-    }
-}
-```
+## 命令
 
-### 子命令级权限
-
-可以在子命令树的不同层级分别设置权限：
-
-```kotlin
-commands("echo") {
-    // /echo — 无权限要求
-    executes { src -> src.reply("hello"); SINGLE_SUCCESS }
-
-    literal("say") {
-        requires { hasPermission("samples.echo.say") }
-        argument("message", StringArgumentType.greedyString()) {
-            executes { ctx ->
-                val msg = StringArgumentType.getString(ctx, "message")
-                ctx.source.reply(msg)
-                SINGLE_SUCCESS
-            }
-        }
-    }
-
-    literal("reload") {
-        requires { hasPermission("samples.echo.admin") }
-        executes { src -> src.reply("已重载"); SINGLE_SUCCESS }
-    }
-}
-```
-
-### 声明权限默认值
-
-插件可通过 `PermissionRegistry` 注册权限节点的元信息与默认值。当 Provider 返回 `UNDEFINED` 时，框架使用声明的 `defaultValue` 兜底：
-
-```kotlin
-// 在插件 onEnable 中注册
-permissionRegistry.register(
-    PermissionDeclaration(
-        node = "myplugin.use",
-        description = "允许使用 myplugin 基础功能",
-        defaultValue = true,  // 默认所有人可用
-    )
-)
-```
-
-### ConsoleCommandSource
-
-控制台命令源（`ConsoleCommandSource`）的 `hasPermission` 始终返回 `true`，无需额外配置。
-
-## 上下文系统（ContextSet）
-
-`ContextSet` 是 LuckPerms 风格的键值对集合，用于限定权限节点的生效范围。
-
-### 自动派生的上下文
-
-`MessageCommandSource` 会根据消息事件自动派生 `defaultContext`：
-
-| 上下文键 | 值 | 说明 |
-|----------|-----|------|
-| `bot` | Bot 账号 ID（如 `"999"`） | 标识消息来自哪个 Bot |
-| `channel` | `"group"` / `"private"` / `"console"` | 消息渠道类型 |
-| `qq-group` | 群号（如 `"12345"`） | 仅群消息时存在 |
-
-### 上下文合并规则
-
-调用 `hasPermission(node, ctx)` 时，显式传入的 `ctx` 会与 `defaultContext` 合并：
-- 相同 key 时，用户传入的值覆盖默认值
-- 不同 key 取并集
-
-```kotlin
-// 默认上下文已包含 bot=999, channel=group, qq-group=12345
-// 显式传入会覆盖 channel，并添加 custom
-source.hasPermission(
-    "some.node",
-    ContextSet.EMPTY.with("channel", "override").with("custom", "x")
-)
-// 最终查询上下文: bot=999, channel=override, qq-group=12345, custom=x
-```
-
-### 在 LuckPerms 中配置带上下文的权限
+`/perm` 统一替代旧的 `/lp` 与 `/perms`：
 
 ```
-/lp user <qq> permission set some.node true channel=group
-/lp user <qq> permission set some.node true qq-group=12345
+/perm                                       帮助
+/perm check <节点> [目标] [-here|-g 群号]     解释判定（目标缺省 = 自己）
+/perm nodes [前缀]                           列出插件声明的节点
+
+/perm user <目标> info [-here|-g 群号]
+/perm user <目标> set <节点> [true|false] [-here|-g 群号] [-t 时长]
+/perm user <目标> unset <节点> [-here|-g 群号]
+/perm user <目标> parent add|remove <组> [-here|-g 群号] [-t 时长]
+
+/perm group list
+/perm group <组> info | <组> create [显示名] | <组> delete
+/perm group <组> set|unset <节点> [true|false] [-here|-g 群号] [-t 时长]
+/perm group <组> parent add|remove <父组> [-t 时长]
+/perm group <组> weight <整数>
 ```
 
-这样可以实现"某权限仅在特定群生效"等精细控制。
+- `-here` = 当前群（私聊/控制台不可用，会提示改用 `-g`）；`-g <群号>` = 指定群；都不给 = 全局；
+  两个同时给会报错。`-t` 支持 `30s` / `10m` / `2h` / `7d` / `1h30m`，到期自动失效。
+- 权限：`xkbot.perm.view`（check / nodes / info / group list）与 `xkbot.perm.manage`（其余写操作），
+  默认都拒绝；控制台与超级管理员天然通过。`manage` 等同于管理员，**不做「不能给自己提权」限制**。
 
-## LuckPerms 集成
-
-XkBot 使用 LuckPerms 作为生产环境的权限后端，通过 `LuckPermsPermissionProvider` 实现。
-
-### 能力支持
-
-| 能力 | 状态 |
-|------|------|
-| `GROUPS` | ✅ 支持（LP runtime attach 后） |
-| `INHERITANCE` | ✅ 支持 |
-| `CONTEXTS` | ✅ 支持 |
-| `META` | ❌ 尚未桥接 |
-| `TEMPORARY_NODES` | ❌ 尚未暴露 |
-| `TRACKS` | ❌ 尚未包装 |
-| `WEB_EDITOR` | ❌ 尚未挂入 |
-
-### 事件桥接
-
-LP 的 `NodeAddEvent` / `NodeRemoveEvent` / `NodeClearEvent` 会自动桥接到框架 `EventBus`，发布为 `LuckPermsNodeMutateEvent`。插件可订阅该事件而无需直接依赖 LP API：
-
-```kotlin
-eventBus.subscribe<LuckPermsNodeMutateEvent> { event ->
-    logger.info("权限变更: ${event.changeKind} target=${event.targetIdentifier}")
-}
-```
-
-### 安装与配置
-
-详细的 LuckPerms 环境搭建步骤请参阅 [LuckPerms 接入指南](luckperms-setup.md)。
-
-简要流程：
-
-1. 初始化 submodule 并运行 setup 脚本发布 LP 到本地 Maven
-2. 在 `config.conf` 中设置 `permission.provider = luckperms`
-3. 首次启动时 LP 会自动下载传递依赖到 `data/luckperms/libs/`
-
-配置切换：
+## 配置
 
 ```hocon
-permission {
-    provider = luckperms   # 生产环境
-    # provider = noop      # 开发/测试环境
+xkbot {
+  permission {
+    provider = "xkperm"        # 可选 "noop"
+    superusers = [10001, 10002]
+    insufficient-message = "权限不足。"
+  }
 }
 ```
 
-## 内置权限节点列表
+- 老配置写 `provider = "luckperms"` 时按 `xkperm` 处理并打一条警告——数据不会自动迁移，
+  需要在新系统里重新授权（旧的 LP 数据目录可以手动删掉）。
+- `provider = "noop"`：所有判定只按插件声明的默认值，且无法写入/管理。
 
-| 节点 | 默认值 | 说明 |
-|------|--------|------|
-| `xkbot.plugin` | — | 允许使用 `/plugin` 命令（list / load / unload / reload） |
-| `xkbot.lp` | — | 允许使用 `/lp` 命令（LuckPerms 管理） |
-| `xkbot.web.admin` | — | 允许使用 `/web` 命令管理 Web 控制台 IP 白名单（allow / list / remove；仅控制台与私聊，群聊禁用） |
-| `cooldown.bypass.<name>` | — | 豁免指定具名冷却规则 |
-| `cooldown.bypass.*` | — | 豁免所有匿名冷却规则（name 以 `anon-` 开头的规则） |
+## 存储
 
-> 插件自行注册的权限节点不在此列出。可通过 `PermissionRegistry.all()` 在运行时查询所有已注册节点。
+三张表（`xkperm_group` / `xkperm_node` / `xkperm_parent`），启动时 `SchemaUtils.create` 建表。
+**只建不改**：以后加列必须走 Flyway 迁移，不要改现有列定义。
 
-## Noop Provider 行为
+Provider 的运行方式：读走不可变快照（无锁）+ 判定缓存（约 1 万条）；写用互斥锁串行 →
+写库 → 重建快照 → 清缓存 → 广播 `PermissionChangedEvent`。过期授权由两张保险处理
+（快照到期时刻触发重建 + Resolver 内部再判一次），另有 janitor 每 10 分钟清理过期行。
 
-当 `permission.provider = noop` 或 LuckPerms attach 失败时，框架回退到内置的 `NoopPermissionProvider`：
+## 插件开发者须知
 
-| 操作 | 行为 |
-|------|------|
-| `check(subject, node, ctx)` | 始终返回 `Tristate.UNDEFINED` |
-| `setNode(...)` | 抛出 `UnsupportedOperationException` |
-| `supports(任何能力)` | 返回 `false` |
+- `event.hasPermission(node)` 现在带群作用域与群身份：群消息里自动带 `qq-group` 与 `qq-role`，
+  私聊只有 `channel=private`。以前插件侧一律按 `UserSubject(senderId)` 且上下文为空的问题已修。
+- 想声明节点（出现在 `/perm nodes` 与 Web 列表里）：在 `xkbot-plugin.json` 的 `permissions`
+  数组里写 `{ "node": "samples.echo.ping", "description": "允许 /ping", "default": false }`，
+  加载时自动注册进 `PermissionRegistry`；没声明的节点 `UNDEFINED` 时按拒绝处理。
 
-**实际效果**：所有权限判定完全依赖 `PermissionRegistry` 中声明的 `defaultValue`：
-- 声明了 `defaultValue = true` 的节点 → 所有人可用
-- 声明了 `defaultValue = false` 或未声明的节点 → 所有人不可用
-- 无法通过命令动态授权/撤权
+- 想在权限变更时做缓存失效：订阅 `PermissionChangedEvent`。
+- `LuckPermsBridgeEvent` / `LuckPermsNodeMutateEvent` 仅为二进制兼容保留，**不会再被发布**。
 
-启动时框架会输出警告日志：
+## Web 控制台
 
-```
-[WARN] 权限提供者为 noop: 所有需要权限的命令仅依据声明的默认值生效，
-且无法 setPermission；生产环境请把 permission.provider 切换到 luckperms 或注册自定义 provider
-```
-
-## 自定义 Provider
-
-实现 `PermissionProvider` 接口并在插件 `onLoad` 阶段注册：
-
-```kotlin
-class MyPermissionProvider : PermissionProvider {
-    override val id = "my-provider"
-    override val displayName = "My Custom Provider"
-
-    override suspend fun start(env: ProviderEnv) {
-        // 初始化存储连接等
-    }
-
-    override suspend fun stop() {
-        // 清理资源
-    }
-
-    override suspend fun check(subject: PermissionSubject, node: String, ctx: ContextSet): Tristate {
-        // 自定义查询逻辑
-        return Tristate.UNDEFINED
-    }
-
-    override suspend fun setNode(subject: PermissionSubject, node: String, value: Tristate, ctx: ContextSet) {
-        // 自定义写入逻辑
-    }
-}
-
-// 注册
-permissionManager.register(MyPermissionProvider())
-```
-
-然后在配置中激活：
-
-```hocon
-permission {
-    provider = my-provider
-}
-```
+权限页（`/permissions`）提供：按 QQ 查询节点与继承、添加上下文（全局/指定群）与有效期的节点、
+组的增删改与权重、继承关系图、以及「判定测试」面板。接口见
+[web-ui-v2/API-CONTRACT.md](web-ui-v2/API-CONTRACT.md) 的「权限扩展」一节。

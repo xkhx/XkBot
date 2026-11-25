@@ -15,7 +15,7 @@ const ORPHAN_FAILURE = { id: null, file: "legacy-tools-0.1.jar", reason: "缺少
 const WITH_CONFIG = new Set(["signin", "wordbank", "echo", "gacha"]);
 
 export const governanceExt: MockExt = ({ req, me, write, body: b, seg, json, needAdmin, audit }) => {
-  /* 权限：用户概要（主组）。模拟 LuckPerms parents-by-weight：无条件直接父组中权重最高者，没有父组时为 default。
+  /* 权限：用户概要（主组）。模拟「全局直接父组中权重最高者」，没有父组时为 default。
      qq 以 4 结尾时返回 null，用来演示前端的本地推算回退。 */
   if (seg[0] === "permissions" && seg[1] === "users" && seg.length === 3 && !write) {
     const qq = Number(seg[2]);

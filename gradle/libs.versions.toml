@@ -16,11 +16,6 @@ config-hocon          = "1.4.5"
 # 命令
 brigadier             = "1.3.10"
 
-# 权限：LuckPerms（通过 git submodule + publishToMavenLocal 接入；详见
-# scripts/setup-luckperms.cmd 与 docs/luckperms-setup.md）
-luckperms-api         = "5.5"
-luckperms-common      = "5.5-SNAPSHOT"
-
 # 日志
 slf4j                 = "2.0.17"
 logback               = "1.5.18"
@@ -107,11 +102,6 @@ typesafe-config                     = { module = "com.typesafe:config",         
 
 # 命令
 brigadier                           = { module = "com.mojang:brigadier",                                    version.ref = "brigadier" }
-
-# 权限（LP；mavenLocal）
-luckperms-api                       = { module = "net.luckperms:api",                                 version.ref = "luckperms-api" }
-luckperms-common                    = { module = "me.lucko.luckperms:common",                         version.ref = "luckperms-common" }
-luckperms-common-loader-utils       = { module = "me.lucko.luckperms:common-loader-utils",            version.ref = "luckperms-common" }
 
 # 日志
 slf4j-api                           = { module = "org.slf4j:slf4j-api",                                     version.ref = "slf4j" }

@@ -52,7 +52,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 public object BootstrapMain {
 
-    /** 框架版本号。LP / 日志 / 插件 API 等多处引用。 */
+    /** 框架版本号。日志 / 插件 API 等多处引用。 */
     public const val VERSION: String = "1.3.1"
 
     private val logger = LoggerFactory.getLogger(BootstrapMain::class.java)
@@ -268,7 +268,7 @@ public object BootstrapMain {
         private var jlineReader: JLineConsoleReader? = null
         private var pluginCommandHandle: AutoCloseable? = null
         private var statusCommandHandle: AutoCloseable? = null
-        private var lpCommandHandle: AutoCloseable? = null
+        private var permCommandHandle: AutoCloseable? = null
         private var webCommandHandle: AutoCloseable? = null
         private var webConsoleServer: top.zoyn.xkbot.web.WebConsoleServer? = null
         /** Web 控制台 IP 白名单存储；webConsole 启用时构造，供 /web 命令操作。 */
@@ -335,19 +335,30 @@ public object BootstrapMain {
             this.qqIdMapper = qqIdMapper
             context.services.registerService<top.zoyn.xkbot.api.qqbot.QqOfficialIds>(qqIdMapper)
 
-            // 3. 权限: 注册 LP 占位 + ServiceLoader 发现 + 激活
-            permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())
+            // 3. 权限: 注册内置 xkperm + ServiceLoader 发现 + 激活
+            permissionManager.register(
+                top.zoyn.xkbot.permission.xkperm.XkPermProvider(storage.dataSource()),
+            )
             permissionManager.discoverFromServiceLoader(this.javaClass.classLoader)
-            val providerId = config.permission.provider
+            val configuredProviderId = config.permission.provider
+            // LuckPerms 已移除：老配置写 luckperms 时按 xkperm 处理，并提示改配置
+            val providerId = if (configuredProviderId.equals("luckperms", ignoreCase = true)) {
+                logger.warn(
+                    "LuckPerms 已移除，permission.provider={} 按 xkperm 处理；请把配置改成 provider = \"xkperm\"",
+                    configuredProviderId,
+                )
+                "xkperm"
+            } else {
+                configuredProviderId
+            }
             if (providerId == "noop") {
                 logger.warn(
                     "权限提供者为 noop: 所有需要权限的命令仅依据声明的默认值生效，" +
-                        "且无法 setPermission；生产环境请把 permission.provider 切换到 luckperms " +
-                        "或注册自定义 provider"
+                        "且无法 setPermission；生产环境请把 permission.provider 切换到 xkperm",
                 )
             }
             try {
-                // 提前从注册中心查 provider 实例，拿到正确的 logTag（LP -> "LuckPerms"，
+                // 提前从注册中心查 provider 实例，拿到正确的 logTag（xkperm -> "XkPerm"，
                 // 兜底是 id 首字母大写）。activate 之前 logger 已创建，符合"启动期日志格式
                 // 一开始就稳定"的预期。
                 val providerLogTag = permissionManager.list().firstOrNull { it.id == providerId }?.logTag
@@ -355,8 +366,7 @@ public object BootstrapMain {
                 val env = DefaultProviderEnv(
                     dataDirectory = Paths.get("data"),
                     configSnapshot = mapOf(
-                        "storageMethod" to config.permission.luckperms.storageMethod,
-                        "autoDownloadDeps" to config.permission.luckperms.autoDownloadDeps,
+                        "superusers" to config.permission.superusers,
                         "frameworkVersion" to VERSION,
                     ),
                     logger = LoggerFactory.getLogger("Permission.$providerLogTag"),
@@ -371,16 +381,6 @@ public object BootstrapMain {
                     providerId,
                     t.message,
                 )
-                // LP attach 抛 IllegalStateException 多半是 framework/ 里没 LP common.jar——
-                // 给新手一条具体的修复指引，免得对着冷冰冰的报错抓瞎。
-                if (providerId == "luckperms" && t is IllegalStateException) {
-                    logger.error(
-                        "LuckPerms 启用步骤: (1) 在主仓执行 git submodule update --init " +
-                            "(2) 跑 scripts/setup-luckperms.cmd（Windows）或 bash scripts/setup-luckperms.sh（Unix）" +
-                            "把 LP 三个 jar 发到 ~/.m2 (3) 重跑 gradlew assembleRuntime " +
-                            "(4) 重启 run-xkbot；详见 docs/luckperms-setup.md。"
-                    )
-                }
                 val env = DefaultProviderEnv(
                     dataDirectory = Paths.get("data"),
                     configSnapshot = emptyMap(),
@@ -392,18 +392,7 @@ public object BootstrapMain {
                 permissionManager.activate("noop", env)
             }
 
-            // 3.5 注册 /lp 命令到框架 dispatcher（仅当 LP 成功 attach）
-            val activeProvider = permissionManager.active()
-            if (activeProvider is top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider) {
-                val lpRuntimeLogger = LoggerFactory.getLogger("LuckPerms.Runtime")
-                val handler = activeProvider.createCommandHandler(permissionManager.service)
-                if (handler != null) {
-                    lpCommandHandle = handler.registerOn(commandRegistry)
-                    lpRuntimeLogger.info("LuckPerms /lp 命令已注册到 framework dispatcher")
-                } else {
-                    lpRuntimeLogger.warn("LuckPerms 未成功 attach（runtime=null），/lp 命令未注册；权限查询将退化到 noop")
-                }
-            }
+            // 3.5 权限管理命令 /perm 在步骤 7 与控制台命令一起注册
 
             // 4. 命令系统: 监听消息事件
             messageDispatcher = MessageDispatcher(
@@ -939,7 +928,7 @@ public object BootstrapMain {
                     )
                     result
                 }
-                val luckPermsService = buildLuckPermsService(auditLogService)
+                val permissionService = buildPermissionWebService(auditLogService)
                 // 账号 / 会话存储：复用 storage 的主 H2 DataSource；首启用 adminToken 迁移
                 // （非 'change-me' 时 admin 账号密码 = 原 token；否则随机生成并日志显眼打印）
                 val accountStore = top.zoyn.xkbot.web.account.AccountStore(
@@ -980,9 +969,8 @@ public object BootstrapMain {
                         top.zoyn.xkbot.web.overview.PermissionState(
                             configured = config.permission.provider,
                             active = active?.id ?: "noop",
-                            // LP 激活且 /lp 命令已注册（runtime attach 成功）才算已连接
-                            available = active is top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider &&
-                                lpCommandHandle != null,
+                            // admin 非 null 才支持完整的 Web 权限管理（xkperm 恒有）
+                            available = active?.admin() != null,
                         )
                     },
                 )
@@ -1002,7 +990,7 @@ public object BootstrapMain {
                     groupService = groupService,
                     commandExecService = commandExecService,
                     auditLogService = auditLogService,
-                    luckPermsService = luckPermsService,
+                    permissionWebService = permissionService,
                     ipAllowStore = allowStore,
                     auditPersistence = auditPersistence,
                     addressResolver = addressResolver,
@@ -1038,15 +1026,15 @@ public object BootstrapMain {
             statusCommandHandle = commandRegistry.register(
                 ConsoleBuiltinCommands.status { buildStatusText() }
             )
-            commandRegistry.register(
-                ConsoleBuiltinCommands.perms(
-                    allPermissions = { permissionRegistry.all() },
-                    checkPermission = { userId, node ->
-                        permissionManager.service.hasPermission(
-                            top.zoyn.xkbot.api.permission.UserSubject(userId), node
-                        )
-                    },
-                )
+            // /perm 命令：权限管理（xkperm 的 admin；noop 时只能看不能改）
+            top.zoyn.xkbot.console.PermCommand.declarations().forEach(permissionRegistry::register)
+            val permAdmin = permissionManager.active()?.admin()
+            permCommandHandle = commandRegistry.register(
+                if (permAdmin != null) {
+                    top.zoyn.xkbot.console.PermCommand.build(permAdmin, permissionRegistry)
+                } else {
+                    top.zoyn.xkbot.console.PermCommand.buildUnsupported()
+                }
             )
             // /qqid 命令：查询官方 Bot 的 openid ↔ 数字 ID 映射（仅控制台来源可用）
             qqCommandHandle = commandRegistry.register(
@@ -1242,7 +1230,7 @@ public object BootstrapMain {
             auditLogServiceRef.set(null)
             pluginCommandHandle?.runCatching { close() }
             statusCommandHandle?.runCatching { close() }
-            lpCommandHandle?.runCatching { close() }
+            permCommandHandle?.runCatching { close() }
             webCommandHandle?.runCatching { close() }
             overviewWiring.runCatching { close() }
             pluginManager?.disableAll()
@@ -1378,8 +1366,8 @@ public object BootstrapMain {
                     record.nickname?.takeIf { it.isNotEmpty() }?.let { append("昵称: ").append(it).append('\n') }
                     append("首次出现: ").append(formatEpochMillis(record.firstSeen)).append('\n')
                     append("最后出现: ").append(formatEpochMillis(record.lastSeen)).append('\n')
-                    append("授权示例: lp user ").append(record.mappedId)
-                        .append(" permission set <权限节点> true")
+                    append("授权示例: /perm user ").append(record.mappedId)
+                        .append(" node set <权限节点> true")
                 }
             }
         }
@@ -1576,209 +1564,333 @@ public object BootstrapMain {
         /**
          * 构造 Web 控制台权限管理服务。
          *
-         * 仅当激活的 provider 是 [top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider]
-         * 时挂载完整 lambda；否则只暴露 status（available=false），写操作走 service 兜底返回失败。
+         * 激活的 provider 提供 [top.zoyn.xkbot.api.permission.PermissionAdmin] 时挂载完整
+         * lambda；否则只暴露 status（available=false），写操作走 service 兜底返回失败。
          *
-         * 写操作（setUserNode / setGroupNode）会埋审计：`permission.user.<set|unset>` /
-         * `permission.group.<set|unset>`。
+         * 写操作会埋审计：`permission.user.<set|unset|inherit.add|inherit.remove>` /
+         * `permission.group.<...>`。
          */
-        private fun buildLuckPermsService(
+        private fun buildPermissionWebService(
             auditLogService: top.zoyn.xkbot.web.service.AuditLogService,
-        ): top.zoyn.xkbot.web.service.LuckPermsService {
+        ): top.zoyn.xkbot.web.service.PermissionWebService {
             val active = permissionManager.active()
-            val lp = active as? top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider
+            val admin = active?.admin()
 
             val statusProvider = {
                 top.zoyn.xkbot.web.service.PermissionStatusDto(
                     provider = active?.id ?: "noop",
-                    available = lp != null,
+                    available = admin != null,
                 )
             }
 
-            if (lp == null) {
-                return top.zoyn.xkbot.web.service.LuckPermsService(statusProvider = statusProvider)
+            if (admin == null) {
+                return top.zoyn.xkbot.web.service.PermissionWebService(statusProvider = statusProvider)
             }
 
-            return top.zoyn.xkbot.web.service.LuckPermsService(
+            return top.zoyn.xkbot.web.service.PermissionWebService(
                 statusProvider = statusProvider,
                 listUserNodesAction = { qq ->
-                    lp.listUserNodes(top.zoyn.xkbot.api.permission.UserSubject(qq))
-                        .map { row -> nodeRowToDto(row) }
+                    admin.listNodes(top.zoyn.xkbot.api.permission.Holder.User(qq)).map { it.toDto() }
                 },
                 listGroupsAction = {
-                    lp.groups().map { g ->
+                    admin.groups().map { g ->
                         top.zoyn.xkbot.web.service.PermissionGroupDto(
-                            name = g.name, displayName = g.displayName, weight = g.weight,
+                            name = g.name,
+                            displayName = g.displayName,
+                            weight = g.weight,
+                            builtin = g.builtin,
                         )
                     }
                 },
-                listGroupNodesAction = { name ->
-                    lp.listGroupNodes(name).map { row -> nodeRowToDto(row) }
+                listGroupNodesAction = { groupName ->
+                    admin.listNodes(top.zoyn.xkbot.api.permission.Holder.Group(groupName)).map { it.toDto() }
                 },
                 setUserNodeAction = { qq, req ->
-                    val tristate = parseTristate(req.value)
-                    val auditType = if (tristate == top.zoyn.xkbot.api.permission.Tristate.UNDEFINED) {
-                        "permission.user.unset"
-                    } else {
-                        "permission.user.set"
-                    }
-                    val target = "qq=$qq node=${req.node}"
-                    val result = try {
-                        lp.setNode(
-                            top.zoyn.xkbot.api.permission.UserSubject(qq),
-                            req.node,
-                            tristate,
-                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
-                        )
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = true,
-                            message = "已${actionVerb(tristate)}：$target",
-                        )
-                    } catch (t: Throwable) {
-                        logger.warn("Web setUserNode 失败 qq={} node={} value={}", qq, req.node, req.value, t)
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = false,
-                            message = "操作失败: ${t.message ?: t::class.simpleName}",
-                        )
-                    }
-                    auditLogService.record(
-                        source = "web",
-                        type = auditType,
-                        target = "$target value=${req.value} ctx=${req.contexts}",
-                        ok = result.ok,
-                        message = result.message,
+                    setNodeWithAudit(
+                        admin = admin,
+                        holder = top.zoyn.xkbot.api.permission.Holder.User(qq),
+                        req = req,
+                        auditPrefix = "permission.user",
+                        auditLogService = auditLogService,
                     )
-                    result
                 },
                 setGroupNodeAction = { groupName, req ->
-                    val tristate = parseTristate(req.value)
-                    val auditType = if (tristate == top.zoyn.xkbot.api.permission.Tristate.UNDEFINED) {
-                        "permission.group.unset"
-                    } else {
-                        "permission.group.set"
-                    }
-                    val target = "group=$groupName node=${req.node}"
-                    val result = try {
-                        lp.setGroupNode(
-                            groupName,
-                            req.node,
-                            tristate,
-                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
-                        )
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = true,
-                            message = "已${actionVerb(tristate)}：$target",
-                        )
-                    } catch (t: IllegalArgumentException) {
-                        top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "找不到组")
-                    } catch (t: Throwable) {
-                        logger.warn("Web setGroupNode 失败 group={} node={} value={}", groupName, req.node, req.value, t)
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = false,
-                            message = "操作失败: ${t.message ?: t::class.simpleName}",
-                        )
-                    }
-                    auditLogService.record(
-                        source = "web",
-                        type = auditType,
-                        target = "$target value=${req.value} ctx=${req.contexts}",
-                        ok = result.ok,
-                        message = result.message,
+                    setNodeWithAudit(
+                        admin = admin,
+                        holder = top.zoyn.xkbot.api.permission.Holder.Group(groupName),
+                        req = req,
+                        auditPrefix = "permission.group",
+                        auditLogService = auditLogService,
                     )
-                    result
                 },
                 listUserInheritanceAction = { qq ->
-                    lp.listUserInheritance(top.zoyn.xkbot.api.permission.UserSubject(qq))
-                        .map { row -> inheritanceRowToDto(row) }
+                    admin.listParents(top.zoyn.xkbot.api.permission.Holder.User(qq)).map { it.toDto() }
                 },
                 listGroupInheritanceAction = { groupName ->
-                    lp.listGroupInheritance(groupName).map { row -> inheritanceRowToDto(row) }
+                    admin.listParents(top.zoyn.xkbot.api.permission.Holder.Group(groupName)).map { it.toDto() }
                 },
                 setUserInheritanceAction = { qq, req ->
-                    val auditType = if (req.add) "permission.user.inherit.add" else "permission.user.inherit.remove"
-                    val target = "qq=$qq parent=${req.parent}"
-                    val result = try {
-                        lp.setUserInheritance(
-                            top.zoyn.xkbot.api.permission.UserSubject(qq),
-                            req.parent,
-                            req.add,
-                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
-                        )
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = true,
-                            message = if (req.add) "已加入父组：$target" else "已解除继承：$target",
-                        )
-                    } catch (t: IllegalArgumentException) {
-                        top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "参数错误")
-                    } catch (t: Throwable) {
-                        logger.warn("Web setUserInheritance 失败 qq={} parent={} add={}", qq, req.parent, req.add, t)
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = false,
-                            message = "操作失败: ${t.message ?: t::class.simpleName}",
-                        )
-                    }
-                    auditLogService.record(
-                        source = "web",
-                        type = auditType,
-                        target = "$target ctx=${req.contexts}",
-                        ok = result.ok,
-                        message = result.message,
+                    setInheritanceWithAudit(
+                        admin = admin,
+                        holder = top.zoyn.xkbot.api.permission.Holder.User(qq),
+                        req = req,
+                        auditPrefix = "permission.user",
+                        auditLogService = auditLogService,
                     )
-                    result
                 },
                 setGroupInheritanceAction = { childGroup, req ->
-                    val auditType = if (req.add) "permission.group.inherit.add" else "permission.group.inherit.remove"
-                    val target = "child=$childGroup parent=${req.parent}"
-                    val result = try {
-                        lp.setGroupInheritance(
-                            childGroup,
-                            req.parent,
-                            req.add,
-                            top.zoyn.xkbot.api.permission.ContextSet(req.contexts.entries.map { it.key to it.value }.toSet()),
-                        )
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = true,
-                            message = if (req.add) "已加入父组：$target" else "已解除继承：$target",
-                        )
-                    } catch (t: IllegalArgumentException) {
-                        top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "参数错误")
-                    } catch (t: Throwable) {
-                        logger.warn("Web setGroupInheritance 失败 child={} parent={} add={}", childGroup, req.parent, req.add, t)
-                        top.zoyn.xkbot.web.service.PermissionActionResult(
-                            ok = false,
-                            message = "操作失败: ${t.message ?: t::class.simpleName}",
-                        )
-                    }
-                    auditLogService.record(
-                        source = "web",
-                        type = auditType,
-                        target = "$target ctx=${req.contexts}",
-                        ok = result.ok,
-                        message = result.message,
+                    setInheritanceWithAudit(
+                        admin = admin,
+                        holder = top.zoyn.xkbot.api.permission.Holder.Group(childGroup),
+                        req = req,
+                        auditPrefix = "permission.group",
+                        auditLogService = auditLogService,
                     )
-                    result
                 },
+                // xkperm 没有 LP 的「主组」概念：取用户全局加入的组里权重最高的一个
                 getUserPrimaryGroupAction = { qq ->
-                    // provider 内部已兜底：取不到 / 调用失败返回 null 并记 warn
-                    lp.getUserPrimaryGroup(top.zoyn.xkbot.api.permission.UserSubject(qq))
+                    val weights = admin.groups().associate { it.name to it.weight }
+                    admin.listParents(top.zoyn.xkbot.api.permission.Holder.User(qq), top.zoyn.xkbot.api.permission.PermScope.Global)
+                        .mapNotNull { parent -> weights[parent.group]?.let { parent.group to it } }
+                        .maxByOrNull { it.second }
+                        ?.first
+                        ?: "default"
+                },
+                createGroupAction = { req ->
+                    groupActionResult(
+                        auditLogService = auditLogService,
+                        auditType = "permission.group.create",
+                        auditTarget = "group=${req.name} display=${req.displayName ?: req.name} weight=${req.weight ?: 0}",
+                    ) {
+                        admin.createGroup(req.name, req.displayName ?: req.name, req.weight ?: 0)
+                        "已创建权限组：${req.name}"
+                    }
+                },
+                updateGroupAction = { name, req ->
+                    groupActionResult(
+                        auditLogService = auditLogService,
+                        auditType = "permission.group.update",
+                        auditTarget = "group=$name display=${req.displayName} weight=${req.weight}",
+                    ) {
+                        admin.updateGroup(name, req.displayName, req.weight)
+                        "已更新权限组：$name"
+                    }
+                },
+                deleteGroupAction = { name ->
+                    groupActionResult(
+                        auditLogService = auditLogService,
+                        auditType = "permission.group.delete",
+                        auditTarget = "group=$name",
+                    ) {
+                        admin.deleteGroup(name)
+                        "已删除权限组：$name"
+                    }
+                },
+                groupMembersAction = { name ->
+                    admin.members(name).map { it.toDto() }
+                },
+                checkAction = { req ->
+                    val role = when (req.role?.lowercase()) {
+                        "owner" -> top.zoyn.xkbot.api.permission.GroupRole.OWNER
+                        "admin" -> top.zoyn.xkbot.api.permission.GroupRole.ADMIN
+                        else -> if (req.groupId != null) {
+                            top.zoyn.xkbot.api.permission.GroupRole.MEMBER
+                        } else {
+                            top.zoyn.xkbot.api.permission.GroupRole.UNKNOWN
+                        }
+                    }
+                    val trace = admin.explain(req.qq, req.groupId, role, req.node)
+                    val fallback = permissionRegistry.defaultValue(trace.node) ?: false
+                    top.zoyn.xkbot.web.service.CheckResultDto(
+                        node = trace.node,
+                        result = trace.result.name,
+                        finalAllowed = when (trace.result) {
+                            top.zoyn.xkbot.api.permission.Tristate.TRUE -> true
+                            top.zoyn.xkbot.api.permission.Tristate.FALSE -> false
+                            top.zoyn.xkbot.api.permission.Tristate.UNDEFINED -> fallback
+                        },
+                        superuser = trace.superuser,
+                        decidedBy = trace.decidedBy?.toCandidateDto(),
+                        candidates = trace.candidates.map { it.toCandidateDto() },
+                    )
                 },
             )
         }
 
-        private fun nodeRowToDto(
-            row: top.zoyn.xkbot.permission.luckperms.NodeRow,
-        ): top.zoyn.xkbot.web.service.NodeRowDto =
+        /** 组管理的统一包装：审计 `permission.group.<action>`，异常转 ok=false。 */
+        private suspend fun groupActionResult(
+            auditLogService: top.zoyn.xkbot.web.service.AuditLogService,
+            auditType: String,
+            auditTarget: String,
+            block: suspend () -> String,
+        ): top.zoyn.xkbot.web.service.PermissionActionResult {
+            val result = try {
+                top.zoyn.xkbot.web.service.PermissionActionResult(ok = true, message = block())
+            } catch (t: top.zoyn.xkbot.api.permission.PermissionAdminException) {
+                top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "参数错误")
+            } catch (t: Throwable) {
+                logger.warn("Web {} 失败", auditType, t)
+                top.zoyn.xkbot.web.service.PermissionActionResult(
+                    ok = false,
+                    message = "操作失败: ${t.message ?: t::class.simpleName}",
+                )
+            }
+            auditLogService.record(
+                source = "web",
+                type = auditType,
+                target = auditTarget,
+                ok = result.ok,
+                message = result.message,
+            )
+            return result
+        }
+
+        private fun top.zoyn.xkbot.api.permission.TraceHit.toCandidateDto():
+            top.zoyn.xkbot.web.service.CheckCandidateDto =
+            top.zoyn.xkbot.web.service.CheckCandidateDto(
+                layer = layer.name,
+                holder = holderLabel(holder),
+                scope = when (val s = scope) {
+                    top.zoyn.xkbot.api.permission.PermScope.Global -> "全局"
+                    is top.zoyn.xkbot.api.permission.PermScope.QqGroup -> "群 ${s.groupId}"
+                },
+                pattern = pattern,
+                value = value,
+                distance = distance,
+                via = via,
+            )
+
+        /** Web 端 `contexts` 键值 → 作用域：`qq-group` 命中即群作用域，其余按全局。 */
+        private fun scopeOf(contexts: Map<String, String>): top.zoyn.xkbot.api.permission.PermScope {
+            val groupId = contexts[top.zoyn.xkbot.api.permission.PermissionContextKeys.QQ_GROUP]
+                ?.toLongOrNull()
+            return if (groupId == null || groupId == 0L) {
+                top.zoyn.xkbot.api.permission.PermScope.Global
+            } else {
+                top.zoyn.xkbot.api.permission.PermScope.QqGroup(groupId)
+            }
+        }
+
+        private fun top.zoyn.xkbot.api.permission.PermScope.toContexts(): Map<String, String> = when (this) {
+            top.zoyn.xkbot.api.permission.PermScope.Global -> emptyMap()
+            is top.zoyn.xkbot.api.permission.PermScope.QqGroup ->
+                mapOf(top.zoyn.xkbot.api.permission.PermissionContextKeys.QQ_GROUP to groupId.toString())
+        }
+
+        private fun holderLabel(holder: top.zoyn.xkbot.api.permission.Holder): String = when (holder) {
+            is top.zoyn.xkbot.api.permission.Holder.User -> "qq=${holder.qq}"
+            is top.zoyn.xkbot.api.permission.Holder.Group -> "group=${holder.name}"
+        }
+
+        private fun top.zoyn.xkbot.api.permission.NodeEntry.toDto(): top.zoyn.xkbot.web.service.NodeRowDto =
             top.zoyn.xkbot.web.service.NodeRowDto(
-                key = row.key, value = row.value, contexts = row.contexts, expiry = row.expiry,
+                key = node,
+                value = value,
+                contexts = scope.toContexts(),
+                expiry = expiresAt,
             )
 
-        private fun inheritanceRowToDto(
-            row: top.zoyn.xkbot.permission.luckperms.InheritanceRow,
-        ): top.zoyn.xkbot.web.service.InheritanceRowDto =
+        private fun top.zoyn.xkbot.api.permission.ParentEntry.toDto(): top.zoyn.xkbot.web.service.InheritanceRowDto =
             top.zoyn.xkbot.web.service.InheritanceRowDto(
-                groupName = row.groupName, value = row.value, contexts = row.contexts,
+                groupName = group,
+                value = true,
+                contexts = scope.toContexts(),
+                expiry = expiresAt,
             )
 
+        private suspend fun setNodeWithAudit(
+            admin: top.zoyn.xkbot.api.permission.PermissionAdmin,
+            holder: top.zoyn.xkbot.api.permission.Holder,
+            req: top.zoyn.xkbot.web.service.SetNodeRequest,
+            auditPrefix: String,
+            auditLogService: top.zoyn.xkbot.web.service.AuditLogService,
+        ): top.zoyn.xkbot.web.service.PermissionActionResult {
+            val scope = scopeOf(req.contexts)
+            val value = parseTristate(req.value)
+            val auditType = if (value == top.zoyn.xkbot.api.permission.Tristate.UNDEFINED) {
+                "$auditPrefix.unset"
+            } else {
+                "$auditPrefix.set"
+            }
+            val target = "${holderLabel(holder)} node=${req.node}"
+            val result = try {
+                when (value) {
+                    top.zoyn.xkbot.api.permission.Tristate.TRUE ->
+                        admin.setNode(holder, req.node, true, scope, req.expiry)
+
+                    top.zoyn.xkbot.api.permission.Tristate.FALSE ->
+                        admin.setNode(holder, req.node, false, scope, req.expiry)
+
+                    top.zoyn.xkbot.api.permission.Tristate.UNDEFINED ->
+                        admin.unsetNode(holder, req.node, scope)
+                }
+                top.zoyn.xkbot.web.service.PermissionActionResult(
+                    ok = true,
+                    message = "已${actionVerb(value)}：$target",
+                )
+            } catch (t: top.zoyn.xkbot.api.permission.PermissionAdminException) {
+                top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "参数错误")
+            } catch (t: Throwable) {
+                logger.warn(
+                    "Web setNode 失败 holder={} node={} value={}",
+                    holderLabel(holder), req.node, req.value, t,
+                )
+                top.zoyn.xkbot.web.service.PermissionActionResult(
+                    ok = false,
+                    message = "操作失败: ${t.message ?: t::class.simpleName}",
+                )
+            }
+            auditLogService.record(
+                source = "web",
+                type = auditType,
+                target = "$target value=${req.value} ctx=${req.contexts}",
+                ok = result.ok,
+                message = result.message,
+            )
+            return result
+        }
+
+        private suspend fun setInheritanceWithAudit(
+            admin: top.zoyn.xkbot.api.permission.PermissionAdmin,
+            holder: top.zoyn.xkbot.api.permission.Holder,
+            req: top.zoyn.xkbot.web.service.SetInheritanceRequest,
+            auditPrefix: String,
+            auditLogService: top.zoyn.xkbot.web.service.AuditLogService,
+        ): top.zoyn.xkbot.web.service.PermissionActionResult {
+            val scope = scopeOf(req.contexts)
+            val auditType = if (req.add) "$auditPrefix.inherit.add" else "$auditPrefix.inherit.remove"
+            val target = "${holderLabel(holder)} parent=${req.parent}"
+            val result = try {
+                if (req.add) {
+                    admin.addParent(holder, req.parent, scope, req.expiry)
+                } else {
+                    admin.removeParent(holder, req.parent, scope)
+                }
+                top.zoyn.xkbot.web.service.PermissionActionResult(
+                    ok = true,
+                    message = if (req.add) "已加入父组：$target" else "已解除继承：$target",
+                )
+            } catch (t: top.zoyn.xkbot.api.permission.PermissionAdminException) {
+                top.zoyn.xkbot.web.service.PermissionActionResult(false, t.message ?: "参数错误")
+            } catch (t: Throwable) {
+                logger.warn(
+                    "Web setInheritance 失败 holder={} parent={} add={}",
+                    holderLabel(holder), req.parent, req.add, t,
+                )
+                top.zoyn.xkbot.web.service.PermissionActionResult(
+                    ok = false,
+                    message = "操作失败: ${t.message ?: t::class.simpleName}",
+                )
+            }
+            auditLogService.record(
+                source = "web",
+                type = auditType,
+                target = "$target ctx=${req.contexts}",
+                ok = result.ok,
+                message = result.message,
+            )
+            return result
+        }
         /** 把 Web 端 `"TRUE"/"FALSE"/"UNDEFINED"` 字符串解析为 framework Tristate。 */
         private fun parseTristate(s: String): top.zoyn.xkbot.api.permission.Tristate = when (s.uppercase()) {
             "TRUE" -> top.zoyn.xkbot.api.permission.Tristate.TRUE

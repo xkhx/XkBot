@@ -30,10 +30,7 @@ internal object ConfigDtoMapper {
             ),
             permission = top.zoyn.xkbot.web.service.PermissionDto(
                 provider = cfg.permission.provider,
-                luckperms = top.zoyn.xkbot.web.service.LuckPermsDto(
-                    storageMethod = cfg.permission.luckperms.storageMethod,
-                    autoDownloadDeps = cfg.permission.luckperms.autoDownloadDeps,
-                ),
+                superusers = cfg.permission.superusers,
                 insufficientMessage = cfg.permission.insufficientMessage,
             ),
             command = top.zoyn.xkbot.web.service.CommandDto(prefixes = cfg.command.prefixes),

@@ -307,8 +307,7 @@ public class QqBotAdapter(
         /**
          * 适配器默认的 Ktor 客户端：OkHttp 引擎 + WebSocket。
          *
-         * framework-CL 上现在只有 Ktor 带来的 OkHttp 5.x；LuckPerms 的 OkHttp 3.14.9 已由
-         * lp-CL 隔离，两者不会在同一 ClassLoader 里争抢 `okhttp3.*`。
+         * framework-CL 上只有 Ktor 带来的这一份 OkHttp，不会出现同包名两份实现互抢的情况。
          */
         public fun defaultHttpClient(): HttpClient = HttpClient(OkHttp) { install(WebSockets) }
     }

@@ -86,10 +86,9 @@ xkbot.history.keyword-max-lookback-days = 30
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `permission.provider` | String | `"noop"` | 权限提供者，可选 `noop`（无权限检查）或 `luckperms` |
+| `permission.provider` | String | `"xkperm"` | 权限提供者：`xkperm`（内置，推荐）或 `noop`（只按默认值，不可写）。旧配置写 `luckperms` 会按 `xkperm` 处理并告警 |
+| `permission.superusers` | List\<Long\> | `[]` | 超级管理员 QQ 号：判定直接放行，不查库；修改后需重启 |
 | `permission.insufficient-message` | String | `"权限不足。"` | 权限不足时返回给用户的提示消息 |
-| `permission.luckperms.storage-method` | String | `"h2"` | LuckPerms 内部存储方式，支持 `h2`、`mysql` 等 |
-| `permission.luckperms.auto-download-deps` | Boolean | `true` | 是否自动下载 LuckPerms 依赖库 |
 
 ---
 
@@ -198,12 +197,9 @@ xkbot {
   }
 
   permission {
-    provider = "luckperms"
+    provider = "xkperm"
+    superusers = []
     insufficient-message = "权限不足。"
-    luckperms {
-      storage-method = "h2"
-      auto-download-deps = true
-    }
   }
 
   command {

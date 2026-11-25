@@ -76,7 +76,7 @@ export function buildOverview(): OverviewDto {
   checks.push({ id: "latency", rule: "命令派发变慢", threshold: "P95 > 50 ms 持续 5 分钟", value: "P95 13.6 ms", triggered: false });
   checks.push({ id: "heap", rule: "JVM 堆内存", threshold: "使用率 > 85%", value: `${Math.round((heapUsedMb / heapMaxMb) * 100)}%`, triggered: false });
   checks.push({ id: "disk", rule: "磁盘剩余空间", threshold: "数据目录所在盘 < 1 GB", value: "46.3 GB", triggered: false });
-  checks.push({ id: "lp", rule: "权限后端", threshold: "LuckPerms 未连接", value: "已连接", triggered: false });
+  checks.push({ id: "lp", rule: "权限后端", threshold: "权限系统未就绪", value: "已连接", triggered: false });
   checks.push({ id: "req", rule: "待处理申请", threshold: "≥ 1 条", value: `${db.requests.length} 条`, triggered: db.requests.length > 0 });
   if (db.requests.length) attention.push({ id: "req", rule: "req", severity: "info", title: `${db.requests.length} 条申请待处理`,
     detail: [db.requests.length - reqF && `${db.requests.length - reqF} 条入群相关`, reqF && `${reqF} 条好友申请`].filter(Boolean).join(" · "),
@@ -293,10 +293,35 @@ export async function handle(req: Req, publish: Publish): Promise<Res | null> {
     return json(db.audit.filter((a) => a.type.startsWith(type) && (!qs || `${a.target} ${a.message}`.toLowerCase().includes(qs))).slice(0, limit));
   }
   if (path === "/api/logs/recent") return json(db.logs.slice(-Number(req.query.get("limit") ?? 200)));
-  /* ---- 权限（LuckPerms） ---- */
+  /* ---- 权限（内置 xkperm） ---- */
   if (seg[0] === "permissions") {
-    if (seg[1] === "status") return json({ provider: "luckperms", available: true });
-    if (seg[1] === "groups" && seg.length === 2) return json(db.lpGroups);
+    if (seg[1] === "status") return json({ provider: "xkperm", available: true });
+    if (seg[1] === "check") {
+      const node = String(b.node ?? "");
+      return json({
+        node,
+        result: "UNDEFINED",
+        finalAllowed: false,
+        superuser: false,
+        decidedBy: null,
+        candidates: [],
+      });
+    }
+    if (seg[1] === "groups" && seg.length === 2) {
+      if (!write) return json(db.lpGroups);
+      const denyC = needAdmin(); if (denyC) return denyC;
+      db.lpGroups.push({ name: String(b.name), displayName: String(b.displayName ?? b.name), weight: Number(b.weight ?? 0), builtin: false });
+      return ok("已创建权限组");
+    }
+    if (seg[1] === "groups" && seg.length === 3 && write) {
+      const denyD = needAdmin(); if (denyD) return denyD;
+      const idx = db.lpGroups.findIndex((g) => g.name === seg[2]);
+      if (idx >= 0 && db.lpGroups[idx].builtin) return json({ ok: false, message: "内置组不可删除" }, 200);
+      const next = db.lpGroups.filter((g) => g.name !== seg[2]);
+      db.lpGroups.splice(0, db.lpGroups.length, ...next);
+      return ok("已删除权限组");
+    }
+    if (seg[1] === "groups" && seg.length === 4 && seg[3] === "members") return json([]);
     const isUser = seg[1] === "users", key = isUser ? Number(seg[2]) : seg[2], what = seg[3];
     const nodes = isUser ? db.lpUserNodes : db.lpGroupNodes, parents = isUser ? db.lpUserParents : db.lpGroupParents;
     const k = key as keyof typeof nodes & keyof typeof parents;
@@ -304,11 +329,25 @@ export async function handle(req: Req, publish: Publish): Promise<Res | null> {
     const deny = needAdmin(); if (deny) return deny;
     if (what === "nodes") {
       const list = (nodes[k] ??= []).filter((n) => n.key !== b.node);
-      if (b.value !== "UNDEFINED") list.push({ key: String(b.node), value: b.value === "TRUE", contexts: (b.contexts as Record<string, string>) ?? {} });
+      if (b.value !== "UNDEFINED") {
+        list.push({
+          key: String(b.node),
+          value: b.value === "TRUE",
+          contexts: (b.contexts as Record<string, string>) ?? {},
+          expiry: (b.expiry as number | null | undefined) ?? null,
+        });
+      }
       nodes[k] = list;
     } else {
       const list = (parents[k] ??= []).filter((p) => p.groupName !== b.parent);
-      if (b.add) list.push({ groupName: String(b.parent), value: true, contexts: {} });
+      if (b.add) {
+        list.push({
+          groupName: String(b.parent),
+          value: true,
+          contexts: (b.contexts as Record<string, string>) ?? {},
+          expiry: (b.expiry as number | null | undefined) ?? null,
+        });
+      }
       parents[k] = list;
     }
     audit(me, `permission.${isUser ? "user" : "group"}.${what}`, `${isUser ? "qq" : "group"}=${key} ${String(b.node ?? b.parent)}`, true, "已写入", publish);

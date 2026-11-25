@@ -1,5 +1,60 @@
 # XkBot 变更记录
 
+## 1.3.1（权限系统重做）
+
+### 移除：LuckPerms，改为内置 `xkperm`
+
+- 删除 `permission-luckperms` 模块、LuckPerms 依赖与 `framework/luckperms-*.jar`、
+  `scripts/setup-luckperms.*`、`vendor/luckperms-upstream` 子模块、`logs/luckperms.log` 分流。
+- 配置改为：
+
+  ```hocon
+  permission {
+    provider = "xkperm"       # 可选 noop
+    superusers = [10001]      # 超级管理员 QQ，直接放行
+    insufficient-message = "权限不足。"
+  }
+  ```
+
+  老配置写 `provider = "luckperms"` 时会按 `xkperm` 处理并打一条警告。**LP 的数据不会自动迁移**，
+  需要在新系统里重新授权；旧 `data/` 下的 LP 存储目录可以手动删。
+
+### 新增：内置权限系统 `xkperm`
+
+- **概念**：`Holder`（用户 / 组）、`PermScope`（全局 / 指定群）、内置组
+  （`default` / `qq.member` / `qq.admin` / `qq.owner`）、组与用户继承、通配 `fun.*`、超级管理员。
+- **判定**：按 L1 用户本群 → L2 用户全局 → L3 组本群 → L4 组全局 → L5 身份本群 → L6 身份全局
+  → L7 default 本群 → L8 default 全局；层内比较「继承距离 → 模式具体度 → 组权重 → 并列 FALSE 胜」。
+- **存储**：三张表 `xkperm_group` / `xkperm_node` / `xkperm_parent`；读走不可变快照 + 判定缓存，
+  写串行、重建快照、广播 `PermissionChangedEvent`；过期授权双重兜底 + 每 10 分钟清理。
+- **事件**：新增 `PermissionChangedEvent`、`MessageEventPermissions`。`LuckPermsBridgeEvent` 与
+  相关类型以 `@Deprecated` 保留（老插件仍能加载，事件不再发布）。
+
+### 命令：`/perm` 取代 `/lp` 与 `/perms`
+
+```
+/perm check <节点> [目标] [-here|-g 群号]
+/perm nodes [前缀]
+/perm user <目标> info|set|unset|parent …
+/perm group list|<组> info|create|delete|set|unset|parent|weight …
+```
+
+权限节点 `xkbot.perm.view`（只读）与 `xkbot.perm.manage`（写），默认拒绝；`-t` 支持
+`30s` / `2h` / `1h30m` 这类时长。旧的 `/perms` 已删除（`/perm nodes`、`/perm check` 覆盖其功能）。
+
+### Web 控制台：权限页按新模型重做
+
+- 后端 `LuckPermsService` → `PermissionWebService`，新增组 CRUD、成员列表、判定解释接口，
+  节点/继承支持 `expiry`，`contexts` 只接受 `{"qq-group": ...}`。
+- 前端：去掉 LP 文案；节点与继承表单改成「作用域（全局/指定群）+ 有效期」；
+  权限组页支持新建、删除（内置组禁用并标「内置」）、改权重；用户页新增「判定测试」面板。
+
+### 修复：插件事件里的群作用域权限不生效
+
+插件侧 `event.hasPermission()` 之前一律构造 `UserSubject(senderId)` 且上下文为空，
+导致「仅本群生效」的授权在插件里被忽略。现在统一走 `permissionSubject()` / `permissionContext()`，
+群消息自动带 `qq-group` 与 `qq-role`。
+
 ## 1.3.1
 
 ### 新增：新版本新增的配置项会自动追加到你的 `config.conf`

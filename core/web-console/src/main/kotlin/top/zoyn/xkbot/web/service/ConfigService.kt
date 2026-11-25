@@ -44,14 +44,9 @@ public data class PoolDto(
 @Serializable
 public data class PermissionDto(
     val provider: String,
-    val luckperms: LuckPermsDto,
+    /** 超级管理员 QQ 号（绕过所有权限检查）。 */
+    val superusers: List<Long> = emptyList(),
     val insufficientMessage: String,
-)
-
-@Serializable
-public data class LuckPermsDto(
-    val storageMethod: String,
-    val autoDownloadDeps: Boolean,
 )
 
 @Serializable

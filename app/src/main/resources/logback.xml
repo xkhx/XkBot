@@ -12,8 +12,6 @@
   分流：
   - 普通运行日志    → STDOUT + logs/xkbot.log
   - 聊天消息日志    → STDOUT + logs/chat.log（独立 appender，避免污染运行日志）
-  - LuckPerms 日志  → STDOUT + logs/luckperms.log（LuckPerms.* 子 logger 全部分流，
-                       便于排查 LP 依赖下载 / plugin.enable / 运行时事件桥）
   - 协议层握手 / 帧 → DEBUG 级别可选打开（默认 INFO）
 -->
 <configuration>
@@ -66,27 +64,6 @@
     </appender>
 
     <!--
-      LuckPerms 独立日志（按日期滚动）。覆盖范围：
-      - LuckPerms              — LP 自家 plugin.enable / API 注册 / NodeMutate 等业务日志
-      - LuckPerms.Runtime      — framework 侧 LP runtime 编排（attach / close / 依赖解析编排）
-      - LuckPerms.Dependency   — DependencyManager 下载阶段切换 + 进度
-      - LuckPerms.Plugin       — BotLuckPermsBootstrap 通过 Slf4jPluginLogger 中转的 LP 自家日志
-      - LuckPerms.EventBridge  — LP → framework EventBus 桥接日志
-      文件纯文本，不带 ANSI；STDOUT 走通用 colored pattern，让用户能在控制台看到。
-    -->
-    <appender name="LUCKPERMS_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>logs/luckperms.log</file>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>logs/luckperms-%d{yyyy-MM-dd}.log</fileNamePattern>
-            <maxHistory>30</maxHistory>
-        </rollingPolicy>
-        <encoder>
-            <charset>UTF-8</charset>
-            <pattern>${FILE_PATTERN}</pattern>
-        </encoder>
-    </appender>
-
-    <!--
       Web 控制台日志收集器: 把所有日志事件镜像到内存环形缓冲（最近 200 条），
       Web 前端通过 WebSocket /ws/logs 实时拉取。
     -->
@@ -109,14 +86,9 @@
     </logger>
 
     <!--
-      LuckPerms 顶层 logger：所有 LuckPerms.* 子 logger 都通过 logback 继承挂上 STDOUT +
-      LUCKPERMS_FILE。additivity=false 阻止 LP 日志再上抛 root，避免污染 xkbot.log。
+      权限 logger：Permission.* 走 STDOUT + MEMORY，与普通日志一致（xkperm 的启动/写操作日志）。
     -->
-    <logger name="LuckPerms" level="INFO" additivity="false">
-        <appender-ref ref="STDOUT"/>
-        <appender-ref ref="LUCKPERMS_FILE"/>
-        <appender-ref ref="MEMORY"/>
-    </logger>
+    <logger name="Permission" level="INFO"/>
 
     <logger name="top.zoyn.xkbot" level="INFO"/>
     <!-- 协议层 DEBUG 级别会打印每帧上下行，仅在排查时单独打开 -->

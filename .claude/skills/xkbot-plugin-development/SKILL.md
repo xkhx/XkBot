@@ -606,7 +606,7 @@ override suspend fun onEnable() {
 - 处理器是 `suspend (WebCall) -> …`；`call.query("k")` / `queryInt` / `body<T>()`；抛 `WebBadRequestException` 返回 400。
 - `bind = "源名.路径"`，只取值不计算，要算的在数据源里算好。
 - 页面 / 小组件 id 用 `[a-z0-9-]{1,32}`，不能以 `_` 开头；数据源 / 动作名 `[A-Za-z0-9_.-]{1,64}`。不合法时启用插件直接抛 `IllegalArgumentException`。
-- `minRole` 是 Web 账号角色（`WebRole.USER` / `ADMIN` / `SUPERADMIN`），与 LuckPerms 无关。默认页面和数据源 USER、动作 ADMIN。
+- `minRole` 是 Web 账号角色（`WebRole.USER` / `ADMIN` / `SUPERADMIN`），与权限节点无关。默认页面和数据源 USER、动作 ADMIN。
 - 写节点前查 `plugin-web-pages.md` §3.4 的 Schema 节点表；图标用文档列出的名称。
 
 ### Tier 2 自定义页面

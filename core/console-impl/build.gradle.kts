@@ -19,5 +19,7 @@ dependencies {
     implementation(libs.jline.reader)
 
     testImplementation(libs.junit.jupiter)
+    // /perm 命令用真实 xkperm admin（H2）验证，不走假实现
+    testImplementation(project(":core:permission-xkperm"))
     testRuntimeOnly(libs.junit.platform.launcher)
 }

@@ -7,9 +7,11 @@ import top.zoyn.xkbot.api.event.PrivateMessageEvent
 import top.zoyn.xkbot.api.message.Message
 import top.zoyn.xkbot.api.message.MessageSegment
 import top.zoyn.xkbot.api.permission.ContextSet
+import top.zoyn.xkbot.api.permission.PermissionContextKeys
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.permission.PermissionSubject
 import top.zoyn.xkbot.api.permission.UserSubject
+import top.zoyn.xkbot.api.permission.permissionContext
 
 /**
  * 命令源。
@@ -58,7 +60,7 @@ public sealed interface CommandSource {
      * 调用 [hasPermission] 时不带 ctx 的重载会用本字段；显式传 ctx 时与本字段做并集
      * （用户 ctx 优先: 相同 key 时用户值覆盖默认值）。
      *
-     * LuckPerms 适配层据此匹配带上下文的权限节点；其它 provider 可忽略。
+     * provider 据此匹配带上下文的权限节点（xkperm 用 `qq-group` / `qq-role`）；其它实现可忽略。
      */
     public val defaultContext: ContextSet
         get() = ContextSet.EMPTY
@@ -113,13 +115,13 @@ public class MessageCommandSource(
     }
 
     private companion object {
+        /**
+         * 默认上下文：统一走 permission-api 的 [permissionContext]，保证命令侧与插件侧
+         * 看到同一组上下文键（含 `qq-role`，xkperm 判定群身份组要用）。
+         */
         private fun buildDefaultContext(bot: Bot, event: MessageEvent): ContextSet {
-            var ctx = ContextSet.EMPTY.with("bot", bot.id.toString())
-            ctx = when (event) {
-                is GroupMessageEvent -> ctx.with("channel", "group").with("qq-group", event.groupId.toString())
-                is PrivateMessageEvent -> ctx.with("channel", "private")
-            }
-            return ctx
+            val channel = if (event is GroupMessageEvent) "group" else "private"
+            return event.permissionContext().with(PermissionContextKeys.CHANNEL, channel)
         }
 
         /** 合并: base 优先放入，再用 override 覆盖同 key（保证用户显式 ctx 取胜）。 */

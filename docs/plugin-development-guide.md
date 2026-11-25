@@ -345,7 +345,7 @@ commands("ban") {
 /ban - 封禁指定用户
 /echo - 示例插件命令
 /help - 查看可用命令列表
-/lp - LuckPerms 权限管理
+/perm - 权限管理（见 docs/permission-system.md）
 /ping (p) - 测试延迟
 ```
 
@@ -589,7 +589,8 @@ val subject = event.senderSubject()
 
 ### 上下文系统（Context）
 
-框架会从消息事件**自动派生**上下文，传给 LuckPerms 做上下文匹配。插件作者不需要手动构造。
+框架会从消息事件**自动派生**上下文（`bot` / `channel` / `qq-group` / `qq-role`），插件作者不需要手动构造。
+内置 `xkperm` 只用其中的 `qq-group`（作用域）与 `qq-role`（群身份组）；其它键保留给自定义 Provider。
 
 #### 自动派生的 context key
 
@@ -598,31 +599,29 @@ val subject = event.senderSubject()
 | `bot` | Bot ID（如 `"123456789"`） | 所有消息 |
 | `channel` | `"group"` / `"private"` / `"console"` | 按来源类型 |
 | `qq-group` | 群号（如 `"987654"`） | 仅群消息 |
+| `qq-role` | `owner` / `admin` / `member` | 仅群消息（身份未知时不写入） |
 
 #### 上下文匹配示例
 
 ```bash
 # 给用户设置"仅在群 123456 有效"的权限
-/lp user 114514 permission set myplugin.vip true qq-group=123456
+/perm user 114514 set myplugin.vip true -g 123456
 
-# 用户在群 123456 发消息 → context 含 qq-group=123456 → LP 匹配成功 → 有权限
-# 用户在群 999999 发消息 → context 含 qq-group=999999 → LP 匹配失败 → 无权限
-# 用户私聊发消息 → context 不含 qq-group → LP 匹配失败 → 无权限
+# 用户在群 123456 发消息 → 命中群作用域 → 有权限
+# 用户在群 999999 发消息 → 群作用域不匹配 → 无权限
+# 用户私聊发消息 → 没有群作用域 → 只有全局授权生效
 ```
 
-#### 全局权限（不限上下文）
+#### 全局权限（不限作用域）
 
 ```bash
-# 不带 context 参数 = 全局生效
-/lp user 114514 permission set myplugin.admin true
+# 不带 -here / -g = 全局生效
+/perm user 114514 set myplugin.admin true
 ```
 
 #### 按 Bot 限定
 
-```bash
-# 仅在 Bot 123456789 上生效
-/lp user 114514 permission set myplugin.use true bot=123456789
-```
+内置 `xkperm` 不按 Bot 区分授权：同一个 QQ 号在所有 Bot 上判定结果一致。
 
 #### 在代码中手动传 context
 
@@ -637,11 +636,10 @@ context.permissionService.hasPermission(subject, "myplugin.vip", ctx)
 
 ```
 消息事件 → MessageCommandSource.buildDefaultContext()
-         → 自动填充 bot / channel / qq-group
+         → 自动填充 bot / channel / qq-group（群消息还有 qq-role）
          → hasPermission(node) 时合并到查询
-         → PermissionService → LP Provider
-         → LP QueryOptions.contextual(ImmutableContextSet)
-         → LP 按 context 匹配用户节点
+         → PermissionService → xkperm（快照 + 缓存）
+         → Resolver 按 L1..L8 分层判定（群作用域优先）
 ```
 
 ---

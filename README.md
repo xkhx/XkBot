@@ -6,7 +6,7 @@
 
 - **命令系统** — 基于 Brigadier 的 Kotlin DSL，支持中文参数、Flag 可选参数、自动帮助菜单生成
 - **插件系统** — JAR 热加载/卸载/重载，ClassLoader 隔离，依赖拓扑排序
-- **权限系统** — SPI 架构，内置 LuckPerms v5.5 完整适配
+- **权限系统** — 内置 xkperm：用户 / 组 / 继承 / 群作用域 + 有效期，`/perm` 命令与 Web 页面管理
 - **冷却系统** — 节点级 DSL，5 种作用域，3 种策略，KV 持久化，管理员豁免
 - **配置系统** — HOCON 格式，插件配置热重载，`@Config` 注解自动注入
 - **存储系统** — HikariCP + Exposed ORM + Flyway 迁移，插件 schema 隔离
@@ -44,7 +44,6 @@ api/                  API 层（command/core/permission/config/plugin/storage/we
 core/                 核心实现（brigadier/config/console/cooldown/plugin-loader/storage/web-console）
 core/web-console/ui/  Web 控制台前端（pnpm workspace，产物输出到 core/web-console/src/main/resources/web/）
 protocol/             协议层（onebot11）
-permission-luckperms/ LuckPerms 适配器
 bootstrap/            启动器（依赖下载 + ClassLoader 隔离）
 app/                  框架入口
 samples/              示例插件
@@ -61,7 +60,7 @@ docs/                 文档
 - [存储系统](docs/storage-system.md)
 - [Web 控制台](docs/web-console.md)
 - [插件 Web 页面](docs/plugin-web-pages.md)
-- [LuckPerms 安装](docs/luckperms-setup.md)
+- [权限系统](docs/permission-system.md)
 - [变更记录](docs/CHANGELOG.md)
 
 ## 技术栈
@@ -72,7 +71,6 @@ docs/                 文档
 - HikariCP + Exposed + Flyway (存储)
 - Ktor (WebSocket / Web 控制台后端)
 - React 19 + TypeScript + Vite + TanStack Router / Query + React Aria Components + CSS Modules (Web 控制台前端)
-- LuckPerms v5.5 (权限)
 - JLine (控制台)
 - Logback + Jansi (日志)
 

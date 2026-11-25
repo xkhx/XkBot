@@ -11,8 +11,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
-    // 统一使用 OkHttp 引擎。LuckPerms 的 OkHttp 3.14.9 已隔离在 lp-CL（framework/ 里不再有它），
-    // 因此这里不会与 5.x 发生包名撕裂。
+    // 统一使用 OkHttp 引擎
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.websockets)

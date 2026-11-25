@@ -101,7 +101,7 @@ export interface CommandStatsDto { totalCount: number; items: CommandStatItem[];
 /* ---------------- 配置（主配置只读镜像，敏感字段已打码） ---------------- */
 export interface ConfigDto {
   database: { driver: string; url: string; user: string; password: string; pool: { maxSize: number; idleTimeoutMillis: number } };
-  permission: { provider: string; luckperms: { storageMethod: string; autoDownloadDeps: boolean }; insufficientMessage: string };
+  permission: { provider: string; superusers: number[]; insufficientMessage: string };
   command: { prefixes: string[] };
   serialization: { binary: string };
   protocol: {
@@ -150,15 +150,60 @@ export interface AuditQuery { limit?: number; offset?: number; type?: string; q?
 
 export interface LogEvent { time: string; level: string; logger: string; message: string; thread: string }
 
-/* ---------------- 权限（LuckPerms） ---------------- */
+/* ---------------- 权限（内置 xkperm） ---------------- */
 export interface PermissionStatusDto { provider: string; available: boolean }
-export interface NodeRowDto { key: string; value: boolean; contexts: Record<string, string> }
-export interface InheritanceRowDto { groupName: string; value: boolean; contexts: Record<string, string> }
-export interface PermissionGroupDto { name: string; displayName: string; weight: number }
+/** contexts 只会出现 {"qq-group": "<群号>"} 或空对象（= 全局）；expiry 为到期毫秒，null = 永久 */
+export interface NodeRowDto {
+  key: string
+  value: boolean
+  contexts: Record<string, string>
+  expiry?: number | null
+}
+export interface InheritanceRowDto {
+  groupName: string
+  value: boolean
+  contexts: Record<string, string>
+  /** 到期时刻（Unix 毫秒）；缺省或 null 表示永久 */
+  expiry?: number | null
+}
+export interface PermissionGroupDto { name: string; displayName: string; weight: number; builtin: boolean }
 export interface PermissionActionResult { ok: boolean; message: string }
-/** value：TRUE / FALSE / UNDEFINED（= unset） */
-export interface SetNodeRequest { node: string; value: "TRUE" | "FALSE" | "UNDEFINED"; contexts?: Record<string, string> }
-export interface SetInheritanceRequest { parent: string; add: boolean; contexts?: Record<string, string> }
+/** value：TRUE / FALSE / UNDEFINED（= unset）；expiry 为到期毫秒，null/缺省 = 永久 */
+export interface SetNodeRequest {
+  node: string
+  value: "TRUE" | "FALSE" | "UNDEFINED"
+  contexts?: Record<string, string>
+  expiry?: number | null
+}
+export interface SetInheritanceRequest {
+  parent: string
+  add: boolean
+  contexts?: Record<string, string>
+  expiry?: number | null
+}
+export interface CreateGroupRequest { name: string; displayName?: string | null; weight?: number | null }
+export interface UpdateGroupRequest { displayName?: string | null; weight?: number | null }
+/** 判定解释请求：role 取 owner / admin / member */
+export interface CheckRequest { qq: number; groupId?: number | null; role?: string | null; node: string }
+export interface CheckCandidateDto {
+  layer: string
+  holder: string
+  scope: string
+  pattern: string
+  value: boolean
+  distance: number
+  via: string[]
+}
+export interface CheckResultDto {
+  node: string
+  /** provider 的原始三态：TRUE / FALSE / UNDEFINED */
+  result: string
+  /** 结合插件声明默认值后的最终结果（页面只看这个） */
+  finalAllowed: boolean
+  superuser: boolean
+  decidedBy?: CheckCandidateDto | null
+  candidates: CheckCandidateDto[]
+}
 
 /* ---------------- ★ 总览 GET /api/overview（契约 §4） ---------------- */
 export type Severity = "danger" | "warn" | "info";
@@ -230,8 +275,6 @@ export interface EventPayloads {
 }
 export type KnownTopic = keyof EventPayloads;
 
-/* ---- 权限：节点到期与用户主组 ---- */
-/** 临时节点的到期时刻（Unix 毫秒）；缺省或 null 表示永久（与 NodeRowDto 声明合并） */
-export interface NodeRowDto { expiry?: number | null }
-/** GET /api/permissions/users/{qq}：primaryGroup 为 null 表示未接入 LuckPerms 或取不到 */
+/* ---- 权限：用户主组 ---- */
+/** GET /api/permissions/users/{qq}：primaryGroup 是用户全局加入的组里权重最高的一个，没有则为 default */
 export interface PermissionUserDto { qq: number; primaryGroup: string | null }

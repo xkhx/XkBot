@@ -63,7 +63,7 @@ import top.zoyn.xkbot.web.service.ConfigService
 import top.zoyn.xkbot.web.service.CooldownService
 import top.zoyn.xkbot.web.service.GroupService
 import top.zoyn.xkbot.web.service.LogStreamService
-import top.zoyn.xkbot.web.service.LuckPermsService
+import top.zoyn.xkbot.web.service.PermissionWebService
 import top.zoyn.xkbot.web.service.PluginService
 import top.zoyn.xkbot.web.service.StatusService
 
@@ -94,7 +94,7 @@ public class WebConsoleServer(
     private val groupService: GroupService,
     private val commandExecService: CommandExecService,
     private val auditLogService: AuditLogService,
-    private val luckPermsService: LuckPermsService,
+    private val permissionWebService: PermissionWebService,
     private val ipAllowStore: IpAllowStore,
     private val auditPersistence: top.zoyn.xkbot.web.service.AuditPersistence? = null,
     /** 客户端地址解析（可信代理 / 真实 IP 头）。 */
@@ -137,7 +137,7 @@ public class WebConsoleServer(
             l?.p95Ms to (l?.sampleCount?.toLong() ?: 0L)
         },
         permissionFallback = {
-            val s = luckPermsService.status()
+            val s = permissionWebService.status()
             PermissionState(configured = s.provider, active = s.provider, available = s.available)
         },
     )
@@ -320,7 +320,7 @@ public class WebConsoleServer(
                 groupRoutes(auth, groupService)
                 commandExecRoutes(auth, commandExecService)
                 auditRoutes(auth, auditLogService, auditPersistence)
-                permissionRoutes(auth, luckPermsService)
+                permissionRoutes(auth, permissionWebService)
                 if (enableLogStream) {
                     logRoutes(auth, logStream)
                 }

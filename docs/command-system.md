@@ -220,7 +220,7 @@ commands("admin") {
 }
 ```
 
-`hasPermission()` 是 `CommandSource` 上的挂起函数，会查询权限服务（如 LuckPerms）。控制台来源永远返回 `true`。
+`hasPermission()` 是 `CommandSource` 上的挂起函数，会查询权限服务（内置 `xkperm`）。控制台来源永远返回 `true`。
 
 ### 限制命令源类型
 

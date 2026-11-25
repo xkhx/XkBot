@@ -5,7 +5,7 @@ import { Badge, Button, Callout, Card, Empty, Grid, Input, KV, PageHeader } from
 import { q } from "@/api";
 import { PermissionTabs } from "./PermissionTabs";
 import { inheritanceChain, mergeNodes, primaryGroup, resolvePrimaryGroup } from "./model";
-import { InheritanceCard, NodesCard, StatusMeta, UnavailableCallout, useGroupGraph, usePermStatus, userTarget } from "./shared";
+import { CheckPanel, InheritanceCard, NodesCard, StatusMeta, UnavailableCallout, useGroupGraph, usePermStatus, userTarget } from "./shared";
 import s from "./Permissions.module.css";
 
 const route = getRouteApi("/_app/permissions");
@@ -22,7 +22,7 @@ export function PermissionsPage() {
     <>
       <PageHeader
         title="权限"
-        description={<>LuckPerms 用户与权限组管理。修改立即生效并写入审计；带上下文（如 <code>group=群号</code>）的节点只在对应群内生效。</>}
+        description={<>用户与权限组管理。修改立即生效并写入审计；节点可限定在某个群生效，也可设置有效期。</>}
         meta={<StatusMeta />}
       />
       <PermissionTabs />
@@ -35,6 +35,7 @@ export function PermissionsPage() {
             <Button variant="primary" icon="search" type="submit" isDisabled={!valid}>查询</Button>
           </form>
           {qq ? <UserDetail qq={qq} /> : <Empty framed icon="user" title="按 QQ 号查询用户权限" description="显示主组、继承链和全部节点（含继承来的节点）。" />}
+          <CheckPanel />
         </>
       )}
     </>
@@ -52,7 +53,7 @@ function UserDetail({ qq }: { qq: number }) {
   const chain = inheritanceChain(direct.length ? direct : [{ groupName: "default", value: true, contexts: {} }], graph.parentsOf);
   const rows = mergeNodes(nodes.data ?? [], chain, graph.nodesOf);
   const target = useMemo(() => userTarget(qq), [qq]);
-  // 主组以后端（LuckPerms 按 primary-group-calculation 计算）为准；后端返回 null 或请求失败才按父组权重推算
+  // 主组以后端计算为准（全局父组里权重最高者）；后端返回 null 或请求失败才按父组权重推算
   const primary = resolvePrimaryGroup(
     { status: user.status, primaryGroup: user.data?.primaryGroup },
     () => (inh.data ? primaryGroup(direct, groups) : null),
@@ -65,7 +66,7 @@ function UserDetail({ qq }: { qq: number }) {
   return (
     <Grid cols="side">
       <div className={s.stack}>
-        <Card title={<span className="mono">{qq}</span>} icon="user" sub="LuckPerms 用户">
+        <Card title={<span className="mono">{qq}</span>} icon="user" sub="权限用户">
           <KV items={[
             { k: "主组", v: primary ? <Badge tone="accent" mono>{primary}</Badge> : <span className={s.faint}>—</span> },
             { k: "直接父组", v: direct.length ? <span className={s.badges}>{direct.map((d) => <Badge key={d.groupName} outline mono>{d.groupName}</Badge>)}</span> : <span className={s.faint}>无（默认 default）</span> },

@@ -208,6 +208,18 @@ public class LiteralBuilder(
     }
 
     /**
+     * 同 [executes]，但把 brigadier 的 [CommandContext] 一并交给 handler。
+     *
+     * 用在「字面量挂在参数节点下」的场景（`/perm group <组> info`）：此时组名是父参数节点的
+     * 值，只有 ctx 能取到，而 [executes] 只给 [CommandSource]。
+     */
+    public fun executesContext(handler: suspend (CommandContext<CommandSource>) -> Int) {
+        raw.executes { ctx ->
+            runBlocking { handler(ctx) }
+        }
+    }
+
+    /**
      * 仅用户（群消息/私聊）可执行。控制台执行时回复提示，命令仍在菜单中可见。
      */
     public fun executesUser(handler: suspend (source: MessageCommandSource) -> Int) {

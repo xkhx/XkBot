@@ -120,7 +120,7 @@ export function TerminalPage() {
         actions={<Button icon="trash" onPress={() => setEntries([])} isDisabled={!list.length}>清空输出</Button>}
       />
       <Callout tone="warn" title="控制台身份永远通过权限校验。" style={{ marginBottom: "var(--gap)" }}>
-        这里执行的命令不受 LuckPerms 节点限制，等同 OP；仅管理员可用，每次执行都会以你的账号写入审计（类型 <code>exec</code>）。
+        这里执行的命令不受权限节点限制，等同 OP；仅管理员可用，每次执行都会以你的账号写入审计（类型 <code>exec</code>）。
       </Callout>
       <Grid cols="main">
         <div className={s.term}>

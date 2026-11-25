@@ -178,9 +178,24 @@ web-console {
 
 ### 6.2 权限扩展（只增字段和接口）
 
-- `NodeRowDto` 新增 `expiry: Long? = null`：临时节点的到期时刻（epoch 毫秒），永久节点为 null。用户节点和组节点接口都会返回这个字段。
-- `GET /api/permissions/users/{qq}` → `{ "qq": 0, "primaryGroup": "default" | null }`。主组由 LuckPerms 按 `primary-group-calculation` 配置计算（`PrimaryGroupHolder.calculateValue`，为 null 时取存储值）。未接入 LuckPerms 或查询失败时为 null，前端改用按父组权重推算。鉴权与 `/users/{qq}/nodes` 相同。
-- 权限组成员数不提供：需要逐组查询 LuckPerms 存储，而且只属于默认组的用户通常不会写入存储，算出来会偏小。
+- 作用域只有 `qq-group` 一种：`NodeRowDto.contexts` / `InheritanceRowDto.contexts` 要么是空对象（全局），要么是 `{"qq-group": "<群号>"}`；其余键会被拒绝（`ok=false`，消息里有说明）。
+- `NodeRowDto.expiry` 与新增的 `InheritanceRowDto.expiry`（`Long? = null`）：临时授权 / 继承的到期时刻（epoch 毫秒），永久为 null。
+- `SetNodeRequest` / `SetInheritanceRequest` 新增 `expiry: Long? = null`。
+- `PermissionGroupDto` 新增 `builtin: Boolean = false`：内置组（`default` / `qq.member` / `qq.admin` / `qq.owner`）不可删除、不能作为父组。
+- `GET /api/permissions/users/{qq}` → `{ "qq": 0, "primaryGroup": "default" }`。主组是用户**全局**加入的组里权重最高的一个；一个都没有时为 `default`。鉴权与 `/users/{qq}/nodes` 相同。
+- 权限组成员数不提供：只统计直接成员，内置组的隐式成员无法枚举，算出来会偏小。
+
+新增接口（写操作 `verifyAdmin`，读操作 `verify`；业务失败仍 200 + `ok=false`）：
+
+| 方法 | 路径 | 请求 | 响应 |
+|---|---|---|---|
+| POST | `/api/permissions/groups` | `CreateGroupRequest{name, displayName?, weight?}` | `PermissionActionResult` |
+| PUT | `/api/permissions/groups/{name}` | `UpdateGroupRequest{displayName?, weight?}` | `PermissionActionResult` |
+| DELETE | `/api/permissions/groups/{name}` | — | `PermissionActionResult` |
+| GET | `/api/permissions/groups/{name}/members` | — | `InheritanceRowDto[]`（直接成员，`groupName` 为 `qq=xxx` 形式的持有者） |
+| POST | `/api/permissions/check` | `CheckRequest{qq, groupId?, role?, node}` | `CheckResultDto` |
+
+`CheckResultDto{node, result: "TRUE"|"FALSE"|"UNDEFINED", finalAllowed, superuser, decidedBy?, candidates[]}`：`finalAllowed` 已把插件声明的默认值算进去，页面只看这个；`decidedBy` / `candidates` 是判定层、持有者、作用域、命中的模式与继承路径，用于解释「为什么是这个结果」。审计类型新增 `permission.group.create / update / delete`。
 
 ## 7. 插件页面（P4 / P5）
 

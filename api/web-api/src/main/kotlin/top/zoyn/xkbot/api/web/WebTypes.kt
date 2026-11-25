@@ -1,7 +1,7 @@
 package top.zoyn.xkbot.api.web
 
 /**
- * Web 账号角色（DESIGN §3.11）。与 LuckPerms 节点无关，只对应 Web 控制台账号的 `role`。
+ * Web 账号角色（DESIGN §3.11）。与权限节点无关，只对应 Web 控制台账号的 `role`。
  *
  * 线上表示一律小写：`user` / `admin` / `superadmin`（API-CONTRACT §7.1）。
  */

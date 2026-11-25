@@ -282,14 +282,14 @@ public object OverviewRules {
     // ---------------- 8. 权限后端 ----------------
     internal fun permission(i: RuleInputs): Eval {
         val p = i.permission
-        // 只在配置要求 LuckPerms 时检查；有意配置 noop 不算问题
-        val wantsLp = p.configured.equals("luckperms", ignoreCase = true)
-        val down = wantsLp && !p.available
+        // 有意配置 noop 不算问题；配了 xkperm（或其他 provider）却不可用才算
+        val wantsPermission = !p.configured.equals("noop", ignoreCase = true)
+        val down = wantsPermission && !p.available
         val items = if (down) {
             listOf(
                 AttentionItem(
                     id = PERMISSION, rule = PERMISSION, severity = "danger",
-                    title = "LuckPerms 未连接",
+                    title = "权限系统未就绪",
                     detail = "当前权限后端：${p.active}；需要权限的命令只按默认值生效",
                     actions = listOf(AttentionAction("查看权限页", "navigate", to = "/permissions", primary = true)),
                     at = i.now,
@@ -299,11 +299,11 @@ public object OverviewRules {
             emptyList()
         }
         val value = when {
-            !wantsLp -> "未启用（${p.configured}）"
+            !wantsPermission -> "未启用（noop）"
             p.available -> "已连接"
-            else -> "未连接"
+            else -> "未就绪（${p.active}）"
         }
-        return check(PERMISSION, "权限后端", "LuckPerms 未连接", value, items)
+        return check(PERMISSION, "权限后端", "权限系统未就绪", value, items)
     }
 
     // ---------------- 9. 待处理申请 ----------------

@@ -42,7 +42,7 @@ export function mergeNodes(own: NodeRowDto[], chain: string[], nodesOf: (group: 
   return out;
 }
 
-/** 主组：直接父组里权重最高的（LuckPerms 默认 primary-group-calculation = parents-by-weight） */
+/** 主组：直接父组里权重最高的（全局作用域） */
 export function primaryGroup(direct: InheritanceRowDto[], groups: PermissionGroupDto[]): string | null {
   const w = new Map(groups.map((g) => [g.name, g.weight]));
   const cands = direct.filter((r) => r.value && Object.keys(r.contexts).length === 0).map((r) => r.groupName);
@@ -51,7 +51,7 @@ export function primaryGroup(direct: InheritanceRowDto[], groups: PermissionGrou
 }
 
 /**
- * 展示用主组：后端（LuckPerms 按配置计算）有值就用；后端返回 null 或请求失败时才退回本地推算。
+ * 展示用主组：后端（按组权重计算）有值就用；后端返回 null 或请求失败时才退回本地推算。
  * 请求进行中返回 null，避免先闪出推算值再被替换。
  */
 export function resolvePrimaryGroup(
@@ -88,6 +88,43 @@ export function parseContexts(s: string): Record<string, string> | null {
     out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
   }
   return out;
+}
+
+/** xkperm 只认 `qq-group` 一个作用域键：群号 → contexts；空表示全局 */
+export function scopeContexts(gid: string | null): Record<string, string> {
+  const id = gid?.trim();
+  return id ? { "qq-group": id } : {};
+}
+
+/** 从 contexts 里取群号（无则 null = 全局） */
+export function scopeGroupId(contexts: Record<string, string> | undefined): string | null {
+  return contexts?.["qq-group"] ?? null;
+}
+
+/** 「1h30m」/「30m」/「7d」/「120」→ 毫秒；非法返回 null（纯数字按秒） */
+export function parseDurationMs(text: string): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  if (/^\d+$/.test(t)) {
+    const s = Number(t);
+    return s > 0 ? s * 1000 : null;
+  }
+  let total = 0;
+  let i = 0;
+  let matched = false;
+  while (i < t.length) {
+    const start = i;
+    while (i < t.length && /\d/.test(t[i])) i++;
+    if (start === i || i >= t.length) return null;
+    const value = Number(t.slice(start, i));
+    const unit = t[i];
+    i++;
+    const factor = unit === "s" ? 1000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : unit === "d" ? 86_400_000 : null;
+    if (factor == null) return null;
+    total += value * factor;
+    matched = true;
+  }
+  return matched && total > 0 ? total : null;
 }
 
 export const NODE_RE = /^[A-Za-z0-9_.*\-]+$/;

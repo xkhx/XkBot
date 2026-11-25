@@ -36,13 +36,13 @@ val frameworkProjectPaths = listOf(
     ":core:command-brigadier",
     ":core:console-impl",
     ":core:permission-core",
+    ":core:permission-xkperm",
     ":core:config-impl",
     ":core:cooldown-impl",
     ":core:plugin-loader",
     ":core:storage-impl",
     ":core:web-console",
     ":core:image-render",
-    ":permission-luckperms",
     ":protocol:protocol-common",
     ":protocol:protocol-onebot11",
     ":protocol:protocol-qqbot",
@@ -54,56 +54,14 @@ val frameworkProjectPaths = listOf(
 val runtimeRoot = layout.buildDirectory.dir("runtime")
 val frameworkOutDir = layout.buildDirectory.dir("runtime/framework")
 
-// LP 自家依赖：LP common.jar 的 <clinit> 直接引用 Guava 的 ImmutableList，
-// Adventure/Gson/Okio/byte-buddy/Caffeine/Configurate × 4 等也都是 compile-scope。
-// LP standalone 把这些一并装进 standalone-loader，我们没走 standalone 路径，
-// 所以必须自己把它们也复制到 framework/，让 IsolatedClassLoader 能解析 LP 静态初始化。
-//
-// 注意：这部分会跟 framework 自身的依赖（特别是 Caffeine 3.2.0 vs LP 要的 2.9.0）冲突。
-// 解决：framework 自己的 jar 在 collectFrameworkJars 里早进 from()，DuplicatesStrategy.WARN
-// 会保留先到的。换句话说 LP 拿到 framework 的 Caffeine 3.2.0；多数情况下 LP 2.9 → 3.2
-// API 兼容（CacheBuilder / LoadingCache 接口稳定），自用场景能跑。
-// 完整 lp-CL 隔离留待 1.0.0-RC 把 LP common 真正搬到 lp-CL（PLAN §11.4 二阶段）。
-val lpFrameworkArtifacts by configurations.creating {
-    isCanBeResolved = true
-    isCanBeConsumed = false
-    isTransitive = true
-    // Caffeine 2.9.0 同时发布 external / shadowed 两种 variant，需要明确选 external（普通 jar）。
-    attributes {
-        attribute(
-            org.gradle.api.attributes.Bundling.BUNDLING_ATTRIBUTE,
-            objects.named(org.gradle.api.attributes.Bundling::class, org.gradle.api.attributes.Bundling.EXTERNAL),
-        )
-    }
-}
-
-dependencies {
-    lpFrameworkArtifacts(libs.luckperms.api)
-    lpFrameworkArtifacts(libs.luckperms.common)
-}
-
 val collectFrameworkJars by tasks.registering(Copy::class) {
     group = "xkbot"
     description = "把所有框架模块 jar 收集到 build/runtime/framework/"
-    // 框架自家 jar 加 xkbot- 前缀（除非已经叫 xkbot-）；与 LP 那一组的 luckperms- 前缀视觉对齐，
-    // 也避免短名（如 app-1.0.0.jar / api-1.0.0.jar）跟 LP 自带的同名 jar 撞。
+    // 框架自家 jar 统一加 xkbot- 前缀，避免短名（如 app-1.0.0.jar / api-1.0.0.jar）互相撞名。
     frameworkProjectPaths.forEach { path ->
         from(project(path).tasks.named("jar")) {
             rename { name -> if (name.startsWith("xkbot-")) name else "xkbot-$name" }
         }
-    }
-    // LP common / api + compile-scope 传递依赖（Adventure / Guava / Gson / byte-buddy / Caffeine
-    // / Configurate × 4 / event-api / checker-qual 等）。
-    // 全部加 luckperms- 前缀，方便用户 ls framework/ 一眼分清"框架自家 vs LP 阵营"。
-    // 缺失时（用户没跑 setup-luckperms）lenient 不抛错，由 assembleRuntime 打 warning。
-    //
-    // 刻意排除 OkHttp / Okio：LuckPerms 的这两个依赖由 lp-CL 从 data/libs 自行解析，
-    // 只属于 LP 自己；framework-CL 上这组包名要留给 Ktor 的 OkHttp 引擎（5.x）与插件使用。
-    // 两版共存于同一个 ClassLoader 会把 okhttp3.* 包撕成两半（实测关闭 WebSocket 时
-    // NoClassDefFoundError: okhttp3/internal/http2/StreamResetException）。
-    from(lpFrameworkArtifacts.incoming.artifactView { lenient(true) }.files) {
-        rename { name -> if (name.startsWith("luckperms-")) name else "luckperms-$name" }
-        exclude("okhttp-*.jar", "okio-*.jar")
     }
     into(frameworkOutDir)
     duplicatesStrategy = DuplicatesStrategy.WARN
@@ -151,25 +109,7 @@ tasks.register("assembleRuntime") {
     description = "归集 bootstrap + framework 产物，开发期可直接 java -jar 运行"
     dependsOn(collectFrameworkJars, collectBootstrapJar, collectRuntimeScripts, collectSamplePlugins)
     doLast {
-        val frameworkDir = frameworkOutDir.get().asFile
-        val files = frameworkDir.listFiles()?.toList().orEmpty()
-        val hasLpCommon = files.any { it.name.startsWith("luckperms-common-") && it.name.endsWith(".jar") }
-        val hasLpApi = files.any { it.name.startsWith("luckperms-api-") && it.name.endsWith(".jar") }
         logger.lifecycle("Runtime 已生成: {}", runtimeRoot.get().asFile.absolutePath)
-        if (hasLpCommon && hasLpApi) {
-            logger.lifecycle("LuckPerms 运行时已就位（framework/luckperms-common-*.jar + luckperms-api-*.jar），权限会真启动")
-        } else {
-            // 兜底分支：lpFrameworkArtifacts 用 lenient artifactView，理论上 ~/.m2 缺 LP 时不抛错。
-            // 但通常用户先卡在 :permission-luckperms:compileKotlin（compileOnly LP 解析失败），
-            // 所以这条 warning 只是防御性日志，实际触发概率低。
-            logger.warn(
-                "framework/ 缺少 LuckPerms 运行时（luckperms-common-*.jar / luckperms-api-*.jar）。\n" +
-                    "    启动时 LP 将退化到 noop（无法 setPermission）。\n" +
-                    "    启用步骤：(1) git submodule update --init " +
-                    "(2) scripts/setup-luckperms.cmd（Windows）或 bash scripts/setup-luckperms.sh（Unix） " +
-                    "(3) 重跑 gradlew assembleRuntime"
-            )
-        }
         logger.lifecycle("启动方式（Windows cmd / 中文乱码用户）: cd build/runtime && run-xkbot.cmd")
         logger.lifecycle("启动方式（Linux / macOS / Git Bash）: cd build/runtime && ./run-xkbot.sh")
         logger.lifecycle("或裸 jar 启动: java -jar build/runtime/xkbot-bootstrap-{}.jar", project.version)
@@ -225,22 +165,22 @@ val prepareDistExtras by tasks.registering {
             ## 目录结构
 
             - `xkbot-bootstrap-*.jar` — 启动入口
-            - `framework/` — 框架自家 jar（xkbot-*）+ LuckPerms 运行时（luckperms-*）
+            - `framework/` — 框架自家 jar（xkbot-*）
             - `plugins/` — 把你的插件 jar 放这里
-            - 运行期会创建 `data/`（H2 数据库 / LP 存储）、`libs/`（依赖缓存）、`logs/`
+            - 运行期会创建 `data/`（H2 数据库 / 权限数据）、`libs/`（依赖缓存）、`logs/`
 
             ## 配置
 
             首次启动后会在当前目录生成 `config.conf`，按需修改：
 
-            - `permission.provider = "luckperms"` 启用 LP；保持 `"noop"` 跑无权限模式
+            - `permission.provider = "xkperm"` 启用内置权限系统；改成 `"noop"` 跑无权限模式
             - `protocol.onebot.forward-ws.enabled = true` + `url` 接你的 OneBot 实现
             - 详见 `config.conf` 内的注释
 
             ## 排错
 
             - 启动报错前先看 `logs/xkbot.log`
-            - LP 不生效 → 检查 `framework/` 下有没有 `luckperms-common-*.jar`
+            - 权限不生效 → 用 `/perm check <节点> <QQ号>` 看判定来源
             - 详细文档见上游仓库 `docs/`
             """.trimIndent()
         )

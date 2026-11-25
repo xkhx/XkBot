@@ -1,6 +1,7 @@
 package top.zoyn.xkbot.permission
 
 import top.zoyn.xkbot.api.permission.ContextSet
+import top.zoyn.xkbot.api.permission.Holder
 import top.zoyn.xkbot.api.permission.PermissionDeclaration
 import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
@@ -51,5 +52,22 @@ public class DefaultingPermissionService(
 
     override suspend fun unsetPermission(subject: PermissionSubject, node: String, ctx: ContextSet) {
         activeProvider().setNode(subject, node, Tristate.UNDEFINED, ctx)
+    }
+
+    /**
+     * 把用户加入一个权限组（全局作用域）。
+     *
+     * 只在 Provider 提供 [PermissionAdmin] 时生效；不支持管理能力时返回 false（不抛异常，
+     * 保持 `hasPermission` 的宽松语义）。
+     */
+    override suspend fun addParent(subject: PermissionSubject, group: String): Boolean {
+        val admin = activeProvider().admin() ?: return false
+        admin.addParent(Holder.User(subject.userId), group)
+        return true
+    }
+
+    override suspend fun removeParent(subject: PermissionSubject, group: String): Boolean {
+        val admin = activeProvider().admin() ?: return false
+        return admin.removeParent(Holder.User(subject.userId), group)
     }
 }

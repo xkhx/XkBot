@@ -107,23 +107,37 @@ export const db = {
   ] as RequestDto[],
 
   lpGroups: [
-    { name: "default", displayName: "default", weight: 0 }, { name: "vip", displayName: "VIP", weight: 10 },
-    { name: "groupadmin", displayName: "群管理", weight: 50 }, { name: "owner", displayName: "群主", weight: 100 },
+    { name: "default", displayName: "default", weight: 0, builtin: true },
+    { name: "qq.member", displayName: "群成员", weight: 1, builtin: true },
+    { name: "qq.admin", displayName: "群管理", weight: 50, builtin: true },
+    { name: "qq.owner", displayName: "群主", weight: 100, builtin: true },
+    { name: "vip", displayName: "VIP", weight: 10, builtin: false },
   ] as PermissionGroupDto[],
   lpUserNodes: {
     10001: [
-      { key: "groupguard.mute", value: true, contexts: { group: "700100001" } }, { key: "groupguard.kick", value: true, contexts: { group: "700100001" }, expiry: now + 5 * 3600e3 },
-      { key: "gacha.use", value: false, contexts: {}, expiry: now + 7 * 86400e3 }, { key: "wordbank.edit", value: true, contexts: {} },
+      { key: "groupguard.mute", value: true, contexts: { "qq-group": "700100001" } },
+      { key: "groupguard.kick", value: true, contexts: { "qq-group": "700100001" }, expiry: now + 5 * 3600e3 },
+      { key: "gacha.use", value: false, contexts: {}, expiry: now + 7 * 86400e3 },
+      { key: "wordbank.edit", value: true, contexts: {} },
     ],
   } as Record<number, NodeRowDto[]>,
-  lpUserParents: { 10001: [{ groupName: "groupadmin", value: true, contexts: {} }, { groupName: "vip", value: true, contexts: {} }] } as Record<number, InheritanceRowDto[]>,
+  lpUserParents: {
+    10001: [
+      { groupName: "vip", value: true, contexts: {}, expiry: now + 3 * 86400e3 },
+    ],
+  } as Record<number, InheritanceRowDto[]>,
   lpGroupNodes: {
     default: [{ key: "echo.use", value: true, contexts: {} }, { key: "echo.say", value: true, contexts: {} }, { key: "signin.use", value: true, contexts: {} }, { key: "wordbank.use", value: true, contexts: {} }],
+    "qq.member": [],
+    "qq.admin": [{ key: "signin.admin", value: true, contexts: {} }, { key: "groupguard.review", value: true, contexts: {} }],
+    "qq.owner": [{ key: "*", value: true, contexts: {} }],
     vip: [{ key: "gacha.use", value: true, contexts: {} }],
-    groupadmin: [{ key: "signin.admin", value: true, contexts: {} }, { key: "groupguard.review", value: true, contexts: {} }],
-    owner: [{ key: "*", value: true, contexts: {} }],
   } as Record<string, NodeRowDto[]>,
-  lpGroupParents: { vip: [{ groupName: "default", value: true, contexts: {} }], groupadmin: [{ groupName: "vip", value: true, contexts: {} }], owner: [{ groupName: "groupadmin", value: true, contexts: {} }] } as Record<string, InheritanceRowDto[]>,
+  lpGroupParents: {
+    vip: [{ groupName: "default", value: true, contexts: {} }],
+    "qq.admin": [{ groupName: "qq.member", value: true, contexts: {} }],
+    "qq.owner": [{ groupName: "qq.admin", value: true, contexts: {} }],
+  } as Record<string, InheritanceRowDto[]>,
 
   security: { authFail24h: 7, bans24h: 1, lastEventAt: now - 95e3, ackAt: 0, plainHttp24h: 0, missingRealIp24h: 0, defaultToken: false },
   audit: [] as AuditEntry[],
@@ -161,7 +175,7 @@ const LOG_T: Array<[number, string, string, () => string]> = [
   [12, "DEBUG", "OneBot", () => "← heartbeat interval=5000 status.online=true"],
   [10, "INFO", "Plugin.wordbank", () => `命中词条 #${randi(1, 6)} → 群 ${gid()}`],
   [6, "DEBUG", "EventBus", () => `GroupMessageEvent 派发完成：${randi(2, 6)} 个监听器，${(Math.random() * 3).toFixed(2)} ms`],
-  [5, "INFO", "Permission.LuckPerms", () => `用户 ${uid()} 权限缓存已刷新（${randi(3, 18)} 节点）`],
+  [5, "INFO", "Permission.XkPerm", () => `用户 ${uid()} 权限缓存已刷新（${randi(3, 18)} 节点）`],
   [4, "WARN", "Cooldown", () => `用户 ${uid()} 触发冷却 gacha.draw，剩余 ${randi(5, 50)} 秒`],
   [3, "WARN", "OneBot", () => `发送速率接近上限（${(2 + Math.random() * 0.5).toFixed(1)}/s），已排队 ${randi(1, 4)} 条`],
   [2, "INFO", "Plugin.groupguard", () => `违禁词命中，已撤回群 ${gid()} 的 1 条消息`],
@@ -187,7 +201,7 @@ export function pushLog(e: LogEvent) {
 /* ---------------- 主配置（敏感字段已打码） ---------------- */
 export const config: ConfigDto = {
   database: { driver: "h2", url: "jdbc:h2:file:./data/xkbot", user: "xkbot", password: "**", pool: { maxSize: 10, idleTimeoutMillis: 600000 } },
-  permission: { provider: "luckperms", luckperms: { storageMethod: "h2", autoDownloadDeps: true }, insufficientMessage: "你没有权限执行该命令" },
+  permission: { provider: "xkperm", superusers: [10001], insufficientMessage: "你没有权限执行该命令" },
   command: { prefixes: ["/", "#"] },
   serialization: { binary: "protobuf" },
   protocol: { onebot: {

@@ -12,7 +12,7 @@
 ```
 xkbot/
 ├── xkbot-bootstrap-1.3.1.jar      # 启动器：下载外部依赖 + 扫描 framework/ 组类加载器
-├── framework/                     # 框架自身全部模块 jar（50 个：框架模块 + LuckPerms）
+├── framework/                     # 框架自身全部模块 jar（当前 24 个：框架模块）
 ├── libs/                          # 外部依赖（bootstrap 按 libs.json 自动下载，勿手动改）
 ├── plugins/                       # 你的插件 jar
 ├── data/                          # ★ 运行期数据：bot-profiles.json、H2 数据库文件
@@ -107,7 +107,11 @@ Gradle 的 `Copy` 不会删除目标目录里多余的文件。所以：
 - 旧版本删掉的依赖（如被排除的 `okhttp-*.jar` / `okio-*.jar`）会残留并造成包名撕裂；
 - 旧版本号的 jar（`xkbot-*-1.2.0.jar`）会和新 jar 同时存在，父加载器抓哪个算哪个。
 
-`framework/` 里应只有 `xkbot-*-1.3.1.jar` + `luckperms-*.jar`，共 50 个文件。
+`framework/` 里应只有 `xkbot-*-1.3.1.jar`，共 24 个文件。
+
+> 从 1.3.1 之前的版本升级时注意：LuckPerms 已移除，`framework/` 里旧的
+> `luckperms-*.jar` 与 `xkbot-permission-luckperms-*.jar` 必须手动删掉，否则会被父加载器
+> 扫到并留在 classpath 上。旧版 `data/` 里的 LuckPerms 存储目录也可以一并删除。
 
 ---
 

@@ -65,10 +65,16 @@ export const api = {
     userInheritance: (qq: number) => http.get<T.InheritanceRowDto[]>(`/api/permissions/users/${qq}/inheritance`),
     setUserInheritance: (qq: number, body: T.SetInheritanceRequest) => http.post<T.PermissionActionResult>(`/api/permissions/users/${qq}/inheritance`, body),
     groups: () => http.get<T.PermissionGroupDto[]>("/api/permissions/groups"),
+    createGroup: (body: T.CreateGroupRequest) => http.post<T.PermissionActionResult>("/api/permissions/groups", body),
+    updateGroup: (name: string, body: T.UpdateGroupRequest) =>
+      request<T.PermissionActionResult>(`/api/permissions/groups/${e(name)}`, { method: "PUT", body }),
+    deleteGroup: (name: string) => http.del<T.PermissionActionResult>(`/api/permissions/groups/${e(name)}`),
+    groupMembers: (name: string) => http.get<T.InheritanceRowDto[]>(`/api/permissions/groups/${e(name)}/members`),
     groupNodes: (name: string) => http.get<T.NodeRowDto[]>(`/api/permissions/groups/${e(name)}/nodes`),
     setGroupNode: (name: string, body: T.SetNodeRequest) => http.post<T.PermissionActionResult>(`/api/permissions/groups/${e(name)}/nodes`, body),
     groupInheritance: (name: string) => http.get<T.InheritanceRowDto[]>(`/api/permissions/groups/${e(name)}/inheritance`),
     setGroupInheritance: (name: string, body: T.SetInheritanceRequest) => http.post<T.PermissionActionResult>(`/api/permissions/groups/${e(name)}/inheritance`, body),
+    check: (body: T.CheckRequest) => http.post<T.CheckResultDto>("/api/permissions/check", body),
   },
   /* ---------- ★ 契约新增 ---------- */
   overview: {

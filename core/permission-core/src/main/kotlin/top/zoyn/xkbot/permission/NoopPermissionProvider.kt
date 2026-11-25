@@ -18,7 +18,7 @@ public class NoopPermissionProvider : PermissionProvider {
     override val displayName: String = "Noop（无权限存储，仅默认值兜底）"
 
     override suspend fun start(env: ProviderEnv) {
-        env.logger.warn("当前权限提供者为 noop: 所有需要权限的命令将依赖插件声明的默认值；生产环境请切换到 luckperms")
+        env.logger.warn("当前权限提供者为 noop: 所有需要权限的命令将依赖插件声明的默认值；生产环境请把 permission.provider 切换到 xkperm")
     }
 
     override suspend fun stop() {

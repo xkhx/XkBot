@@ -32,7 +32,7 @@ public interface OverviewSource {
     /** 数据目录所在盘可用空间（字节）；拿不到为 null。 */
     public fun diskFreeBytes(): Long? = null
 
-    /** 权限后端状态；null 时由 [OverviewService] 用 LuckPerms 状态兜底。 */
+    /** 权限后端状态；null 时由 [OverviewService] 用 provider 的 status 兜底。 */
     public fun permission(): PermissionState? = null
 
     public companion object {

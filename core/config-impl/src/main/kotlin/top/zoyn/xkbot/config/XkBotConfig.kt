@@ -64,14 +64,10 @@ public data class PoolConfig(
 )
 
 public data class PermissionConfig(
-    val provider: String = "noop",
-    val luckperms: LuckPermsConfig = LuckPermsConfig(),
+    val provider: String = "xkperm",
+    /** 超级管理员 QQ 号：命中直接放行，不查库；修改后需重启。 */
+    val superusers: List<Long> = emptyList(),
     val insufficientMessage: String = "权限不足。",
-)
-
-public data class LuckPermsConfig(
-    val storageMethod: String = "h2",
-    val autoDownloadDeps: Boolean = true,
 )
 
 public data class CommandConfig(

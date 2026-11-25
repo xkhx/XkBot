@@ -329,7 +329,7 @@ export default definePage({
 
 ## 5. 权限与审计
 
-- 页面、小组件、数据源、动作各自声明 `minRole`（`WebRole.USER` / `ADMIN` / `SUPERADMIN`），这是 **Web 账号角色**，与 LuckPerms 节点无关。默认：页面 / 小组件 / 数据源 `USER`，动作 `ADMIN`。
+- 页面、小组件、数据源、动作各自声明 `minRole`（`WebRole.USER` / `ADMIN` / `SUPERADMIN`），这是 **Web 账号角色**，与权限节点无关。默认：页面 / 小组件 / 数据源 `USER`，动作 `ADMIN`。
 - 服务端强制校验：角色不足 403，插件或条目不存在 404。manifest 按角色过滤只是隐藏入口。
 - 配置表单：读取任意已登录账号可用（secret 打码），写回需要 admin，审计 `plugin.config`。
 - 审计：动作 `plugin.action`（默认开启）、配置 `plugin.config`，都带执行者。需要额外记录的业务细节请放进 `ActionResult.message`。

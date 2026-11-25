@@ -36,8 +36,7 @@ dependencies {
 
     // Ktor 全套（CIO 客户端 + WebSocket + 反向 ws 服务端占位）
     xkbotRuntime(libs.ktor.client.core)
-    // 统一走 OkHttp 引擎。LuckPerms 的 OkHttp 3.14.9 已从 framework/ 排除（由 lp-CL 自行解析），
-    // 因此 framework-CL 上只有这一份 5.x，不再有包名撕裂问题。
+    // 统一走 OkHttp 引擎：framework-CL 上只有这一份 5.x，不存在包名撕裂问题。
     xkbotRuntime(libs.ktor.client.okhttp)
     xkbotRuntime(libs.ktor.client.websockets)
     xkbotRuntime(libs.ktor.server.core)
@@ -105,9 +104,8 @@ dependencies {
 }
 
 // 可选依赖机制（optional + enabledWhen + bootstrap 主动下载）暂不启用：
-// LuckPerms 短期内走 framework/ 通道（顶层 build.gradle.kts 的 lpFrameworkArtifacts），
-// 没有公开发布到 maven 的可选依赖。Dependency.optional / enabledWhen 字段在 Java 端
-// 仍保留，给未来 A2 阶段（GitHub Releases 公开 LP jar）用。
+// 目前没有需要按需下载的 framework 级依赖。Dependency.optional / enabledWhen 字段在 Java 端
+// 仍保留，给未来可能的外部构件用。
 
 // ---------------------------------------------------------------------------
 // generateLibsJson：把 xkbotRuntime 配置解析出的完整依赖图（含 group/name/version 与 jar 文件）

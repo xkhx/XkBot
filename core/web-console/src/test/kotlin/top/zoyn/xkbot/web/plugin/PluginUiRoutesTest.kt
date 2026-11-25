@@ -43,7 +43,7 @@ import top.zoyn.xkbot.web.service.ConfigService
 import top.zoyn.xkbot.web.service.CooldownService
 import top.zoyn.xkbot.web.service.DeploymentStats
 import top.zoyn.xkbot.web.service.GroupService
-import top.zoyn.xkbot.web.service.LuckPermsService
+import top.zoyn.xkbot.web.service.PermissionWebService
 import top.zoyn.xkbot.web.service.PermissionStatusDto
 import top.zoyn.xkbot.web.service.PluginService
 import top.zoyn.xkbot.web.service.StatusService
@@ -122,7 +122,7 @@ class PluginUiRoutesTest {
             groupService = GroupService({ emptyList() }),
             commandExecService = CommandExecService(),
             auditLogService = audit,
-            luckPermsService = LuckPermsService({ PermissionStatusDto("noop", false) }),
+            permissionWebService = PermissionWebService({ PermissionStatusDto("noop", false) }),
             ipAllowStore = IpAllowStore(ds, emptyList()),
             addressResolver = ClientAddressResolver(emptyList(), "X-Real-IP", peerAddressOf = { "127.0.0.1:5000" }),
             deploymentStats = DeploymentStats(),

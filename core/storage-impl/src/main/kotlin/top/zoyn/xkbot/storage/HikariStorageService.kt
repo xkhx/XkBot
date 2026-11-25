@@ -134,7 +134,7 @@ public class HikariStorageService(
 
     /**
      * 把插件 id 清洗为合法的 schema 名: 仅保留 `[a-zA-Z0-9_]`，长度上限 32。
-     * 防止 LP / 插件 id 形如 `my-plugin` 在 SQL 里被解析成减号引发语法错误。
+     * 防止插件 id 形如 `my-plugin` 在 SQL 里被解析成减号引发语法错误。
      */
     private fun sanitizeSchemaName(pluginId: String): String {
         val cleaned = pluginId.replace(Regex("[^A-Za-z0-9_]"), "_")
