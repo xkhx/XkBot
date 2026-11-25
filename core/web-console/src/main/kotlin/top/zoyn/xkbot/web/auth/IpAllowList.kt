@@ -24,6 +24,15 @@ public class IpAllowList private constructor(
 
     public fun isAllowed(ip: String): Boolean {
         if (rules.isEmpty()) return true
+        return contains(ip)
+    }
+
+    /**
+     * 严格匹配：[ip] 命中任一规则才返回 true；规则为空时返回 **false**（与 [isAllowed] 的
+     * "空=放行所有"语义相反）。供可信代理判断等"空=不信任任何人"的场景复用 CIDR 匹配。
+     */
+    public fun contains(ip: String): Boolean {
+        if (rules.isEmpty()) return false
         val addr = parseIp(ip) ?: return false
         return rules.any { it.matches(addr) }
     }
@@ -62,7 +71,21 @@ public class IpAllowList private constructor(
             val cleaned = stripZoneAndBrackets(ip)
             // 仅接受纯数字 IP，避免 InetAddress 触发 DNS 查询
             if (!looksNumericIp(cleaned)) return null
+            // IPv4 必须是严格的四段点分十进制（每段 0-255）。否则像 999.1.1.1 这种
+            // 非法字面量会被 InetAddress 当成主机名去做 DNS 解析（转发头可被伪造，不能放任）
+            if (!cleaned.contains(':') && !isStrictIpv4(cleaned)) return null
             return runCatching { java.net.InetAddress.getByName(cleaned).address }.getOrNull()
+        }
+
+        /** 是否为合法的纯数字 IPv4 / IPv6 字面量（可带方括号；不接受 zone id 之外的任何修饰）。 */
+        public fun isValidIp(ip: String): Boolean = parseIp(ip) != null
+
+        private fun isStrictIpv4(s: String): Boolean {
+            val parts = s.split('.')
+            if (parts.size != 4) return false
+            return parts.all { p ->
+                p.isNotEmpty() && p.length <= 3 && p.all { it.isDigit() } && p.toInt() <= 255
+            }
         }
 
         private fun stripZoneAndBrackets(ip: String): String {
@@ -78,7 +101,9 @@ public class IpAllowList private constructor(
             if (s.isEmpty()) return false
             // IPv4：仅数字和点；IPv6：仅十六进制、冒号
             val isV4 = s.all { it.isDigit() || it == '.' } && s.contains('.')
-            val isV6 = s.all { it.isDigit() || (it in 'a'..'f') || (it in 'A'..'F') || it == ':' } && s.contains(':')
+            // IPv6 允许内嵌 IPv4 尾部（如 ::ffff:192.0.2.1）
+            val isV6 = s.all { it.isDigit() || (it in 'a'..'f') || (it in 'A'..'F') || it == ':' || it == '.' } &&
+                s.contains(':')
             return isV4 || isV6
         }
     }

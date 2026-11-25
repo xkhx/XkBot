@@ -1,0 +1,111 @@
+
+/* ============================================================
+   浮层：Toast / 确认对话框 / 抽屉 / 命令面板
+   ============================================================ */
+function toast(title, desc = "", kind = "ok") {
+  const icon = { ok: "check", danger: "alert", warn: "alert", info: "info" }[kind] || "info";
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`; el.setAttribute("role", "status");
+  el.innerHTML = `${ic(icon)}<div><div class="t">${esc(title)}</div>${desc ? `<div class="d">${esc(desc)}</div>` : ""}</div>`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 260); }, 3600);
+}
+let overlayClose = null, lastFocus = null;
+function openOverlay(html, onClose) {
+  closeOverlay();
+  lastFocus = document.activeElement;
+  $("#overlay-root").innerHTML = html;
+  overlayClose = onClose || null;
+}
+function closeOverlay() {
+  if (!$("#overlay-root").innerHTML) return;
+  $("#overlay-root").innerHTML = "";
+  const f = overlayClose; overlayClose = null;
+  if (f) f();
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
+}
+/** 危险操作统一走确认；typeToConfirm 用于不可逆 / 影响面大的操作 */
+function confirmDlg({ title, body, okText = "确认", danger = false, typeToConfirm = null, onOk }) {
+  openOverlay(`
+    <div class="scrim" data-act="close-overlay"></div>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t">
+      <div class="dialog-body">
+        <h3 id="dlg-t">${danger ? `<span style="color:var(--danger)">${ic("alert", "lg")}</span>` : ""}${esc(title)}</h3>
+        <p>${body}</p>
+        ${typeToConfirm ? `<div class="field mt"><label for="dlg-in">输入 <code>${esc(typeToConfirm)}</code> 以确认</label><input class="input mono" id="dlg-in" autocomplete="off"></div>` : ""}
+        <div class="audit-note">${ic("audit")}此操作会以你的账号写入审计日志</div>
+      </div>
+      <div class="dialog-foot">
+        <button class="btn ghost" data-act="close-overlay">取消</button>
+        <button class="btn ${danger ? "danger solid" : "primary"}" id="dlg-ok" ${typeToConfirm ? "disabled" : ""}>${esc(okText)}</button>
+      </div>
+    </div>`);
+  const ok = $("#dlg-ok"), inp = $("#dlg-in");
+  if (inp) { inp.addEventListener("input", () => { ok.disabled = inp.value.trim() !== typeToConfirm; }); inp.focus(); } else ok.focus();
+  ok.addEventListener("click", () => { closeOverlay(); onOk && onOk(); });
+}
+function openDrawer({ title, sub = "", head = "", body, foot = "", wide = false }) {
+  openOverlay(`
+    <div class="scrim" data-act="close-overlay"></div>
+    <aside class="drawer ${wide ? "wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="drawer-head">${head}<div style="flex:1;min-width:0"><h3>${esc(title)}</h3>${sub ? `<div class="cell-sub">${sub}</div>` : ""}</div>
+        <button class="btn ghost icon" data-act="close-overlay" aria-label="关闭">${ic("x")}</button></div>
+      <div class="drawer-body">${body}</div>
+      ${foot ? `<div class="drawer-foot">${foot}</div>` : ""}
+    </aside>`);
+  const d = $(".drawer"); if (d) d.focus?.();
+}
+
+/* 命令面板：导航 / 插件页 / 快捷操作 / 以 "/" 开头直接执行 Bot 命令 */
+function paletteItems() {
+  const items = [];
+  for (const g of NAV) for (const it of g.items) items.push({ group: "页面", icon: it.icon, title: it.label, hint: g.title, kw: it.kw || "", run: () => go(it.to) });
+  for (const p of enabledPluginsWithPages()) for (const pg of p.pages)
+    items.push({ group: "插件页面", icon: pg.icon || "plugin", title: `${pg.title}`, hint: `${p.name} · /p/${p.id}/${pg.id}`, kw: `${p.id} ${p.name} ${pg.keywords || ""}`, run: () => go(`p/${p.id}/${pg.id}`) });
+  for (const p of D.plugins) items.push({ group: "插件", icon: "plugin", title: `${p.name}（${p.id}）`, hint: p.state === "enabled" ? "查看详情" : "未加载", kw: p.id + " plugin 插件", run: () => { go("plugins"); setTimeout(() => openPlugin(p.id), 60); } });
+  items.push(
+    { group: "操作", icon: S.theme === "dark" ? "sun" : "moon", title: "切换主题", hint: "夜空 / 晨光", kw: "theme dark light 深色 浅色", run: toggleTheme },
+    { group: "操作", icon: "rows", title: "切换信息密度", hint: "舒适 / 紧凑", kw: "density compact", run: toggleDensity },
+    { group: "操作", icon: "refresh", title: "重载插件：每日签到", hint: "signin", kw: "reload signin 重载", run: () => reloadPlugin("signin") },
+    { group: "操作", icon: "logout", title: "退出登录", hint: "", kw: "logout", run: logout },
+  );
+  return items;
+}
+function openPalette() {
+  openOverlay(`
+    <div class="scrim" data-act="close-overlay"></div>
+    <div class="palette" role="dialog" aria-modal="true" aria-label="命令面板">
+      <div class="palette-input">${ic("search", "lg")}<input id="pal-in" placeholder="跳转到页面、搜索插件，或输入 /命令 直接执行…" autocomplete="off" role="combobox" aria-controls="pal-list" aria-expanded="true"></div>
+      <div class="palette-list" id="pal-list" role="listbox"></div>
+      <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span><span style="margin-left:auto"><kbd>/</kbd> 开头 = 执行命令</span></div>
+    </div>`);
+  const inp = $("#pal-in"), list = $("#pal-list");
+  const all = paletteItems();
+  let shown = [], sel = 0;
+  const draw = () => {
+    const q = inp.value.trim().toLowerCase();
+    if (q.startsWith("/")) {
+      shown = [{ group: "执行命令", icon: "terminal", title: `执行 ${inp.value.trim()}`, hint: "以控制台身份执行，结果在终端页查看", run: ((cmd) => () => { go("terminal"); setTimeout(() => runCommand(cmd), 80); })(inp.value.trim()) }];
+    } else {
+      shown = all.filter((it) => !q || (it.title + " " + it.hint + " " + it.kw).toLowerCase().includes(q)).slice(0, 40);
+    }
+    sel = Math.min(sel, Math.max(0, shown.length - 1));
+    let html = "", g = "";
+    shown.forEach((it, i) => {
+      if (it.group !== g) { g = it.group; html += `<div class="palette-group">${esc(g)}</div>`; }
+      html += `<div class="palette-item ${i === sel ? "sel" : ""}" role="option" aria-selected="${i === sel}" data-i="${i}">${ic(it.icon)}<span class="t">${esc(it.title)}</span><span class="hint">${esc(it.hint)}</span></div>`;
+    });
+    list.innerHTML = html || `<div class="empty">${ic("search", "lg")}没有匹配项，试试以 / 开头执行命令</div>`;
+    list.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+  };
+  const run = (i) => { const it = shown[i]; if (!it) return; closeOverlay(); it.run(); };
+  inp.addEventListener("input", () => { sel = 0; draw(); });
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { sel = Math.min(sel + 1, shown.length - 1); draw(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); draw(); e.preventDefault(); }
+    else if (e.key === "Enter") { run(sel); e.preventDefault(); }
+  });
+  list.addEventListener("click", (e) => { const el = e.target.closest(".palette-item"); if (el) run(+el.dataset.i); });
+  list.addEventListener("mousemove", (e) => { const el = e.target.closest(".palette-item"); if (el && +el.dataset.i !== sel) { sel = +el.dataset.i; $$(".palette-item", list).forEach((x) => x.classList.toggle("sel", +x.dataset.i === sel)); } });
+  draw(); inp.focus();
+}

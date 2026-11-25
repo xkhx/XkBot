@@ -1,0 +1,82 @@
+
+<script>
+/* ============================================================
+   预览脚本：全部数据为前端内存模拟，不连接任何后端。
+   结构：core → data → overlays → shell → pages → plugin-host → actions/init
+   ============================================================ */
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ic = (name, cls = "") => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const fmtN = (n) => Number(n).toLocaleString("zh-CN");
+const pad2 = (n) => String(n).padStart(2, "0");
+const rand = (a, b) => a + Math.random() * (b - a);
+const randi = (a, b) => Math.floor(rand(a, b + 1));
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+function fmtDur(ms) {
+  if (ms == null) return "—";
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} 秒`;
+  const m = Math.floor(s / 60), r = s % 60;
+  if (m < 60) return r ? `${m} 分 ${r} 秒` : `${m} 分钟`;
+  const h = Math.floor(m / 60);
+  return `${h} 小时 ${m % 60} 分`;
+}
+function fmtUptime(ms) {
+  const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d} 天 ${h} 小时` : `${h} 小时 ${m} 分`;
+}
+function ago(t) {
+  const d = Date.now() - t;
+  if (d < 10e3) return "刚刚";
+  if (d < 60e3) return `${Math.floor(d / 1e3)} 秒前`;
+  if (d < 3600e3) return `${Math.floor(d / 60e3)} 分钟前`;
+  if (d < 86400e3) return `${Math.floor(d / 3600e3)} 小时前`;
+  return `${Math.floor(d / 86400e3)} 天前`;
+}
+const clock = (t) => { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
+const dateTime = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("xk2." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("xk2." + k, JSON.stringify(v)); } catch { /* 文件协议下可能禁用 */ } },
+};
+/* 极简语法高亮：仅用于"查看注册方式"里的示例代码 */
+function hl(code, lang) {
+  const kws = lang === "kt"
+    ? "fun|val|var|class|object|override|suspend|return|if|else|when|import|package|public|private|true|false|null|this"
+    : "export|default|const|let|function|return|if|else|import|from|async|await|new|true|false|null|this|type|interface";
+  const re = new RegExp(`(\\/\\/[^\\n]*)|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`[^\`]*\`)|\\b(${kws})\\b|\\b(\\d+(?:\\.\\d+)?)\\b|\\b([a-zA-Z_]\\w*)(?=\\s*[({])`, "g");
+  let out = "", last = 0, m;
+  while ((m = re.exec(code))) {
+    out += esc(code.slice(last, m.index));
+    const [t] = m;
+    out += m[1] ? `<span class="com">${esc(t)}</span>` : m[2] ? `<span class="str">${esc(t)}</span>` : m[3] ? `<span class="kw">${t}</span>` : m[4] ? `<span class="nb">${t}</span>` : `<span class="fn">${t}</span>`;
+    last = m.index + t.length;
+  }
+  return out + esc(code.slice(last));
+}
+const hlJson = (obj) => esc(JSON.stringify(obj, null, 2))
+  .replace(/(&quot;[^&]*?&quot;)(\s*:)/g, '<span class="fn">$1</span>$2')
+  .replace(/:\s(&quot;.*?&quot;)/g, ': <span class="str">$1</span>')
+  .replace(/:\s(-?\d+(?:\.\d+)?|true|false|null)/g, ': <span class="nb">$1</span>');
+
+const BOOT = Date.now() - (3 * 86400 + 7 * 3600 + 42 * 60) * 1000;
+const S = {
+  theme: store.get("theme", "dark"),
+  density: store.get("density", "comfortable"),
+  rail: store.get("rail", null),
+  route: { name: "overview", pluginId: null, pageId: null, sub: "" },
+  cleanup: [],
+  logs: [], logSeq: 0, logPaused: false, logLevels: new Set(["DEBUG", "INFO", "WARN", "ERROR"]), logQuery: "", logLogger: "",
+  termHistory: [], termIdx: -1,
+  manifestRev: 42,
+  events: [],
+  pinned: new Set(store.get("pinned", ["echo"])),
+  boundary: false,
+};
+/* 页面订阅日志流；路由切换时自动退订 */
+const logSubs = new Set();
+function onLog(fn) { logSubs.add(fn); S.cleanup.push(() => logSubs.delete(fn)); }
+function every(ms, fn) { const id = setInterval(fn, ms); S.cleanup.push(() => clearInterval(id)); }

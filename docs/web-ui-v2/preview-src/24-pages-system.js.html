@@ -1,0 +1,55 @@
+
+/* ============================================================
+   页面：账号与安全 / 扩展注册表 / 设计规范
+   ============================================================ */
+const roleBadge = (r) => `<span class="badge ${r === "superadmin" ? "accent" : r === "admin" ? "info" : ""}">${{ superadmin: "超级管理员", admin: "管理员", user: "只读成员" }[r]}</span>`;
+PAGES.accounts = (r) => {
+  const tab = r.sub || "accounts";
+  const html = head({ title: "账号与安全", desc: "三级角色：<b>只读成员</b> 可查看，<b>管理员</b> 可执行写操作，<b>超级管理员</b> 额外管理账号。" })
+  + `<div class="tabs"><button class="tab ${tab === "accounts" ? "on" : ""}" data-act="go" data-to="accounts/accounts">${ic("users")}账号</button><button class="tab ${tab === "sessions" ? "on" : ""}" data-act="go" data-to="accounts/sessions">${ic("eye")}我的会话</button></div>`
+  + (tab === "accounts" ? card({ title: "Web 账号", right: `<button class="btn sm primary" data-act="toast-demo" data-msg="新建账号（演示）">${ic("plus")}新建账号</button>`, flush: true, body: `<div class="table-wrap"><table class="tbl"><thead><tr><th>用户名</th><th>角色</th><th>创建于</th><th>最近登录</th><th></th></tr></thead><tbody>
+      ${D.accounts.map((a) => `<tr><td><div class="row"><span class="avatar" style="width:26px;height:26px;font-size:11px;cursor:default">${a.username.slice(0, 2).toUpperCase()}</span><span class="cell-main">${a.username}</span>${a.id === 1 ? `<span class="badge outline">你</span>` : ""}</div></td><td>${roleBadge(a.role)}</td><td class="muted">${dateTime(a.createdAt)}</td><td class="muted">${a.lastLoginAt ? ago(a.lastLoginAt) : "从未"}</td>
+        <td class="r nowrap">${a.id === 1 ? "" : `<button class="btn sm ghost" data-act="toast-demo" data-msg="已重置 ${a.username} 的密码（演示）">重置密码</button><button class="btn sm ghost icon" data-act="acct-del" data-name="${a.username}" aria-label="删除">${ic("trash")}</button>`}</td></tr>`).join("")}</tbody></table></div>` })
+  : card({ title: "活跃会话", sub: "吊销后该设备需重新登录", flush: true, body: `<div class="list">${D.sessions.map((s) => `<div class="list-item">${ic("eye", "lg")}<div style="flex:1"><div class="cell-main">${esc(s.ua)} ${s.current ? `<span class="badge ok">当前设备</span>` : ""}</div><div class="cell-sub mono">${s.ip} · 登录于 ${dateTime(s.createdAt)} · 最近活动 ${ago(s.lastUsedAt)}</div></div>${s.current ? "" : `<button class="btn sm danger" data-act="toast-demo" data-msg="已吊销会话 #${s.id}">吊销</button>`}</div>`).join("")}</div>` }));
+  return { html, crumbs: ["系统", "账号与安全"] };
+};
+
+PAGES.registry = () => {
+  const routes = [["/", "内建", "总览"], ["/logs · /terminal · /audit", "内建", "运行"], ["/plugins · /permissions · /cooldowns · /config", "内建", "治理"]];
+  for (const p of enabledPlugins()) for (const pg of pluginPagesOf(p)) if (pg.kind !== "auto" || S.pinned.has(p.id)) routes.push([`/p/${p.id}/${pg.id}${pg.kind === "custom" ? "/*" : ""}`, pg.kind, `${p.name} · ${pg.title}`]);
+  const kindBadge = (k) => k === "内建" ? `<span class="badge outline">内建</span>` : `<span class="badge ${k === "custom" ? "plugin" : k === "schema" ? "info" : ""}">${{ auto: "Tier 0 自动", schema: "Tier 1 声明式", custom: "Tier 2 自定义" }[k]}</span>`;
+  const html = head({ title: "扩展注册表", desc: "插件在 <code>onEnable</code> 中通过 <code>webUi { }</code> 登记页面、小组件、数据源与动作；壳从 <code>/api/ui/manifest</code> 读取并生成导航与路由。插件禁用时注册项随资源作用域一起回收。",
+    meta: `<span class="badge mono">manifest rev <b id="rev">${S.manifestRev}</b></span><span class="badge outline">${routes.length} 条路由</span>`,
+    actions: `<button class="btn" data-act="toggle-pin" data-id="echo">${ic("star")}${S.pinned.has("echo") ? "取消固定 Echo 自动页" : "固定 Echo 自动页到导航"}</button><button class="btn primary" data-act="plugin-reload" data-id="signin">${ic("refresh")}模拟热重载 signin</button>` })
+  + `<div class="grid g-3">
+      <div class="tier"><span class="tier-n">TIER 0 · 零代码</span><h4>自动页</h4><ul><li>每个插件都有 <code>/p/{id}/_about</code></li><li>来源：描述文件、命令、权限、冷却、配置描述符、日志</li><li>配置表单直接读写 ConfigStore</li></ul><button class="btn sm" data-act="go" data-to="p/echo/_about">查看 Echo 自动页 ${ic("chev-r")}</button></div>
+      <div class="tier"><span class="tier-n">TIER 1 · 只写 Kotlin</span><h4>声明式页面</h4><ul><li>Kotlin DSL 描述布局 → 序列化为 JSON Schema</li><li>宿主用同一套组件渲染，主题 / 密度 / 无障碍自动一致</li><li>数据源与动作是插件内的 suspend 函数</li></ul><button class="btn sm" data-act="go" data-to="p/signin/dashboard">查看签到看板 ${ic("chev-r")}</button></div>
+      <div class="tier"><span class="tier-n">TIER 2 · 自带前端</span><h4>自定义页面</h4><ul><li>插件 jar 内附 ESM 包，导出 <code>mount / unmount</code></li><li>挂载进 Shadow DOM（或隔离 iframe），继承设计令牌</li><li>拥有 <code>/p/{id}/{page}/*</code> 子路由</li></ul><button class="btn sm" data-act="go" data-to="p/wordbank/editor">查看词库编辑器 ${ic("chev-r")}</button></div>
+    </div>
+    ${card({ title: `${ic("arrow-r")}生命周期`, cls: "mt", body: `<div class="flow">${[["onEnable", "webUi { page(…) }"], ["注册表", "登记并 track 到资源作用域"], ["manifest", "rev+1，推送 ui.manifest.changed"], ["壳", "刷新导航与路由表"], ["打开页面", "拉 schema / 加载 ESM"], ["onDisable", "closeAll → 注册项移除"]].map(([b, s], i) => `${i ? `<span class="flow-arrow">${ic("chev-r")}</span>` : ""}<div class="flow-step"><b>${b}</b><span>${s}</span></div>`).join("")}</div>` })}
+    <div class="grid g-main mt">${card({ title: `${ic("link")}路由表`, flush: true, body: `<table class="tbl"><thead><tr><th>路径</th><th>类型</th><th>提供者</th></tr></thead><tbody>${routes.map(([p, k, n]) => `<tr><td class="mono">${p}</td><td>${kindBadge(k)}</td><td class="muted">${esc(n)}</td></tr>`).join("")}</tbody></table>` })}
+      ${card({ title: `${ic("zap")}事件流`, sub: "<code>/ws/events</code> 中与 UI 注册相关的主题", flush: true, body: `<div class="event-feed" id="ev-feed">${S.events.slice(-12).reverse().map((e) => `<div><b>${e.topic}</b> ${esc(e.text)}</div>`).join("") || `<div class="faint">点击「模拟热重载」观察事件</div>`}</div>` })}</div>
+    ${card({ title: `${ic("code")}插件 HTTP 命名空间`, cls: "mt", sub: "所有插件接口都在 /api/plugins/{id}/ui 之下，鉴权与审计由宿主统一处理", body: `<div class="code">${hl(`GET  /api/ui/manifest                               // 内建 + 插件导航、页面、小组件（按角色过滤）
+GET  /api/plugins/{id}/ui/pages/{page}/schema        // Tier 1 页面 schema
+GET  /api/plugins/{id}/ui/data/{source}?…            // 数据源（只读，minRole 默认 user）
+POST /api/plugins/{id}/ui/actions/{action}           // 动作（写操作，默认 admin，自动审计）
+GET  /api/plugins/{id}/ui/config  |  POST …/config   // Tier 0 配置表单
+GET  /plugin-assets/{id}/{version}/{path}            // Tier 2 静态资源（从插件 ClassLoader 读取）
+WS   /ws/events?topics=ui.manifest,plugin.{id}.*     // manifest 变更、插件自定义推送`, "ts")}</div>` })}`;
+  return { html, crumbs: ["系统", "扩展注册表"] };
+};
+
+PAGES.design = () => {
+  const sw = [["--accent", "星光金 · 主操作 / 选中"], ["--ok", "成功 / 在线"], ["--warn", "警告 / 断开"], ["--danger", "危险 / 失败"], ["--info", "信息 / 链接"], ["--plugin", "插件归属"], ["--surface-1", "卡片面"], ["--bg-sunken", "下沉面 / 日志"]];
+  const html = head({ title: "设计规范", desc: "「星图 Starmap」：冷调墨蓝中性色承载信息，唯一的暖色星光金只用于选中与主操作；状态色永远搭配图标或文字，不单靠颜色传达。" })
+  + card({ title: "颜色令牌", sub: "切换右上角主题可对比夜空 / 晨光两套取值", body: `<div class="grid g-4">${sw.map(([v, n]) => `<div class="swatch"><div class="c" style="background:var(${v})"></div><div class="m">${n}<br><code>${v}</code></div></div>`).join("")}</div>` })
+  + `<div class="grid g-2 mt">${card({ title: "字体与字号", body: [["26 / 700", `<span style="font-size:26px;font-weight:700">页面标题 XkBot</span>`], ["16 / 600", `<span style="font-size:16px;font-weight:600">卡片标题 Card</span>`], ["14 / 400", "正文：插件以 JAR 形式热加载。"], ["12 / 400", `<span class="faint" style="font-size:12px">辅助说明 · 时间戳</span>`], ["Mono 12.5", `<span class="mono">signin.daily u:10001 4.8 ms</span>`]].map(([a, b]) => `<div class="type-row"><span class="mono faint">${a}</span><span>${b}</span></div>`).join("") })}
+    ${card({ title: "组件", body: `<div class="stack"><div class="row wrap"><button class="btn primary">主操作</button><button class="btn">次要</button><button class="btn ghost">幽灵</button><button class="btn danger">危险</button><button class="btn sm">小号</button></div>
+      <div class="row wrap"><span class="badge ok">${ic("check")}在线</span><span class="badge warn">${ic("alert")}断开</span><span class="badge danger">${ic("x")}失败</span><span class="badge info">信息</span><span class="badge plugin">插件</span><span class="badge accent">选中</span></div>
+      <div class="row"><div class="search">${ic("search")}<input class="input" placeholder="搜索框"></div><button class="switch on" data-act="switch" role="switch" aria-checked="true"></button><div class="seg-ctl"><button class="on">舒适</button><button>紧凑</button></div></div>
+      <div class="callout warn">${ic("alert")}<div><b>危险操作</b>需要二次确认，影响面大的需输入名称确认。</div></div>
+      <div class="row wrap"><button class="btn" data-act="dialog-demo">${ic("alert")}确认对话框</button><button class="btn" data-act="toast-demo">${ic("check")}通知</button><button class="btn" data-act="palette">${ic("search")}命令面板</button></div></div>` })}</div>
+    ${card({ title: "键盘", cls: "mt", body: `<div class="kv"><div class="k"><kbd>Ctrl</kbd> <kbd>K</kbd></div><div>命令面板：跳转页面 / 插件页 / 以 / 开头执行命令</div><div class="k"><kbd>[</kbd></div><div>收起 / 展开侧栏</div><div class="k"><kbd>Esc</kbd></div><div>关闭抽屉、对话框、面板</div><div class="k"><kbd>↑</kbd> <kbd>↓</kbd></div><div>终端历史 / 面板选择</div></div>` })}`;
+  return { html, crumbs: ["系统", "设计规范"] };
+};
+PAGES.notfound = () => ({ html: `<div class="placeholder"><div class="big">${ic("search", "lg")}</div><div class="cell-main">页面不存在</div><button class="btn" data-act="go" data-to="overview">回到总览</button></div>`, crumbs: ["控制台", "404"] });

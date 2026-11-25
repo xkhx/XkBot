@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>XkBot 插件页</title>
+<!--
+  iframe 隔离宿主（API-CONTRACT §1.6 / §7.4）。由控制台以 sandbox="allow-scripts"（无 allow-same-origin）加载：
+  /plugin-frame.html?entry=<插件入口 URL>&plugin=<插件 id>
+  不含内联脚本；样式等价于 @xkbot/plugin-sdk/base.css（iframe 是独立文档，不能用 :host）。
+  设计令牌由宿主经 postMessage 下发后写到 <html> 上。
+-->
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; }
+  body {
+    color: var(--text-1, #E7EAF3);
+    font-family: var(--font-sans, "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+    font-size: var(--fs-md, 14px); line-height: 1.55; -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd { margin: 0; }
+  ul, ol { margin: 0; padding-left: 1.4em; }
+  button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+  button { cursor: pointer; }
+  input, select, textarea { min-width: 0; max-width: 100%; }
+  img, svg, video, canvas { display: block; max-width: 100%; }
+  a { color: var(--accent); text-decoration: none; }
+  code, kbd, samp, pre { font-family: var(--font-mono); font-size: .92em; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm, 6px); }
+  ::selection { background: var(--accent-soft); }
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  #root { display: flow-root; }
+  .xk-frame-err { padding: 16px; color: var(--danger, #FF6B7A); font: 13px/1.6 var(--font-mono, monospace); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="/plugin-frame.js"></script>
+</body>
+</html>

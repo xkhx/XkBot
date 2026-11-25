@@ -1,0 +1,108 @@
+
+/* ============================================================
+   插件生命周期模拟：重载 / 卸载 / 加载 → manifest 变更事件 → 导航与路由自动刷新
+   ============================================================ */
+function pushEvent(topic, text) {
+  S.events.push({ topic, text, t: Date.now() });
+  const f = $("#ev-feed"); if (f) { if (f.querySelector(".faint")) f.innerHTML = ""; f.insertAdjacentHTML("afterbegin", `<div class="new"><b>${topic}</b> ${esc(text)}</div>`); }
+  const rev = $("#rev"); if (rev) rev.textContent = S.manifestRev;
+}
+function pushLog(level, logger, message) {
+  const l = { ...genLog(), level, logger, message }; S.logs.push(l); if (S.logs.length > 600) S.logs.shift();
+  logSubs.forEach((fn) => fn(l)); renderStatus();
+}
+const affectsView = (id) => ["plugins", "overview"].includes(S.route.name) || S.route.pluginId === id;
+function reloadPlugin(id) {
+  const p = D.plugins.find((x) => x.id === id); if (!p || p.reloading) return;
+  closeOverlay();
+  p.reloading = true; S.manifestRev++;
+  pushEvent("plugin.state", `${id} → disabling`); pushEvent("ui.manifest.changed", `rev=${S.manifestRev} removed: ${(D.pages[id] || []).map((x) => x.id).join(", ") || "—"}`);
+  pushLog("INFO", "PluginManager", `插件 ${id} 已禁用，资源作用域回收 ${Object.values(p.resources).reduce((a, b) => a + b, 0)} 项`);
+  renderNav(); renderStatus(); if (affectsView(id)) render(true);
+  setTimeout(() => {
+    p.reloading = false; S.manifestRev++;
+    pushEvent("plugin.state", `${id} → enabled`); pushEvent("ui.manifest.changed", `rev=${S.manifestRev} added: ${(D.pages[id] || []).map((x) => x.id).join(", ") || "—"}`);
+    pushLog("INFO", "PluginManager", `已重载插件 ${id} v${p.version}（${randi(300, 520)} ms）`);
+    D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: "plugin.reload", target: `plugin=${id}`, ok: true, message: `已重载插件 ${id} v${p.version}` });
+    toast(`已重载 ${p.name}`, `manifest rev ${S.manifestRev} · 导航与插件页已自动恢复`);
+    renderNav(); renderStatus(); if (affectsView(id) || S.route.name === "registry") render(true);
+  }, 1600);
+}
+function unloadPlugin(id) {
+  const p = D.plugins.find((x) => x.id === id);
+  const dependents = D.plugins.filter((x) => x.depends.includes(id) && x.state === "enabled");
+  if (dependents.length) return toast("无法卸载", `${dependents.map((d) => d.id).join(", ")} 硬依赖 ${id}，请先卸载依赖方`, "danger");
+  confirmDlg({ title: `卸载插件 ${p.name}`, body: `将调用 onDisable 并回收其命令、监听器、服务与 <b>${(D.pages[id] || []).length} 个 Web 页面</b>。正在查看这些页面的用户会看到“插件已卸载”。`, danger: true, typeToConfirm: id, okText: "卸载",
+    onOk: () => {
+      p.state = "unloaded"; S.manifestRev++;
+      pushEvent("plugin.state", `${id} → unloaded`); pushEvent("ui.manifest.changed", `rev=${S.manifestRev} removed plugin ${id}`);
+      pushLog("INFO", "PluginManager", `已卸载插件 ${id}`);
+      D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: "plugin.unload", target: `plugin=${id}`, ok: true, message: `已卸载插件 ${id}` });
+      toast(`已卸载 ${p.name}`, "可在插件列表重新加载"); render(true);
+    } });
+}
+function loadPlugin(id) {
+  const p = D.plugins.find((x) => x.id === id); closeOverlay();
+  p.reloading = true; render(true);
+  setTimeout(() => {
+    p.reloading = false; p.state = "enabled"; S.manifestRev++;
+    D.pluginIssues.loadFailed = D.pluginIssues.loadFailed.filter((x) => x.id !== id);
+    if (id === "gacha") p.resources = { commands: 1, listeners: 1, tasks: 0, services: 0, web: 0 };
+    pushEvent("plugin.state", `${id} → enabled`); pushEvent("ui.manifest.changed", `rev=${S.manifestRev} added plugin ${id}`);
+    pushLog(id === "gacha" ? "WARN" : "INFO", "PluginManager", `已加载插件 ${id} v${p.version}`);
+    D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: "plugin.load", target: `plugin=${id}`, ok: true, message: `已加载插件 ${id}` });
+    toast(`已加载 ${p.name}`); render(true);
+  }, 1100);
+}
+
+/* ============================================================
+   事件委托：所有 [data-act] 在这里分发
+   ============================================================ */
+const ACT = {
+  go: (el) => go(el.dataset.to),
+  palette: openPalette, theme: toggleTheme, density: () => { $("#user-menu").classList.add("hidden"); toggleDensity(); },
+  "toggle-rail": toggleRail, "open-nav": () => $("#app").classList.add("nav-open"), "close-nav": closeNav,
+  "close-overlay": closeOverlay,
+  "user-menu": () => $("#user-menu").classList.toggle("hidden"),
+  logout: () => { $("#user-menu").classList.add("hidden"); logout(); },
+  "login-skip": login,
+  "plugin-open": (el) => openPlugin(el.dataset.id),
+  "plugin-reload": (el) => reloadPlugin(el.dataset.id),
+  "plugin-unload": (el) => unloadPlugin(el.dataset.id),
+  "plugin-load": (el) => loadPlugin(el.dataset.id),
+  "log-open": (el) => openLog(el.dataset.seq),
+  "log-level": (el) => { const lv = el.dataset.lv; S.logLevels.has(lv) ? S.logLevels.delete(lv) : S.logLevels.add(lv); render(true); },
+  "log-pause": () => { S.logPaused = !S.logPaused; render(true); },
+  "log-clear": () => { $("#log-view").innerHTML = ""; $("#log-count").textContent = "0 行匹配"; toast("已清空当前视图", "服务器端缓冲不受影响", "info"); },
+  "log-filter-logger": (el) => { S.logLogger = el.dataset.logger; S.logLevels = new Set(["DEBUG", "INFO", "WARN", "ERROR"]); closeOverlay(); go("logs"); },
+  copy: (el) => { navigator.clipboard?.writeText(el.dataset.text).catch(() => {}); toast("已复制到剪贴板", "", "info"); },
+  "term-run": (el) => { if (S.route.name !== "terminal") { go("terminal"); setTimeout(() => runCommand(el.dataset.cmd), 80); } else runCommand(el.dataset.cmd); },
+  "bot-reconnect": (el) => { const b = D.bots.find((x) => x.id === +el.dataset.id); toast("正在重连…", b.sessionLabel, "info");
+    setTimeout(() => { b.connected = true; b.hb = 900; b.offlineSince = null; b.good = true; pushLog("INFO", "OneBot", `正向连接 ${b.sessionLabel} 已恢复，selfId=${b.id}`); D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: "bot.reconnect", target: b.sessionLabel, ok: true, message: "重连成功" }); toast("重连成功", `${b.nick} 已上线`); render(true); }, 1200); },
+  "group-send": (el) => openGroupSend(el.dataset.id),
+  "group-send-ok": (el) => { const t = $("#gs-t").value.trim(); if (!t) return toast("消息不能为空", "", "danger"); closeOverlay(); toast("已发送", `群 ${el.dataset.id} · messageId=${randi(10000, 99999)}`); },
+  "perm-del": (el) => confirmDlg({ title: "移除权限节点", body: `从用户 ${D.lpUser.qq} 移除 <code>${esc(el.dataset.node)}</code>？`, danger: true, okText: "移除", onOk: () => { D.lpUser.nodes = D.lpUser.nodes.filter((n) => n[0] !== el.dataset.node); toast("已移除节点", el.dataset.node); render(true); } }),
+  "cd-reset-entry": (el) => { const es = D.cooldownEntries[el.dataset.rule]; D.cooldownEntries[el.dataset.rule] = es.filter((x) => x[0] !== el.dataset.key); toast("已重置冷却桶", `${el.dataset.rule} · ${el.dataset.key}`); render(true); },
+  "cd-reset-rule": (el) => confirmDlg({ title: "重置整条规则", body: `清空 <code>${esc(el.dataset.rule)}</code> 的全部活跃冷却桶？`, danger: true, okText: "重置", onOk: () => { D.cooldownEntries[el.dataset.rule] = []; toast("已重置规则", el.dataset.rule); render(true); } }),
+  "cd-reset-all": () => confirmDlg({ title: "重置全部冷却", body: "所有用户与群的冷却将立即清空，可能导致短时间内命令刷屏。", danger: true, typeToConfirm: "reset-all", okText: "全部重置", onOk: () => { for (const k in D.cooldownEntries) D.cooldownEntries[k] = []; toast("已重置全部冷却"); render(true); } }),
+  "cfg-save": (el) => toast("配置已保存", `plugins/${el.dataset.id}/config.conf · 已触发热重载`),
+  switch: (el) => { el.classList.toggle("on"); el.setAttribute("aria-checked", el.classList.contains("on")); },
+  "acct-del": (el) => confirmDlg({ title: "删除账号", body: `删除 <b>${esc(el.dataset.name)}</b> 并吊销其全部会话？`, danger: true, typeToConfirm: el.dataset.name, okText: "删除", onOk: () => toast("已删除账号", el.dataset.name) }),
+  "toggle-pin": (el) => { const id = el.dataset.id; S.pinned.has(id) ? S.pinned.delete(id) : S.pinned.add(id); store.set("pinned", [...S.pinned]); render(true); toast(S.pinned.has(id) ? "已固定到导航" : "已从导航移除", "固定状态仅保存在当前浏览器", "info"); },
+  "show-source": (el) => showSource(el.dataset.plugin, el.dataset.page),
+  "toggle-boundary": () => { S.boundary = !S.boundary; $("#plugin-frame")?.classList.toggle("show-boundary", S.boundary); $$('[data-act="toggle-boundary"]').forEach((b) => b.classList.toggle("primary", S.boundary)); },
+  "schema-action": schemaAction,
+  "schema-page": (el) => { const c = S.schemaCtx; if (!c) return; c.state.page = Math.max(0, (c.state.page || 0) + +el.dataset.d); c.redrawTables(); },
+  "checks-open": openChecks,
+  "logs-alert": () => { S.logLevels = new Set(["WARN", "ERROR"]); S.logLogger = ""; S.logQuery = ""; go("logs"); },
+  "sec-ack": () => { D.security.ackAt = Date.now(); toast("已标记为知道了", "出现新的安全事件时会再次提醒", "info"); render(true); },
+  "req-handle": (el) => {
+    const q = D.requests.find((x) => x.id === el.dataset.id); if (!q) return;
+    const ok = !!el.dataset.ok, [label] = reqKind[q.kind];
+    D.requests = D.requests.filter((x) => x !== q);
+    D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: q.kind === "friend" ? "request.friend" : "request.group", target: `qq=${q.qq}${q.groupId ? " group=" + q.groupId : ""}`, ok: true, message: `${ok ? "同意" : "拒绝"}${label}` });
+    toast(`已${ok ? "同意" : "拒绝"}${label}`, `${q.nick}（${q.qq}）`, ok ? "ok" : "info"); render(true);
+  },
+  "toast-demo": (el) => toast(el.dataset.msg || "快照已刷新", el.dataset.msg ? "" : `${new Date().toLocaleTimeString("zh-CN")} · 数据来自模拟`),
+  "dialog-demo": () => confirmDlg({ title: "卸载插件 每日签到", body: "这是确认对话框示例：影响面大的操作需要输入名称。", danger: true, typeToConfirm: "signin", okText: "卸载", onOk: () => toast("（演示）未实际执行", "", "info") }),
+};

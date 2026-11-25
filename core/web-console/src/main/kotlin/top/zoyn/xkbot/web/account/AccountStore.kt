@@ -17,7 +17,8 @@ import javax.sql.DataSource
  *
  * 启动顺序：
  * 1. 构造时 [ensureSchema] 建表（IF NOT EXISTS 兼容 H2 / SQLite / MySQL / PostgreSQL）
- * 2. [migrateOnFirstRun] 在 accounts 空表时按 [adminTokenForMigration] 创建首个 admin 账号
+ * 2. [migrateOnFirstRun] 在 accounts 空表且 [adminTokenForMigration] 为非默认值时创建首个 admin 账号；
+ *    默认值时不建账号，交给 [FirstRunSetup]（安装码 + 初始化页）由用户自己设置管理员
  * 3. [purgeExpiredSessions] 启动时清一次老 session（30 天 idle）
  *
  * 线程安全：所有方法都在每次调用时从 DataSource 申请新连接、立即归还；不持有连接状态。
@@ -25,15 +26,19 @@ import javax.sql.DataSource
 public class AccountStore(
     private val dataSource: DataSource,
     /**
-     * 仅供首启迁移使用：accounts 空表 + 此值非默认 `change-me` 时，会以本值作密码
-     * 创建 admin 账号；为 `change-me` / 空时，生成随机初始密码并显眼日志打印。
+     * 仅供首启迁移使用：accounts 空表 + 此值非默认 `change-me` / 非空时，以本值作密码创建
+     * admin 账号（兼容脚本部署）；为默认值时不建账号，见 [needsSetup]。
      */
     private val adminTokenForMigration: String,
-    private val sessionIdleMillis: Long = DEFAULT_SESSION_IDLE_MILLIS,
+    /** session 空闲有效期；会话 Cookie 的 Max-Age 与它一致。 */
+    public val sessionIdleMillis: Long = DEFAULT_SESSION_IDLE_MILLIS,
 ) {
 
     public companion object {
         public const val DEFAULT_SESSION_IDLE_MILLIS: Long = 30L * 24 * 60 * 60 * 1000
+
+        /** `web-console.admin-token` 的默认值；保持它（或留空）时首次启动走初始化页。 */
+        public const val DEFAULT_ADMIN_TOKEN: String = "change-me"
 
         /** 用户名校验：3–30 字符，仅 `[a-zA-Z0-9_-]`。 */
         public val USERNAME_REGEX: Regex = Regex("[a-zA-Z0-9_-]{3,30}")
@@ -137,25 +142,22 @@ public class AccountStore(
     }
 
     /**
-     * accounts 空表时创建首个 admin 账号。
-     * - [adminTokenForMigration] 非默认值 → 复用为密码（让老用户拿原 token 登录）
-     * - 否则随机生成 32-hex 初始密码并显眼日志打印
+     * accounts 空表且 [adminTokenForMigration] 为非默认值时，以它作密码创建首个 admin 账号
+     * （角色 superadmin），兼容脚本部署和从旧版 token 鉴权升级的用户。
+     *
+     * 默认值（`change-me` / 空）时不建账号：由 [FirstRunSetup] 生成安装码，用户在初始化页
+     * 自己设置管理员用户名和密码（[createFirstSuperadmin]）。
      *
      * 多次启动幂等：表非空直接跳过。
      */
     private fun migrateOnFirstRun() {
         if (countAccounts() > 0) return
+        val token = adminTokenForMigration
+        if (token.isBlank() || token == DEFAULT_ADMIN_TOKEN) return
 
-        val (password, isReused) = if (
-            adminTokenForMigration.isNotBlank() &&
-            adminTokenForMigration != "change-me"
-        ) {
-            adminTokenForMigration to true
-        } else {
-            randomPasswordHex() to false
-        }
         val now = System.currentTimeMillis()
-        val hash = PasswordHasher.hash(password)
+        // 不走 validatePassword：老 token 未必满足新密码策略，下次改密时再强制升级
+        val hash = PasswordHasher.hash(token)
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
@@ -170,32 +172,57 @@ public class AccountStore(
                 ps.executeUpdate()
             }
         }
-        if (isReused) {
-            logger.info(
-                "首次启动：已复用现有 admin-token 创建首个 admin 账号。" +
-                    "请用 admin / <你的 admin-token> 登录后立即修改密码。",
-            )
-        } else {
-            // 显眼提示初始密码：日志高 visibility，避免被普通信息淹没
-            val banner = """
+        logger.info(
+            "首次启动：已复用现有 admin-token 创建首个 admin 账号。" +
+                "请用 admin / <你的 admin-token> 登录后立即修改密码。",
+        )
+    }
 
-                ╔════════════════════════════════════════════════════════════════════╗
-                ║  XkBot 首次启动 - 已创建初始管理员账号                                ║
-                ║                                                                    ║
-                ║  用户名 : admin                                                    ║
-                ║  初始密码: $password    ║
-                ║                                                                    ║
-                ║  请立即登录后修改密码。本提示仅显示一次。                              ║
-                ╚════════════════════════════════════════════════════════════════════╝
+    // -- first-run setup --
 
-            """.trimIndent()
-            logger.warn(banner)
+    /** 账号表是否为空（需要走首次初始化）。 */
+    public fun needsSetup(): Boolean = countAccounts() == 0
+
+    /**
+     * 清空全部 Web 账号与会话（一个事务），用于 `/web reset confirm` 回到首次初始化。
+     *
+     * @return 被删除的账号数
+     */
+    @Synchronized
+    public fun wipeAllAccounts(): Int {
+        dataSource.connection.use { conn ->
+            conn.autoCommit = false
+            try {
+                val removed = conn.createStatement().use { stmt ->
+                    stmt.executeQuery("SELECT COUNT(*) FROM xkbot_web_accounts").use { rs ->
+                        rs.next(); rs.getInt(1)
+                    }
+                }
+                conn.createStatement().use { it.executeUpdate("DELETE FROM xkbot_web_sessions") }
+                conn.createStatement().use { it.executeUpdate("DELETE FROM xkbot_web_accounts") }
+                conn.commit()
+                return removed
+            } catch (t: Throwable) {
+                runCatching { conn.rollback() }
+                throw t
+            } finally {
+                conn.autoCommit = true
+            }
         }
     }
 
-    private fun randomPasswordHex(): String {
-        val bytes = ByteArray(16).also(rng::nextBytes)
-        return HexFormat.of().formatHex(bytes)
+    /**
+     * 首次初始化：账号表为空时创建第一个 superadmin。
+     *
+     * 加锁并在锁内复查表是否为空，防止两个并发请求各建出一个 superadmin。
+     *
+     * @return 新账号；表已非空返回 null
+     * @throws IllegalArgumentException 用户名 / 密码不符合规则（同 [createAccount]）
+     */
+    @Synchronized
+    public fun createFirstSuperadmin(username: String, password: String): Account? {
+        if (countAccounts() > 0) return null
+        return createAccount(username, password, ROLE_SUPERADMIN)
     }
 
     // -- accounts CRUD --

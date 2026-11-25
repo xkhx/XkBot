@@ -1,0 +1,65 @@
+.botRow { display: flex; gap: 14px; align-items: center; padding: 14px var(--pad-card); border-bottom: 1px solid var(--border); }
+.ava { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); flex: none; position: relative; }
+.ava > span:last-child { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border: 2px solid var(--surface-1); box-sizing: content-box; }
+.grow { flex: 1; min-width: 0; }
+.nameLine { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.name { font-weight: 600; white-space: nowrap; }
+.label { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qq { font-size: var(--fs-xs); color: var(--text-3); }
+.hb { text-align: right; white-space: nowrap; flex: none; }
+.hbK { font-size: var(--fs-xs); color: var(--text-3); }
+.hbV { font-variant-numeric: tabular-nums; }
+.selected { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.kvWrap { padding: 4px var(--pad-card) var(--pad-card); }
+.kvHint { color: var(--text-3); }
+
+/* 概览统计与工具栏 */
+.stats { margin-bottom: var(--gap); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px var(--pad-card); border-bottom: 1px solid var(--border); }
+.search { flex: 1 1 240px; min-width: 0; max-width: 360px; }
+.filter { width: 170px; }
+.toolbarNote { margin-left: auto; font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.listPad { padding: var(--pad-card); }
+.botCard { min-width: 0; }
+.botCard:hover { border-color: var(--border-strong); }
+
+/* 连接配置行 */
+.profileRow { display: flex; gap: 10px; align-items: center; padding: 12px var(--pad-card); border-bottom: 1px solid var(--border); }
+.profileRow:last-child { border-bottom: 0; }
+.profileRow:hover { background: var(--surface-hover); }
+.profileForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: var(--pad-card); }
+.profileForm > :last-child { grid-column: 1 / -1; }
+.profileActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.profileNote { color: var(--text-3); font-size: var(--fs-sm); padding: 12px var(--pad-card); }
+@media (max-width: 600px) { .profileForm { grid-template-columns: 1fr; } }
+
+/* 群组 */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px var(--pad-card); }
+.botSel { width: 260px; max-width: 100%; }
+.search { flex: 1 1 220px; min-width: 0; max-width: 340px; }
+.cap { display: flex; align-items: center; gap: 10px; min-width: 120px; }
+.cap > div { flex: 1; }
+.capPct { width: 40px; text-align: right; font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.pad { padding: 0 var(--pad-card) 12px; }
+
+/* 申请 */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
+.req { display: flex; align-items: center; gap: 14px; padding: 14px var(--pad-card); border-bottom: 1px solid var(--border); }
+.req:last-child { border-bottom: 0; }
+.reqIc { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--info-soft); color: var(--info); }
+.reqTxt { flex: 1; min-width: 0; }
+.reqSub { font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.comment { margin-top: 6px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-2); font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.noComment { margin-top: 6px; font-size: var(--fs-xs); color: var(--text-3); }
+.reqActs { display: flex; gap: 6px; flex: none; }
+.callout { margin-bottom: var(--gap); }
+
+@media (max-width: 860px) {
+  .botRow { flex-wrap: wrap; }
+  .hb { text-align: left; margin-left: 54px; }
+  .req { flex-wrap: wrap; }
+  .reqTxt { flex-basis: calc(100% - 48px); }
+  .reqActs { margin-left: 44px; }
+  .search { max-width: none; flex-basis: 100%; }
+  .botSel { width: 100%; }
+}

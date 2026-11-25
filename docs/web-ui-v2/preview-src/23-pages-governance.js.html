@@ -1,0 +1,61 @@
+
+/* ============================================================
+   页面：权限 / 冷却 / 配置
+   ============================================================ */
+PAGES.permissions = (r) => {
+  const tab = r.sub || "user", u = D.lpUser, lp = D.lp;
+  const html = head({ title: "权限", desc: "LuckPerms 用户与权限组管理。修改立即生效并写入审计；带上下文（如 <code>group=群号</code>）的节点只在对应群内生效。",
+    meta: `<span class="badge ok">${ic("check")}LuckPerms 已连接</span><span class="badge outline">存储 ${lp.storage}</span><span class="badge outline">${fmtN(lp.userCount)} 用户 · ${lp.groupCount} 权限组</span>` })
+  + `<div class="tabs"><button class="tab ${tab === "user" ? "on" : ""}" data-act="go" data-to="permissions/user">${ic("user")}用户</button><button class="tab ${tab === "group" ? "on" : ""}" data-act="go" data-to="permissions/group">${ic("users")}权限组</button></div>`
+  + (tab === "user" ? `<div class="row" style="margin-bottom:var(--gap);max-width:520px"><div class="search">${ic("search")}<input class="input mono" value="${u.qq}" placeholder="输入 QQ 号查询"></div><button class="btn primary" data-act="toast-demo" data-msg="已加载用户 ${u.qq} 的权限数据">查询</button></div>
+    <div class="grid g-side"><div class="stack">${card({ title: `${ic("user")}${esc(u.name)}`, sub: `<span class="mono">${u.qq}</span>`, body: `<div class="kv"><div class="k">主组</div><div><span class="badge accent">${u.primary}</span></div><div class="k">继承</div><div class="row wrap">${u.parents.map((x) => `<span class="badge outline">${x}</span>`).join("")}</div><div class="k">节点</div><div>${u.nodes.length} 条</div></div>` })}
+      ${card({ title: "继承链", body: `<div class="stack" style="gap:8px">${["owner", "groupadmin", "vip", "default"].map((g, i) => `<div class="row"><span class="badge ${u.parents.includes(g) || g === "default" ? "accent" : "outline"}" style="min-width:96px;justify-content:center">${g}</span><span class="faint">${["权重 100", "权重 50", "权重 10", "权重 0"][i]}</span></div>`).join("")}</div>` })}</div>
+    ${card({ title: "权限节点", sub: "true = 允许，false = 显式拒绝；继承来的节点需到对应权限组修改", right: `<button class="btn sm primary" data-act="toast-demo" data-msg="已添加节点（演示）">${ic("plus")}添加节点</button>`, flush: true, body: `<div class="table-wrap"><table class="tbl"><thead><tr><th>节点</th><th>值</th><th>上下文</th><th>到期</th><th>来源</th><th></th></tr></thead><tbody>
+      ${u.nodes.map(([n, v, ctx, exp, src]) => `<tr><td class="mono">${n}</td><td>${v ? `<span class="badge ok">true</span>` : `<span class="badge danger">false</span>`}</td><td>${ctx ? `<span class="badge outline mono">${ctx}</span>` : `<span class="faint">全局</span>`}</td><td class="muted">${exp ? `${Math.round((exp - Date.now()) / 864e5)} 天后` : "永久"}</td><td class="muted">${src}</td>
+        <td class="r">${src.startsWith("继承") ? "" : `<button class="btn sm ghost icon" data-act="perm-del" data-node="${n}" aria-label="移除">${ic("trash")}</button>`}</td></tr>`).join("")}</tbody></table></div>` })}</div>`
+  : card({ title: "权限组", flush: true, body: `<div class="table-wrap"><table class="tbl"><thead><tr><th>名称</th><th>权重</th><th>继承自</th><th>节点数</th><th>成员</th></tr></thead><tbody>${D.lpGroups.map((g) => `<tr class="clickable"><td class="cell-main mono">${g.name}</td><td class="num">${g.weight}</td><td>${g.parents.map((x) => `<span class="badge outline">${x}</span>`).join(" ") || "—"}</td><td class="num">${g.nodes}</td><td class="num">${fmtN(g.members)}</td></tr>`).join("")}</tbody></table></div>` }));
+  return { html, crumbs: ["治理", "权限"] };
+};
+
+const scopeName = { USER: "按用户", GROUP: "按群", GLOBAL: "全局", BOT: "按 Bot", CUSTOM: "自定义键" };
+const stratName = { FIXED_WINDOW: "固定窗口", TOKEN_BUCKET: "令牌桶", SLIDING_WINDOW: "滑动窗口" };
+PAGES.cooldowns = () => {
+  const html = head({ title: "冷却", desc: "活跃冷却桶实时倒计时。重置会让对应用户 / 群立即可再次触发命令，请谨慎操作。",
+    actions: `<button class="btn danger" data-act="cd-reset-all">${ic("refresh")}全部重置</button>` })
+  + `<div class="grid g-2">${D.cooldownRules.map((r) => { const es = D.cooldownEntries[r.name] || []; return card({ title: `<span class="mono">${r.name}</span>`, sub: `${scopeName[r.scope]} · ${stratName[r.strategy]} · 窗口 ${r.window} · 容量 ${r.capacity}${r.persistent ? " · 持久化" : ""}`,
+      right: `<span class="badge plugin">${r.plugin}</span>${es.length ? `<button class="btn sm ghost" data-act="cd-reset-rule" data-rule="${r.name}">重置规则</button>` : ""}`, flush: true,
+      body: es.length ? `<table class="tbl"><tbody>${es.map(([k, remain, total]) => `<tr data-cd="${r.name}|${k}"><td class="mono" style="width:34%">${k}</td><td><div class="progress"><i data-cd-bar style="width:${(remain / total) * 100}%"></i></div></td><td class="num mono r nowrap" data-cd-left style="width:110px">${fmtDur(remain)}</td>
+        <td class="r" style="width:60px"><button class="btn sm ghost icon" data-act="cd-reset-entry" data-rule="${r.name}" data-key="${k}" aria-label="重置">${ic("x")}</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty">${ic("check")}暂无活跃冷却桶</div>` }); }).join("")}</div>`;
+  return { html, crumbs: ["治理", "冷却"], mount() {
+    every(1000, () => {
+      for (const [rule, es] of Object.entries(D.cooldownEntries)) for (const e of es) {
+        e[1] = Math.max(0, e[1] - 1000);
+        const row = $(`[data-cd="${rule}|${e[0]}"]`); if (!row) continue;
+        $("[data-cd-left]", row).textContent = e[1] ? fmtDur(e[1]) : "已过期";
+        $("[data-cd-bar]", row).style.width = (e[1] / e[2]) * 100 + "%";
+        if (!e[1]) row.style.opacity = .4;
+      }
+    });
+  } };
+};
+
+PAGES.config = (r) => {
+  const tab = r.sub || "main";
+  const val = (k, v) => D.secretKeys.has(k) ? `<span class="mono">${esc(v) || `<span class="faint">未设置</span>`}</span> <span class="badge">${ic("lock")}已脱敏</span>`
+    : typeof v === "boolean" ? `<span class="badge ${v ? "ok" : ""}">${v}</span>` : Array.isArray(v) ? v.map((x) => `<span class="badge outline mono">${esc(x)}</span>`).join(" ") : `<span class="mono">${esc(v)}</span>`;
+  const sec = { database: ["数据库", "box"], protocol: ["协议", "link"], webConsole: ["Web 控制台", "layers"], permission: ["权限", "key"], command: ["命令", "terminal"] };
+  const plug = r.sub && r.sub.startsWith("plugin") ? (r.sub.split("/")[1] || "signin") : "signin";
+  const pc = D.pluginConfig[plug];
+  const field = (f) => `<div class="field"><label for="cf-${f.key}">${esc(f.label)} <span class="mono faint" style="font-weight:400">${f.key}</span></label>
+    ${f.type === "switch" ? `<button class="switch ${f.value ? "on" : ""}" id="cf-${f.key}" role="switch" aria-checked="${f.value}" data-act="switch"></button>`
+    : f.type === "select" ? `<select class="select" id="cf-${f.key}">${f.options.map((o) => `<option ${o === f.value ? "selected" : ""}>${o}</option>`).join("")}</select>`
+    : f.type === "textarea" ? `<textarea class="textarea" id="cf-${f.key}">${esc(f.value)}</textarea>` : `<input class="input ${f.type === "number" ? "mono" : ""}" id="cf-${f.key}" type="${f.type === "number" ? "number" : "text"}" value="${esc(f.value)}">`}
+    ${f.help ? `<span class="help">${esc(f.help)}</span>` : ""}</div>`;
+  const html = head({ title: "配置", desc: "主配置只读，修改需编辑 <code>data/config.conf</code> 后重启；插件配置由数据类描述符自动生成表单，保存后经 ConfigStore 写回并热重载。" })
+  + `<div class="tabs"><button class="tab ${tab === "main" ? "on" : ""}" data-act="go" data-to="config/main">${ic("lock")}主配置（只读）</button><button class="tab ${tab !== "main" ? "on" : ""}" data-act="go" data-to="config/plugin/signin">${ic("plugin")}插件配置</button></div>`
+  + (tab === "main" ? `<div class="grid g-2">${Object.entries(D.config).map(([k, o]) => card({ title: `${ic(sec[k][1])}${sec[k][0]}`, sub: `<span class="mono">xkbot.${k}</span>`, body: `<div class="kv">${Object.entries(o).map(([kk, vv]) => `<div class="k mono">${kk}</div><div>${val(kk.split(".").pop() === "accessToken" ? kk : kk, vv)}</div>`).join("")}</div>` })).join("")}</div>`
+  : `<div class="grid g-side"><section class="card"><div class="list">${Object.keys(D.pluginConfig).map((id) => { const p = D.plugins.find((x) => x.id === id); return `<div class="list-item clickable ${id === plug ? "on" : ""}" data-act="go" data-to="config/plugin/${id}"><span class="plugin-ava" style="width:28px;height:28px;border-radius:8px">${esc(p.name[0])}</span><div><div class="cell-main">${esc(p.name)}</div><div class="cell-sub mono">${esc(D.pluginConfig[id].file)}</div></div></div>`; }).join("")}</div></section>
+    ${card({ title: `${esc(D.plugins.find((x) => x.id === plug).name)} 配置`, sub: `<span class="mono">${esc(pc.file)}</span> · 字段来自 <code>@Serializable</code> 数据类`, right: `<span class="badge info">Tier 0 自动表单</span>`,
+      body: `<div class="stack">${pc.fields.map(field).join("")}</div>`, foot: `<span>保存后触发 ConfigReloadEvent，无需重启插件</span><span style="margin-left:auto"></span><button class="btn ghost sm" data-act="go" data-to="config/plugin/${plug}">还原</button><button class="btn primary sm" data-act="cfg-save" data-id="${plug}">${ic("check")}保存</button>` })}</div>`);
+  return { html, crumbs: ["治理", "配置"] };
+};

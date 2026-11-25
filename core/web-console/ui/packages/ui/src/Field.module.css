@@ -1,0 +1,53 @@
+.input {
+  height: var(--ctl-h); width: 100%; min-width: 0; padding: 0 11px; border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong); background: var(--bg-sunken); color: var(--text-1); font-size: var(--fs-sm);
+  transition: border-color var(--dur-1), box-shadow var(--dur-1);
+}
+.textarea { height: auto; min-height: 84px; padding: 9px 11px; resize: vertical; line-height: 1.5; }
+.input::placeholder { color: var(--text-3); }
+.input:focus, .input[data-focused] { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.input:disabled, .input[data-disabled] { opacity: .55; cursor: not-allowed; }
+.input[aria-invalid="true"], .invalid { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.mono { font-family: var(--font-mono); }
+
+.search { position: relative; flex: 1; min-width: 180px; display: flex; }
+.search > svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.search .input { padding-left: 32px; padding-right: 30px; }
+.search .input::-webkit-search-cancel-button { display: none; }
+.clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--text-3); cursor: pointer; }
+.clear:hover { color: var(--text-1); background: var(--surface-hover); }
+
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.label { font-size: var(--fs-sm); font-weight: 500; color: var(--text-1); }
+.required { color: var(--danger); margin-left: 3px; }
+.help { font-size: var(--fs-xs); color: var(--text-3); }
+.error { font-size: var(--fs-xs); color: var(--danger); }
+
+/* Select / ComboBox 触发器 */
+.trigger { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; }
+.trigger .value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trigger .value[data-placeholder] { color: var(--text-3); }
+.trigger > svg { color: var(--text-3); }
+.trigger[data-focus-visible] { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* SelectValue 会渲染选中项的全部内容：触发器里只留标签，不显示勾和说明 */
+.trigger .value .check, .trigger .value .optionDesc { display: none; }
+.trigger .value > div { display: inline; }
+.combo { position: relative; display: flex; }
+.combo .input { padding-right: 32px; }
+.comboBtn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); cursor: pointer; border-radius: 4px; }
+
+.popover {
+  min-width: var(--trigger-width); max-height: 320px; overflow-y: auto; padding: 4px;
+  border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--shadow-pop); z-index: var(--z-menu);
+}
+.popover[data-entering] { animation: pop-in var(--dur-1) var(--ease); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } }
+.listbox { outline: none; }
+.option { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 10px; border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; outline: none; }
+.option[data-focused], .option[data-hovered] { background: var(--surface-hover); color: var(--text-1); }
+.option[data-selected] { color: var(--text-1); }
+.option .check { margin-left: auto; color: var(--accent); visibility: hidden; }
+.option[data-selected] .check { visibility: visible; }
+.option[data-disabled] { opacity: .45; cursor: default; }
+.optionDesc { font-size: 11.5px; color: var(--text-3); }
+.emptyOpt { padding: 10px; font-size: var(--fs-sm); color: var(--text-3); }

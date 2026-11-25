@@ -1,0 +1,107 @@
+
+/* ============================================================
+   页面：通用片段 + 总览
+   ============================================================ */
+const PAGES = {};
+const head = ({ title, desc = "", meta = "", actions = "", icon = "" }) => `
+  <div class="page-head"><div class="titles"><h1 class="page-title">${icon}${esc(title)}</h1>${desc ? `<p class="page-desc">${desc}</p>` : ""}${meta ? `<div class="page-meta">${meta}</div>` : ""}</div>
+  ${actions ? `<div class="page-actions">${actions}</div>` : ""}</div>`;
+const card = ({ title, sub = "", right = "", body, foot = "", flush = false, cls = "" }) => `
+  <section class="card ${cls}"><div class="card-head"><div><div class="card-title">${title}</div>${sub ? `<div class="card-sub">${sub}</div>` : ""}</div><span class="spacer"></span>${right}</div>
+  <div class="card-body ${flush ? "flush" : ""}">${body}</div>${foot ? `<div class="card-foot">${foot}</div>` : ""}</section>`;
+const bars = (vals, labels = []) => { const m = Math.max(...vals); return `<div class="bars">${vals.map((v, i) => `<div class="b" style="height:${(v / m) * 100}%" title="${labels[i] || ""} ${fmtN(v)}"></div>`).join("")}</div>`; };
+const logLine = (l, isNew = false) => `<div class="logline ${l.level} ${isNew ? "new" : ""}" data-act="log-open" data-seq="${l.seq}"><span class="ts">${l.time.slice(0, 8)}</span><span class="lv ${l.level}">${l.level}</span><span class="lg">${esc(l.logger)}</span><span class="msg">${esc(l.message)}</span></div>`;
+const auditItem = (a) => `<div class="tl-item"><span class="tl-dot ${a.ok ? "ok" : "danger"}">${ic(a.ok ? "check" : "x")}</span>
+  <div style="min-width:0"><div class="tl-title"><code>${esc(a.type)}</code> · ${esc(a.message)}</div><div class="tl-sub mono">${esc(a.source)} · ${esc(a.target)}</div></div><span class="tl-time" data-ago="${a.timeMs}">${ago(a.timeMs)}</span></div>`;
+const botRow = (b) => `<div class="bot-card"><div class="bot-ava">${ic("bot", "lg")}<span class="pulse ${b.connected ? "" : "off"}"></span></div>
+  <div style="flex:1;min-width:0"><div class="row" style="flex-wrap:wrap;row-gap:2px"><span class="cell-main" style="white-space:nowrap">${esc(b.nick)}</span><span class="mono faint">${b.id}</span>${b.connected ? `<span class="badge ok">${ic("check")}在线</span>` : `<span class="badge warn">${ic("alert")}断开</span>`}</div>
+  <div class="cell-sub mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.sessionLabel)}</div></div>
+  <div class="r" style="text-align:right;white-space:nowrap"><div class="cell-sub">心跳</div><div class="num" data-hb="${b.id}">${b.connected ? fmtDur(b.hb) + "前" : "—"}</div></div>
+  ${b.canReconnect ? `<button class="btn sm" data-act="bot-reconnect" data-id="${b.id}">${ic("refresh")}重连</button>` : ""}</div>`;
+
+/* 总览：待处理 → 健康卡 → Bot 账号 / 运行环境 → 最近变更 / 告警日志 → 插件小组件。不展示命令热度与派发延迟。 */
+const SEV_ORDER = { danger: 0, warn: 1, info: 2 };
+function attnHtml() {
+  const cs = overviewChecks(), items = cs.filter((c) => c.item).map((c) => c.item).sort((a, b) => SEV_ORDER[a.sev] - SEV_ORDER[b.sev]);
+  const btn = ([label, act, data, primary]) => `<button class="btn sm ${primary ? "primary" : ""}" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${esc(label)}</button>`;
+  return card({ title: `${ic("alert")}待处理`, sub: items.length ? `${items.length} 项需要关注 · 按严重程度排序` : "所有检查项均正常",
+    right: `<button class="btn sm ghost" data-act="checks-open">${ic("sliders")}检查规则 ${cs.length} 条</button>`, flush: true,
+    body: items.length ? items.map((it) => `<div class="attn ${it.sev}"><span class="attn-ic">${ic(it.icon)}</span><div class="attn-txt"><div class="cell-main">${esc(it.title)}</div>${it.desc ? `<div class="cell-sub">${esc(it.desc)}</div>` : ""}</div><div class="attn-acts">${it.acts.map(btn).join("")}</div></div>`).join("")
+      : `<div class="attn-ok">${ic("check", "lg")}<div><div class="cell-main">一切正常</div><div class="cell-sub">${cs.length} 项检查全部通过</div></div></div>` });
+}
+function healthHtml() {
+  const on = D.bots.filter((b) => b.connected).length, off = D.bots.length - on;
+  const mIn = D.bots.reduce((a, b) => a + b.msgIn, 0), mOut = D.bots.reduce((a, b) => a + b.msgOut, 0), mFail = D.bots.reduce((a, b) => a + b.msgFail, 0);
+  const lf = D.pluginIssues.loadFailed.length, R = D.resources, heap = (R.heapUsedMb / R.heapMaxMb) * 100, sec = D.security;
+  return `<div class="card stat"><div class="stat-label">${ic("bot")}Bot 连接</div><div class="stat-value">${on}<small>/ ${D.bots.length} 在线</small></div><div class="stat-foot">${off ? `<span style="color:var(--warn)">● ${off} 个断开</span>` : `<span class="delta-up">● 全部正常</span>`}</div></div>
+    <div class="card stat"><div class="stat-label">${ic("message")}今日消息</div><div class="stat-value">${fmtN(mIn)}<small>收</small></div><div class="stat-foot">发 ${fmtN(mOut)} · 失败 ${mFail}（${mOut ? ((mFail / mOut) * 100).toFixed(2) : 0}%）</div></div>
+    <div class="card stat"><div class="stat-label">${ic("plugin")}插件</div><div class="stat-value">${enabledPlugins().length}<small>/ ${D.plugins.length} 已启用</small></div><div class="stat-foot">${lf ? `<span style="color:var(--warn)">● ${lf} 个加载失败</span>` : "无加载失败"} · 运行异常 ${D.pluginIssues.runtimeErrors1h}</div></div>
+    <div class="card stat"><div class="stat-label">${ic("zap")}系统资源</div><div class="stat-value">${heap.toFixed(0)}<small>% 堆内存</small></div><div class="progress"><i style="width:${heap}%;${heap > 85 ? "background:var(--warn)" : ""}"></i></div><div class="stat-foot">${R.heapUsedMb}/${R.heapMaxMb} MB · CPU ${R.cpu.toFixed(0)}% · ${R.threads} 线程</div></div>
+    <div class="card stat"><div class="stat-label">${ic("lock")}安全（24 小时）</div><div class="stat-value">${sec.authFail24h}<small>次鉴权失败</small></div><div class="stat-foot">封禁 ${sec.bans24h} 个 IP · 明文访问 ${sec.plainHttp24h} 次</div></div>`;
+}
+const botAcct = (b) => `<div class="bot-card"><div class="bot-ava">${ic("bot", "lg")}<span class="pulse ${b.connected ? "" : "off"}"></span></div>
+  <div style="flex:1;min-width:0"><div class="row" style="flex-wrap:wrap;row-gap:2px"><span class="cell-main" style="white-space:nowrap">${esc(b.nick)}</span><span class="mono faint">${b.id}</span>${b.connected ? `<span class="badge ok">${ic("check")}在线</span>` : `<span class="badge warn">${ic("alert")}断开 ${ago(b.offlineSince).replace("前", "").trim()}</span>`}</div>
+  <div class="cell-sub">${esc(b.app)} ${esc(b.appVersion)} · OneBot ${b.protocol} · ${b.connectionType === "reverse" ? "反向 WS" : "正向 WS"}${b.connected ? ` · 心跳 <span data-hb="${b.id}">${fmtDur(b.hb)}前</span>` : ""}</div></div>
+  <div class="bot-nums ${b.connected ? "" : "stale"}" title="${b.connected ? "" : "离线前最后一次快照"}"><div><b>${fmtN(b.friends)}</b><span>好友</span></div><div><b>${b.groupCount}</b><span>群</span></div></div></div>`;
+const envHtml = () => { const E = D.env, R = D.resources; return `<div class="kv">
+  <div class="k">框架</div><div>XkBot v${D.version} · Kotlin ${E.kotlin}</div><div class="k">运行时</div><div>${E.jdk}</div><div class="k">系统</div><div>${E.os}</div>
+  <div class="k">启动于</div><div>${dateTime(BOOT)} · <span data-uptime>已运行 ${fmtUptime(Date.now() - BOOT)}</span></div>
+  <div class="k">数据库</div><div>${E.db} · 连接池 ${E.poolActive} / ${E.poolMax} 活跃</div>
+  <div class="k">磁盘</div><div>data/ ${E.dataDirMb} MB · logs/ ${E.logsDirMb} MB · 剩余 ${R.diskFreeGb} GB</div>
+  <div class="k">访问地址</div><div class="mono">${E.webUrl}</div>
+  <div class="k">访问链路</div><div>${E.webChain}</div>
+  <div class="k">客户端 IP</div><div>${E.clientIp}</div></div>`; };
+const alertLogs = () => S.logs.filter((l) => l.level === "WARN" || l.level === "ERROR").slice(-8).reverse();
+function openChecks() {
+  const cs = overviewChecks();
+  openDrawer({ title: "总览检查规则", sub: `${cs.length} 条 · ${cs.filter((c) => c.item).length} 条已触发`, wide: true, body: `
+    <div class="callout info">${ic("info")}<div>规则和阈值是<b>后端内置的默认值</b>：<code>GET /api/overview</code> 计算后直接返回待处理项，前端不做判断。以后要调整阈值，只需在后端加配置项，前端不用改。</div></div>
+    <div class="card mt"><div class="table-wrap"><table class="tbl"><thead><tr><th>检查项</th><th>触发条件</th><th>当前</th><th>状态</th></tr></thead><tbody>
+    ${cs.map((c) => `<tr><td class="cell-main nowrap">${esc(c.rule)}</td><td class="muted">${esc(c.threshold)}</td><td class="mono nowrap">${esc(c.value)}</td><td class="nowrap">${c.item ? `<span class="badge ${c.item.sev}">${ic("alert")}已触发</span>` : `<span class="badge ok">${ic("check")}正常</span>`}</td></tr>`).join("")}
+    </tbody></table></div></div>` });
+}
+
+PAGES.overview = () => {
+  const html = head({
+    title: "总览", desc: "先看「待处理」：有问题的排在最上面，并附带处理按钮。下面是各子系统的健康状况与最近变化。",
+    meta: `<span class="badge outline">v${D.version}</span><span class="badge outline">${enabledPlugins().length} 个插件已启用</span>`,
+    actions: `<button class="btn" data-act="go" data-to="terminal">${ic("terminal")}打开终端</button><button class="btn primary" data-act="toast-demo">${ic("refresh")}刷新快照</button>`,
+  }) + `<div id="ov-attn">${attnHtml()}</div>
+    <div class="health mt" id="ov-health">${healthHtml()}</div>
+    <div class="grid g-2 mt">
+      ${card({ title: `${ic("bot")}Bot 账号`, sub: "昵称、协议端版本、好友与群数量由后端缓存", right: `<button class="btn sm ghost" data-act="go" data-to="bots">连接与群组 ${ic("chev-r")}</button>`, flush: true, body: D.bots.map(botAcct).join("") })}
+      ${card({ title: `${ic("box")}运行环境`, body: envHtml() })}
+    </div>
+    <div class="grid g-2 mt">
+      ${card({ title: `${ic("audit")}最近变更`, sub: "来自审计日志的写操作与安全事件", right: `<button class="btn sm ghost" data-act="go" data-to="audit">全部 ${ic("chev-r")}</button>`, flush: true, body: `<div class="timeline">${D.audit.slice(0, 5).map(auditItem).join("")}</div>` })}
+      ${card({ title: `${ic("alert")}告警日志`, sub: "仅 WARN / ERROR · 实时", right: `<button class="btn sm ghost" data-act="logs-alert">打开日志 ${ic("chev-r")}</button>`, flush: true,
+        body: `<div class="logview compact" id="ov-tail" style="max-height:260px">${alertLogs().map((l) => logLine(l)).join("") || `<div class="empty">最近没有告警</div>`}</div>` })}
+    </div>
+    <div class="row between mt" style="margin-top:28px;margin-bottom:10px"><div><div class="card-title">${ic("plugin")}插件小组件</div><div class="card-sub">插件通过 <code>widget("…")</code> 注册到总览插槽，由宿主统一排版</div></div><button class="btn sm ghost" data-act="go" data-to="registry">查看注册表 ${ic("chev-r")}</button></div>
+    <div class="grid g-3">
+      <section class="card plugin-owned"><div class="stat"><div class="row between"><span class="stat-label">${ic("calendar")}今日签到</span><span class="owner-tag">${ic("plugin")}signin</span></div>
+        <div class="stat-value">${D.signin.summary.today}<small>人</small></div><div class="stat-foot"><span class="delta-up">↑ ${D.signin.summary.today - D.signin.summary.yesterday}</span> 较昨日 · 连签 ≥7 天 ${D.signin.summary.streak7} 人</div>${bars(D.signin.history.slice(-7))}</div>
+        <div class="card-foot"><a data-act="go" data-to="p/signin/dashboard" style="cursor:pointer">打开签到看板 →</a></div></section>
+      <section class="card plugin-owned"><div class="stat"><div class="row between"><span class="stat-label">${ic("book")}词库命中</span><span class="owner-tag">${ic("plugin")}wordbank</span></div>
+        <div class="stat-value">${fmtN(D.wordbank.reduce((a, w) => a + w.hits, 0))}<small>次</small></div><div class="stat-foot">${D.wordbank.filter((w) => w.enabled).length} 条启用 · 最热「${esc(D.wordbank[0].pattern)}」</div>
+        ${D.wordbank.slice(0, 3).map((w) => `<div class="hbar" style="grid-template-columns:90px 1fr 48px"><span class="mono" style="overflow:hidden;text-overflow:ellipsis">${esc(w.pattern)}</span><div class="track"><i style="width:${(w.hits / D.wordbank[0].hits) * 100}%"></i></div><span class="v">${fmtN(w.hits)}</span></div>`).join("")}</div>
+        <div class="card-foot"><a data-act="go" data-to="p/wordbank/editor" style="cursor:pointer">打开词库编辑器 →</a></div></section>
+      <section class="card" style="border-style:dashed;display:grid;place-items:center;min-height:180px"><div class="empty">${ic("plus", "lg")}<div>空插槽</div><div class="cell-sub">插件声明 <code>widget(size = "1x1")</code> 后出现在这里</div></div></section>
+    </div>`;
+  return { html, crumbs: ["控制台", "总览"], mount() {
+    onLog((l) => {
+      if (l.level !== "WARN" && l.level !== "ERROR") return;
+      const v = $("#ov-tail"); if (!v) return;
+      v.querySelector(".empty")?.remove();
+      v.insertAdjacentHTML("afterbegin", logLine(l, true)); while (v.children.length > 8) v.lastElementChild.remove();
+    });
+    let lastAttn = $("#ov-attn").innerHTML;
+    every(3000, () => {
+      const R = D.resources;
+      R.heapUsedMb = Math.round(Math.min(R.heapMaxMb * .8, Math.max(320, R.heapUsedMb + rand(-18, 22)))); R.cpu = Math.max(1, Math.min(40, R.cpu + rand(-2, 2)));
+      for (const b of D.bots) if (b.connected) { b.msgIn += randi(0, 6); b.msgOut += randi(0, 2); }
+      const h = $("#ov-health"); if (h) h.innerHTML = healthHtml();
+      const a = $("#ov-attn"), next = attnHtml(); if (a && next !== lastAttn) { a.innerHTML = next; lastAttn = next; }
+    });
+  } };
+};

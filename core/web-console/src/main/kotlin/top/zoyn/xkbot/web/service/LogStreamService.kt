@@ -93,17 +93,16 @@ public class MemoryLogAppender : AppenderBase<ILoggingEvent>() {
         .withZone(ZoneId.systemDefault())
 
     override fun append(event: ILoggingEvent) {
+        val level = event.level.toString()
+        // 级别计数先于其它处理，保证总览的 WARN / ERROR 数不受消息格式化异常影响
+        LogLevelStats.instance.record(level, event.timeStamp)
         val log = LogEvent(
             time = timeFormatter.format(Instant.ofEpochMilli(event.timeStamp)),
-            level = event.level.toString(),
-            logger = shortenLoggerName(event.loggerName),
+            level = level,
+            logger = event.loggerName,
             message = event.formattedMessage ?: "",
             thread = event.threadName ?: "",
         )
         LogStreamService.instance.push(log)
     }
-
-    /** 缩短 logger 名: `top.zoyn.xkbot.command.BrigadierCommandRegistry` → `BrigadierCommandRegistry`。 */
-    private fun shortenLoggerName(full: String): String =
-        full.substringAfterLast('.')
 }

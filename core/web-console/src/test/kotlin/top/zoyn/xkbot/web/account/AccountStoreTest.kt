@@ -40,10 +40,11 @@ class AccountStoreTest {
     }
 
     @Test
-    fun `首启 change-me 时生成随机密码 不是 change-me`() {
+    fun `首启 change-me 时不建账号 等待初始化`() {
         val ds = newDs()
         val store = AccountStore(ds, adminTokenForMigration = "change-me")
-        // change-me 本身登录失败
+        assertTrue(store.listAccounts().isEmpty(), "默认 token 不应自动建 admin")
+        assertTrue(store.needsSetup())
         assertEquals(LoginResult.Failure, store.login("admin", "change-me", null, null))
     }
 
@@ -210,11 +211,54 @@ class AccountStoreTest {
     }
 
     @Test
-    fun `迁移用空字符串 视为默认 走随机密码路径`() {
-        val ds = newDs()
-        val store = AccountStore(ds, adminTokenForMigration = "")
-        // 不能用空字符串登录
-        assertEquals(LoginResult.Failure, store.login("admin", "", null, null))
+    fun `迁移用空字符串 视为默认 不建账号 等待初始化`() {
+        val store = AccountStore(newDs(), adminTokenForMigration = "")
+        assertTrue(store.listAccounts().isEmpty())
+        assertTrue(store.needsSetup())
+    }
+
+    // ---------------- 首次初始化 ----------------
+
+    @Test
+    fun `createFirstSuperadmin 空表时创建 superadmin 并能登录`() {
+        val store = AccountStore(newDs(), AccountStore.DEFAULT_ADMIN_TOKEN)
+        val acc = store.createFirstSuperadmin("xiaox", "Strong-Pass-2026")
+        assertNotNull(acc)
+        assertEquals("xiaox", acc!!.username)
+        assertEquals(AccountStore.ROLE_SUPERADMIN, acc.role)
+        assertFalse(store.needsSetup())
+        assertTrue(store.login("xiaox", "Strong-Pass-2026", null, null) is LoginResult.Success)
+    }
+
+    @Test
+    fun `createFirstSuperadmin 表非空时返回 null 不建第二个`() {
+        val store = AccountStore(newDs(), AccountStore.DEFAULT_ADMIN_TOKEN)
+        assertNotNull(store.createFirstSuperadmin("first", "Strong-Pass-2026"))
+        assertNull(store.createFirstSuperadmin("second", "Strong-Pass-2026"))
+        assertEquals(listOf("first"), store.listAccounts().map { it.username })
+    }
+
+    @Test
+    fun `wipeAllAccounts 清空账号与会话 回到需要初始化`() {
+        val store = AccountStore(newDs(), AccountStore.DEFAULT_ADMIN_TOKEN)
+        store.createFirstSuperadmin("xiaox", "Strong-Pass-2026")!!
+        val login = store.login("xiaox", "Strong-Pass-2026", null, null) as LoginResult.Success
+
+        assertEquals(1, store.wipeAllAccounts())
+
+        assertTrue(store.listAccounts().isEmpty())
+        assertTrue(store.needsSetup())
+        assertNull(store.lookupSession(login.sessionToken), "会话应被一并清掉")
+        assertEquals(LoginResult.Failure, store.login("xiaox", "Strong-Pass-2026", null, null))
+        assertEquals(0, store.wipeAllAccounts())
+    }
+
+    @Test
+    fun `createFirstSuperadmin 用户名或密码不合规时抛异常 且不建号`() {
+        val store = AccountStore(newDs(), AccountStore.DEFAULT_ADMIN_TOKEN)
+        assertThrows(IllegalArgumentException::class.java) { store.createFirstSuperadmin("x", "Strong-Pass-2026") }
+        assertThrows(IllegalArgumentException::class.java) { store.createFirstSuperadmin("xiaox", "short") }
+        assertTrue(store.needsSetup())
     }
 
     // ---------------- 密码策略 ----------------

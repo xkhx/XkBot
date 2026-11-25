@@ -1,0 +1,71 @@
+
+/* 主配置（ConfigDto 镜像，敏感字段已由后端打码） */
+D.config = {
+  database: { driver: "h2", url: "jdbc:h2:file:./data/xkbot", user: "xkbot", password: "**", "pool.maxSize": 10, "pool.idleTimeoutMillis": 600000 },
+  protocol: { binary: "onebot11", "reverseWs.enabled": true, "reverseWs.host": "127.0.0.1", "reverseWs.port": 8080, "reverseWs.path": "/onebot", "reverseWs.accessToken": "nc***7f",
+    "forwardWs.enabled": true, "forwardWs.url": "ws://10.0.0.12:3001", "forwardWs.accessToken": "", "sendRateLimit.enabled": true, "sendRateLimit.perSecond": 2.5, "sendRateLimit.burst": 5 },
+  webConsole: { enabled: true, host: "127.0.0.1", port: 8090, adminToken: "Xk***Q9", allowRemote: false, enableLogStream: true, publicUrl: "https://bot.example.com", "proxy.trustedProxies": ["127.0.0.1", "::1"], "proxy.clientIpHeader": "X-Real-IP" },
+  permission: { provider: "luckperms", insufficientMessage: "你没有权限执行该命令", "luckperms.storageMethod": "h2", "luckperms.autoDownloadDeps": true },
+  command: { prefixes: ["/", "#"] },
+};
+D.secretKeys = new Set(["password", "reverseWs.accessToken", "forwardWs.accessToken", "adminToken"]);
+/* 插件配置：由 @Serializable data class 的描述符推导字段（Tier 0 自动表单） */
+D.pluginConfig = {
+  signin: { file: "plugins/signin/config.conf", fields: [
+    { key: "enabled", label: "启用签到", type: "switch", value: true, help: "关闭后 /签到 直接提示功能维护中" },
+    { key: "basePoints", label: "基础积分", type: "number", value: 10, help: "每次签到固定获得" },
+    { key: "streakBonus", label: "连签加成", type: "number", value: 2, help: "每连续一天额外 +N，封顶 7 天" },
+    { key: "resetHour", label: "每日重置时刻", type: "select", value: "4", options: ["0", "4", "6"], help: "按服务器时区" },
+    { key: "greeting", label: "签到回复模板", type: "textarea", value: "签到成功！今日 +{points} 分，已连签 {streak} 天。", help: "可用占位符 {points} {streak} {rank}" },
+  ] },
+  wordbank: { file: "plugins/wordbank/config.conf", fields: [
+    { key: "enabled", label: "启用自动回复", type: "switch", value: true, help: "" },
+    { key: "replyChance", label: "回复概率", type: "number", value: 1, help: "0 ~ 1，命中后按概率回复" },
+    { key: "ignoreBots", label: "忽略其他机器人", type: "switch", value: true, help: "" },
+  ] },
+  echo: { file: "plugins/echo/config.conf", fields: [
+    { key: "prefix", label: "回显前缀", type: "text", value: "[echo] ", help: "" },
+    { key: "maxLength", label: "最大长度", type: "number", value: 200, help: "超出部分截断" },
+  ] },
+  groupguard: { file: "plugins/groupguard/config.conf", fields: [
+    { key: "defaultMuteMinutes", label: "默认禁言时长（分钟）", type: "number", value: 10, help: "" },
+    { key: "reviewMode", label: "入群审核", type: "select", value: "manual", options: ["off", "manual", "answer"], help: "" },
+  ] },
+};
+D.signin = {
+  summary: { today: 312, yesterday: 288, streak7: 96, points: 3870 },
+  history: Array.from({ length: 14 }, (_, i) => Math.round(250 + Math.sin(i / 2.2) * 40 + i * 3 + Math.random() * 30)),
+  ranking: ["夜航星", "阿柚", "Mio", "一只咸鱼", "北极星", "Kai", "小满", "落雪", "Akira", "月下独酌", "柠檬茶", "Rin", "白桃乌龙", "无名氏", "雨宫"]
+    .map((name, i) => ({ rank: i + 1, name, qq: 10001 + i * 37, streak: Math.max(1, 46 - i * 3 - randi(0, 2)), points: 2400 - i * 131 - randi(0, 40), last: now - randi(1, 600) * 60e3 })),
+};
+D.wordbank = [
+  { id: 1, pattern: "早上好", mode: "exact", replies: ["早呀～今天也要元气满满", "早安！记得吃早饭"], hits: 1288, enabled: true },
+  { id: 2, pattern: "^(晚安|睡了)$", mode: "regex", replies: ["晚安，好梦 🌙"], hits: 964, enabled: true },
+  { id: 3, pattern: "怎么用", mode: "contains", replies: ["发送 /help 查看全部命令", "直接发 /命令名 可以看子命令菜单"], hits: 512, enabled: true },
+  { id: 4, pattern: "抽卡概率", mode: "contains", replies: ["SSR 2%，90 抽保底"], hits: 233, enabled: true },
+  { id: 5, pattern: "加群", mode: "contains", replies: ["入群需回答验证问题，管理员会尽快审核"], hits: 87, enabled: false },
+  { id: 6, pattern: "^/?bot状态$", mode: "regex", replies: ["运行中，详情请看 Web 控制台"], hits: 41, enabled: true },
+];
+
+/* 日志生成器：模仿真实 logger 命名（Plugin.<id> / Permission.LuckPerms / OneBot …） */
+const LOG_T = [
+  [30, "INFO", "Command", () => `用户 ${10001 + randi(0, 40)} 在群 ${pick(D.groups).groupId} 执行 /${pick(["签到", "抽卡", "help", "词库 查", "echo say 你好"])}（${randi(2, 14)} ms）`],
+  [16, "INFO", "Plugin.signin", () => `用户 ${10001 + randi(0, 40)} 签到成功，连签 ${randi(1, 40)} 天，+${randi(10, 24)} 分`],
+  [12, "DEBUG", "OneBot", () => `← heartbeat interval=5000 status.online=true`],
+  [10, "INFO", "Plugin.wordbank", () => `命中词条 #${randi(1, 6)}「${pick(D.wordbank).pattern}」→ 群 ${pick(D.groups).groupId}`],
+  [6, "DEBUG", "EventBus", () => `GroupMessageEvent 派发完成：${randi(2, 6)} 个监听器，${(Math.random() * 3).toFixed(2)} ms`],
+  [5, "INFO", "Permission.LuckPerms", () => `用户 ${10001 + randi(0, 40)} 权限缓存已刷新（${randi(3, 18)} 节点）`],
+  [4, "WARN", "Cooldown", () => `用户 ${10001 + randi(0, 40)} 触发冷却 gacha.draw，剩余 ${randi(5, 50)} 秒`],
+  [3, "WARN", "OneBot", () => `发送速率接近上限（${(2 + Math.random() * .5).toFixed(1)}/s），已排队 ${randi(1, 4)} 条`],
+  [2, "INFO", "Plugin.groupguard", () => `违禁词命中，已撤回群 ${pick(D.groups).groupId} 的 1 条消息`],
+  [1, "ERROR", "OneBot", () => `发送群消息失败：retcode=1200，群 ${pick(D.groups).groupId} 消息被风控拦截`],
+];
+const LOG_W = LOG_T.reduce((a, t) => a + t[0], 0);
+function genLog(t = Date.now()) {
+  let r = Math.random() * LOG_W, tpl = LOG_T[0];
+  for (const x of LOG_T) { if ((r -= x[0]) <= 0) { tpl = x; break; } }
+  return { seq: ++S.logSeq, t, time: clock(t) + "." + String(t % 1000).padStart(3, "0"), level: tpl[1], logger: tpl[2], thread: pick(["xk-dispatch-1", "xk-dispatch-2", "ws-io", "scheduler"]), message: tpl[3]() };
+}
+for (let i = 80; i > 0; i--) S.logs.push(genLog(now - i * 7000 - randi(0, 3000)));
+S.logs.push({ seq: ++S.logSeq, t: now - 5000, time: clock(now - 5000) + ".118", level: "WARN", logger: "OneBot", thread: "ws-io", message: "正向连接 forward:ws://10.0.0.12:3001 断开：Connection refused，30 秒后重试" });
+const loggers = () => [...new Set([...LOG_T.map((t) => t[2]), ...S.logs.map((l) => l.logger)])].sort();

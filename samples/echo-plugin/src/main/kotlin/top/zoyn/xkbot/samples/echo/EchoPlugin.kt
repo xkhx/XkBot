@@ -3,6 +3,7 @@ package top.zoyn.xkbot.samples.echo
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.context.CommandContext
 import top.zoyn.xkbot.api.command.CommandSource
+import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.dsl.SINGLE_SUCCESS
 import top.zoyn.xkbot.api.config.Config
 import top.zoyn.xkbot.api.event.GroupMessageEvent
@@ -32,8 +33,14 @@ public class EchoPlugin : XkBotPlugin() {
 
     private val kvKeyPingCount = "echo:ping-count"
 
+    /** Web 页面用的内存统计（每小时 /ping 次数、最近回显）。 */
+    private val webStats = EchoWebStats()
+
     override suspend fun onEnable() {
         logger.info("echo-plugin 加载完成 dataDir={}", dataDir)
+
+        // ---- Web 控制台页面 / 小组件 / 数据源 / 动作（见 EchoWebUi.kt）----
+        registerWebUi(webStats)
 
         // ---- 跨插件服务注册 ----
         registerService<EchoService>(object : EchoService {
@@ -53,6 +60,8 @@ public class EchoPlugin : XkBotPlugin() {
             }
             executes { src ->
                 incrementPingCount()
+                webStats.recordPing()
+                context.web.publish("updated")
                 src.reply("pong")
                 SINGLE_SUCCESS
             }
@@ -73,6 +82,16 @@ public class EchoPlugin : XkBotPlugin() {
                 argument("message", StringArgumentType.greedyString()) {
                     executes { ctx: CommandContext<CommandSource> ->
                         val msg = StringArgumentType.getString(ctx, "message")
+                        val messageSource = ctx.source as? MessageCommandSource
+                        val sender = messageSource?.sender
+                            ?.let { "${it.nickname ?: ""}(${it.qq})" } ?: "控制台"
+                        val scope = when (messageSource?.event) {
+                            is GroupMessageEvent -> "group"
+                            null -> "console"
+                            else -> "private"
+                        }
+                        webStats.recordSay(sender, msg, scope)
+                        context.web.publish("recent-updated")
                         ctx.source.reply("${config.sayPrefix}$msg")
                         SINGLE_SUCCESS
                     }

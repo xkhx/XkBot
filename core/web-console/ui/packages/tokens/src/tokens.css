@@ -1,0 +1,55 @@
+/* ============================================================
+   @xkbot/tokens · 设计令牌「星图 Starmap」
+   夜空（dark，默认）/ 晨光（light） × 舒适（comfortable）/ 紧凑（compact）
+   组件只引用令牌，不写死色值；插件页面（含 Shadow DOM）直接继承这些变量。
+   切换方式：<html data-theme="dark|light" data-density="comfortable|compact">
+   与 src/index.ts 的 TS 常量保持一致（tokens.test.ts 会校验）。
+   ============================================================ */
+:root {
+  --font-sans: "Inter", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Sarasa Mono SC", monospace;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-pill: 999px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
+  --sidebar-w: 236px; --rail-w: 64px; --topbar-h: 56px; --status-h: 28px;
+  --content-max: 1560px;
+  --ctl-h: 34px; --row-h: 44px; --pad-card: 18px; --gap: 16px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 26px;
+  --z-topbar: 20; --z-menu: 60; --z-nav-scrim: 70; --z-nav: 80; --z-scrim: 90; --z-drawer: 95; --z-dialog: 100; --z-toast: 120; --z-login: 200;
+}
+[data-density="compact"] { --ctl-h: 28px; --row-h: 34px; --pad-card: 14px; --gap: 12px; --fs-md: 13px; }
+
+/* 夜空（默认深色）：冷调墨蓝中性色 + 星光金点缀 */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0A0D16; --bg-sunken: #070910;
+  --surface-1: #10141F; --surface-2: #161B29; --surface-3: #1D2335; --surface-hover: #1A2031;
+  --border: #232A3D; --border-strong: #323B54;
+  --text-1: #E7EAF3; --text-2: #A9B0C4; --text-3: #7D87A3;
+  --accent: #F5C04E; --accent-hover: #FFD173; --accent-fg: #1A1405;
+  --accent-soft: rgba(245, 192, 78, .13); --accent-line: rgba(245, 192, 78, .38);
+  --ok: #3DD6A0; --ok-soft: rgba(61, 214, 160, .13);
+  --warn: #FF9F43; --warn-soft: rgba(255, 159, 67, .14);
+  --danger: #FF6B7A; --danger-soft: rgba(255, 107, 122, .14);
+  --info: #7AA2FF; --info-soft: rgba(122, 162, 255, .14);
+  --plugin: #B794F6; --plugin-soft: rgba(183, 148, 246, .14);
+  --shadow-pop: 0 18px 50px -12px rgba(0, 0, 0, .65), 0 0 0 1px var(--border);
+  --scrim: rgba(3, 5, 10, .62);
+}
+/* 晨光（浅色）：暖白纸面 + 加深金色保证对比度 */
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F6F5F1; --bg-sunken: #EEEDE7;
+  --surface-1: #FFFFFF; --surface-2: #F8F7F3; --surface-3: #EFEDE6; --surface-hover: #F3F1EB;
+  --border: #E3E0D7; --border-strong: #CFCABD;
+  --text-1: #191C25; --text-2: #4B5163; --text-3: #656B7D;
+  --accent: #9A6A07; --accent-hover: #845A04; --accent-fg: #FFFFFF;
+  --accent-soft: rgba(154, 106, 7, .10); --accent-line: rgba(154, 106, 7, .35);
+  --ok: #0E8A60; --ok-soft: rgba(14, 138, 96, .10);
+  --warn: #C2560A; --warn-soft: rgba(194, 86, 10, .10);
+  --danger: #CC2B3E; --danger-soft: rgba(204, 43, 62, .09);
+  --info: #2F5FD0; --info-soft: rgba(47, 95, 208, .09);
+  --plugin: #7A4CC9; --plugin-soft: rgba(122, 76, 201, .09);
+  --shadow-pop: 0 18px 44px -14px rgba(40, 32, 12, .28), 0 0 0 1px var(--border);
+  --scrim: rgba(30, 28, 20, .32);
+}

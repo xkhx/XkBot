@@ -1,0 +1,121 @@
+
+/* ---------- Tier 2：自定义页面 —— 插件自带 ESM 包，宿主挂载到 Shadow DOM ---------- */
+/* 真实环境：const mod = await import(`/plugin-assets/wordbank/1.8.0/web/editor.4f2a9c.js`) */
+const PLUGIN_BUNDLES = {};
+function makePluginCtx(p, pg, sub) {
+  return {
+    plugin: { id: p.id, version: p.version }, page: { id: pg.id },
+    route: { subpath: sub || "", navigate: (path) => { location.hash = `#/p/${p.id}/${pg.id}${path ? "/" + path.replace(/^\//, "") : ""}`; } },
+    api: {
+      data: (src) => fetchSource(p.id, src),
+      action: (name, body) => new Promise((res) => setTimeout(() => {
+        D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: "plugin.action", target: `${p.id}.${name}`, ok: true, message: JSON.stringify(body).slice(0, 80) });
+        res({ ok: true });
+      }, 260)),
+    },
+    ui: { toast, confirm: (opts) => new Promise((res) => confirmDlg({ ...opts, onOk: () => res(true) })) },
+    user: { username: "xingkong", role: "superadmin" },
+  };
+}
+function customPageHost(p, pg, sub) {
+  const html = `<div class="plugin-frame ${S.boundary ? "show-boundary" : ""}" id="plugin-frame" data-boundary="shadow-root · ${esc(pg.entry)}">
+    <div id="plugin-mount"><div class="placeholder" style="padding:48px">${ic("refresh", "lg spin")}<div class="muted">正在加载 <code>/plugin-assets/${p.id}/${p.version}/${esc(pg.entry)}</code></div></div></div></div>`;
+  return { html, mount() {
+    let dispose = null, alive = true, inst = null;
+    const t = setTimeout(() => {
+      if (!alive) return;
+      const factory = PLUGIN_BUNDLES[`${p.id}/${pg.id}`];
+      const host = $("#plugin-mount");
+      if (!factory) { host.innerHTML = errorCard(p, new Error("入口模块加载失败（404）")); return; }
+      inst = factory();
+      host.innerHTML = "";
+      const root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+      const ctx = makePluginCtx(p, pg, S.route.sub);
+      try { dispose = inst.mount(root, ctx) || null; }
+      catch (e) { host.innerHTML = errorCard(p, e); return; }
+      pageHooks.onRoute = (s) => { ctx.route.subpath = s; inst.onRoute && inst.onRoute(s); };
+    }, randi(320, 560));
+    S.cleanup.push(() => { alive = false; clearTimeout(t); try { dispose && dispose(); } catch (e) { console.error(e); } });
+  } };
+}
+
+/* ======= 以下模拟「wordbank 插件 jar 内 web/editor.js」的源码，与宿主仅通过 ctx 交互 ======= */
+PLUGIN_BUNDLES["wordbank/editor"] = () => {
+  const css = `:host { display:block; color: var(--text-1); font-family: var(--font-sans); }
+    *, *::before, *::after { box-sizing: border-box; }   /* 宿主的全局重置不会穿透 Shadow DOM，插件需自带（SDK 提供 base.css） */
+    .wb { display:grid; grid-template-columns: 340px minmax(0,1fr); border:1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-1); overflow:hidden; min-height: 520px; }
+    @media (max-width: 900px) { .wb { grid-template-columns: 1fr; } }
+    .side { border-right:1px solid var(--border); display:flex; flex-direction:column; min-width:0; }
+    .side-top { display:flex; gap:8px; padding:12px; border-bottom:1px solid var(--border); }
+    input, select, textarea { font: inherit; color: inherit; background: var(--bg-sunken); border:1px solid var(--border-strong); border-radius: var(--r-sm); padding: 7px 10px; width:100%; }
+    input:focus, select:focus, textarea:focus { outline:none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+    button { font: inherit; cursor:pointer; border-radius: var(--r-sm); border:1px solid var(--border-strong); background: var(--surface-2); color: var(--text-1); padding: 6px 12px; white-space: nowrap; }
+    button.pri { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight:600; }
+    button.del { background: transparent; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+    .item { padding: 11px 14px; border-bottom:1px solid var(--border); cursor:pointer; display:flex; gap:10px; align-items:center; }
+    .item:hover { background: var(--surface-hover); } .item.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+    .pat { font-family: var(--font-mono); font-size: 13px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .tag { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: var(--surface-3); color: var(--text-2); }
+    .tag.off { background: var(--warn-soft); color: var(--warn); } .hits { font-size:12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+    .main { padding: 18px 20px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+    label { font-size: 13px; font-weight:500; display:block; margin-bottom:6px; } .hint { font-size:12px; color: var(--text-3); }
+    .reply { display:flex; gap:8px; margin-bottom:8px; } .row { display:flex; gap:12px; } .row > * { flex:1; }
+    .test { padding: 12px; border-radius: var(--r-md); background: var(--bg-sunken); border:1px dashed var(--border-strong); }
+    .res { margin-top:8px; font-size: 13px; } .res.ok { color: var(--ok); } .res.no { color: var(--text-3); } .res.err { color: var(--danger); }
+    .foot { display:flex; gap:8px; align-items:center; margin-top:auto; padding-top: 12px; border-top:1px solid var(--border); }
+    .route { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-3); margin-right:auto; }
+    .empty { margin:auto; text-align:center; color: var(--text-3); }`;
+  let root, ctx, entries = [], q = "", cur = null;
+  const e = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const selId = () => { const m = /^entry\/(\d+|new)/.exec(ctx.route.subpath); return m ? m[1] : null; };
+  function test(input) {
+    if (!cur || !input) return `<div class="res no">输入一句话测试是否命中</div>`;
+    try {
+      const hit = cur.mode === "exact" ? input === cur.pattern : cur.mode === "contains" ? input.includes(cur.pattern) : new RegExp(cur.pattern).test(input);
+      return hit ? `<div class="res ok">✓ 命中，将随机回复：「${e(cur.replies[0] || "")}」${cur.replies.length > 1 ? ` 等 ${cur.replies.length} 条之一` : ""}</div>` : `<div class="res no">✗ 未命中</div>`;
+    } catch (err) { return `<div class="res err">正则无效：${e(err.message)}</div>`; }
+  }
+  function draw() {
+    const id = selId();
+    cur = id === "new" ? (cur && cur.id === "new" ? cur : { id: "new", pattern: "", mode: "contains", replies: [""], hits: 0, enabled: true }) : entries.find((x) => String(x.id) === id) || null;
+    const list = entries.filter((x) => !q || x.pattern.includes(q) || x.replies.join().includes(q));
+    root.querySelector(".wb").innerHTML = `<div class="side"><div class="side-top"><input id="q" placeholder="搜索关键词或回复…" value="${e(q)}"><button class="pri" data-nav="entry/new">＋ 新建</button></div>
+      <div style="overflow:auto;flex:1">${list.map((x) => `<div class="item ${cur && cur.id === x.id ? "on" : ""}" data-nav="entry/${x.id}"><span class="pat">${e(x.pattern)}</span><span class="tag ${x.enabled ? "" : "off"}">${x.enabled ? { exact: "精确", contains: "包含", regex: "正则" }[x.mode] : "已停用"}</span><span class="hits">${x.hits}</span></div>`).join("") || `<div class="item">没有匹配的词条</div>`}</div></div>
+      <div class="main">${cur ? `<div class="row"><div><label>触发词</label><input id="pattern" value="${e(cur.pattern)}" placeholder="如：早上好"></div><div style="flex:0 0 160px"><label>匹配方式</label><select id="mode">${[["exact", "精确匹配"], ["contains", "包含"], ["regex", "正则"]].map(([v, t]) => `<option value="${v}" ${cur.mode === v ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
+        <div><label>回复（多条时随机选一）</label>${cur.replies.map((r, i) => `<div class="reply"><input data-reply="${i}" value="${e(r)}"><button data-del-reply="${i}" title="移除">✕</button></div>`).join("")}<button data-add-reply>＋ 添加回复</button></div>
+        <div class="test"><label>命中测试</label><input id="probe" placeholder="模拟群友发言…"><div id="probe-res">${test("")}</div></div>
+        <div class="foot"><span class="route">ctx.route.subpath = "${e(ctx.route.subpath)}"</span>${cur.id !== "new" ? `<button class="del" data-delete>删除</button>` : ""}<button class="pri" data-save>保存</button></div>`
+        : `<div class="empty"><div style="font-size:28px">📖</div><div>从左侧选择一个词条，或新建</div><div class="hint" style="margin-top:6px">共 ${entries.length} 条 · 子路由 /entry/:id 由插件自己处理</div></div>`}</div>`;
+  }
+  return {
+    mount(shadow, c) {
+      root = shadow; ctx = c;
+      root.innerHTML = `<style>${css}</style><div class="wb"><div class="empty" style="grid-column:1/-1">加载词库…</div></div>`;
+      ctx.api.data("entries").then((d) => { entries = d; draw(); });
+      const onClick = async (ev) => {
+        const t = ev.target.closest("[data-nav],[data-save],[data-delete],[data-add-reply],[data-del-reply]"); if (!t) return;
+        if (t.dataset.nav) return ctx.route.navigate(t.dataset.nav);
+        if (t.hasAttribute("data-add-reply")) { cur.replies.push(""); return draw(); }
+        if (t.dataset.delReply != null) { cur.replies.splice(+t.dataset.delReply, 1); return draw(); }
+        if (t.hasAttribute("data-delete")) { if (await ctx.ui.confirm({ title: "删除词条", body: `删除「${e(cur.pattern)}」？群内将不再自动回复。`, danger: true, okText: "删除" })) { entries = entries.filter((x) => x !== cur); await ctx.api.action("delete", { id: cur.id }); ctx.ui.toast("已删除词条", "", "ok"); ctx.route.navigate(""); } return; }
+        if (t.hasAttribute("data-save")) {
+          if (!cur.pattern.trim()) return ctx.ui.toast("触发词不能为空", "", "danger");
+          await ctx.api.action("save", cur);
+          if (cur.id === "new") { cur.id = Math.max(0, ...entries.map((x) => x.id)) + 1; entries.unshift(cur); ctx.route.navigate("entry/" + cur.id); }
+          ctx.ui.toast("词条已保存", `POST /api/plugins/wordbank/ui/actions/save`, "ok"); draw();
+        }
+      };
+      const onInput = (ev) => {
+        const t = ev.target;
+        if (t.id === "q") { q = t.value; draw(); const n = root.getElementById("q"); n.focus(); n.setSelectionRange(q.length, q.length); }
+        else if (t.id === "pattern") { cur.pattern = t.value; root.getElementById("probe-res").innerHTML = test(root.getElementById("probe").value); }
+        else if (t.id === "mode") { cur.mode = t.value; }
+        else if (t.dataset.reply != null) cur.replies[+t.dataset.reply] = t.value;
+        else if (t.id === "probe") root.getElementById("probe-res").innerHTML = test(t.value);
+      };
+      root.addEventListener("click", onClick); root.addEventListener("input", onInput); root.addEventListener("change", onInput);
+      return () => { root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onInput); };
+    },
+    onRoute() { if (entries.length) draw(); },
+  };
+};

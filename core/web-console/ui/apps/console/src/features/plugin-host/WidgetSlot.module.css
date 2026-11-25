@@ -1,0 +1,23 @@
+.slot { margin-top: 28px; min-width: 0; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-lg); font-weight: 600; }
+.title svg { color: var(--plugin); }
+.sub { color: var(--text-3); font-size: var(--fs-sm); margin-top: 2px; }
+
+/* sm 1 列 / md 2 列 / lg 整行；≤1180px 两列，≤860px 单列 */
+.grid { display: grid; gap: var(--gap); grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; }
+.sm { grid-column: span 1; }
+.md { grid-column: span 2; }
+.lg { grid-column: 1 / -1; }
+@media (max-width: 1180px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .md { grid-column: 1 / -1; }
+}
+@media (max-width: 860px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .sm, .md { grid-column: 1 / -1; }
+}
+.card { height: 100%; min-width: 0; }
+.foot { display: flex; width: 100%; }
+.foot a { color: var(--accent); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 2px; }
+.foot a:hover { text-decoration: underline; }

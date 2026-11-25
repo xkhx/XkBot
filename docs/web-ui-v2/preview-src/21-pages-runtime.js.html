@@ -1,0 +1,98 @@
+
+/* ============================================================
+   页面：实时日志 / 命令终端 / 操作审计
+   ============================================================ */
+const logMatch = (l) => S.logLevels.has(l.level) && (!S.logLogger || l.logger === S.logLogger) && (!S.logQuery || (l.message + l.logger).toLowerCase().includes(S.logQuery.toLowerCase()));
+function openLog(seq) {
+  const l = S.logs.find((x) => x.seq === +seq); if (!l) return;
+  const near = S.logs.filter((x) => x.logger === l.logger && x.seq !== l.seq).slice(-5).reverse();
+  openDrawer({ title: "日志详情", sub: `<span class="lv ${l.level}">${l.level}</span> · ${esc(l.logger)}`, body: `
+    <div class="kv"><div class="k">时间</div><div class="mono">${esc(l.time)}</div><div class="k">级别</div><div><span class="lv ${l.level}">${l.level}</span></div>
+    <div class="k">Logger</div><div class="mono">${esc(l.logger)}</div><div class="k">线程</div><div class="mono">${esc(l.thread)}</div></div>
+    <div class="code-label">消息</div><div class="code" style="white-space:pre-wrap">${esc(l.message)}</div>
+    <div class="code-label">同一 Logger 的最近记录</div><div class="logview compact" style="border-radius:var(--r-md);border:1px solid var(--border)">${near.map((x) => logLine(x)).join("") || `<div class="empty">无</div>`}</div>`,
+    foot: `<button class="btn" data-act="log-filter-logger" data-logger="${esc(l.logger)}">${ic("search")}只看此 Logger</button><button class="btn primary" data-act="copy" data-text="${esc(`${l.time} ${l.level} [${l.logger}] ${l.message}`)}">${ic("copy")}复制</button>` });
+}
+PAGES.logs = () => {
+  const cnt = (lv) => S.logs.filter((l) => l.level === lv).length;
+  const html = head({ title: "实时日志", desc: "通过 <code>/ws/logs</code> 推送。暂停后缓冲继续累积，恢复时一次性补齐；点击任意行查看详情。",
+    meta: `<span class="log-live ${S.logPaused ? "paused" : ""}" id="log-live"><span class="pulse ${S.logPaused ? "warn" : ""}"></span>${S.logPaused ? "已暂停" : "实时接收中"}</span>`,
+    actions: `<button class="btn" data-act="log-pause">${ic(S.logPaused ? "play" : "pause")}${S.logPaused ? "继续" : "暂停"}</button><button class="btn" data-act="log-clear">${ic("trash")}清空视图</button><button class="btn" data-act="toast-demo" data-msg="已导出 ${S.logs.length} 行日志">${ic("download")}导出</button>` })
+  + `<section class="card"><div class="card-body" style="padding-bottom:0"><div class="toolbar" style="padding:0 0 12px">
+      <div class="search">${ic("search")}<input class="input" id="log-q" placeholder="搜索消息或 Logger…" value="${esc(S.logQuery)}"></div>
+      ${["DEBUG", "INFO", "WARN", "ERROR"].map((lv) => `<button class="chip ${S.logLevels.has(lv) ? "on" : ""}" data-act="log-level" data-lv="${lv}"><span class="lv ${lv}">${lv}</span><span class="n">${cnt(lv)}</span></button>`).join("")}
+      <select class="select" id="log-logger" style="width:200px"><option value="">全部 Logger</option>${loggers().map((g) => `<option ${g === S.logLogger ? "selected" : ""}>${g}</option>`).join("")}</select>
+    </div></div>
+    <div class="logview" id="log-view" style="height:calc(100vh - 330px);min-height:320px;border-top:1px solid var(--border)">${S.logs.filter(logMatch).map((l) => logLine(l)).join("")}</div>
+    <div class="card-foot"><span id="log-count">${S.logs.filter(logMatch).length} 行匹配</span><span style="margin-left:auto">缓冲上限 600 行 · 超出丢弃最旧</span></div></section>`;
+  return { html, crumbs: ["运行", "实时日志"], mount() {
+    const v = $("#log-view"); v.scrollTop = v.scrollHeight;
+    $("#log-q").addEventListener("input", (e) => { S.logQuery = e.target.value; render(); $("#log-q").focus(); $("#log-q").setSelectionRange(99, 99); });
+    $("#log-logger").addEventListener("change", (e) => { S.logLogger = e.target.value; render(); });
+    onLog((l) => {
+      if (S.logPaused || !logMatch(l)) return;
+      const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 40;
+      v.insertAdjacentHTML("beforeend", logLine(l, true));
+      if (atBottom) v.scrollTop = v.scrollHeight;
+      $("#log-count").textContent = `${v.children.length} 行匹配`;
+    });
+  } };
+};
+
+const termEntry = (e) => {
+  const st = { executed: ["ok", "已执行"], not_matched: ["warn", "未匹配"], cooling: ["info", "冷却中"], failed: ["danger", "失败"], running: ["", "执行中"] }[e.status];
+  return `<div class="term-entry"><div class="term-cmd"><span class="prompt">❯</span><span>${esc(e.payload)}</span><span class="meta">${e.status === "running" ? ic("refresh", "spin") : `<span class="badge ${st[0]}">${st[1]}</span>`}${e.elapsedMs != null ? `<span>${e.elapsedMs} ms</span>` : ""}${e.exitCode != null ? `<span>exit ${e.exitCode}</span>` : ""}</span></div>
+    ${e.output && e.output.length ? `<div class="term-lines">${e.output.map(esc).join("\n")}</div>` : ""}${e.errorMessage ? `<div class="term-lines" style="color:var(--danger)">${esc(e.errorMessage)}</div>` : ""}</div>`;
+};
+function simulate(payload) {
+  const p = payload.replace(/^\//, "").trim(), [c, ...rest] = p.split(/\s+/);
+  if (c === "help") return { status: "executed", exitCode: 1, output: ["可用命令（按插件分组）：", "  签到 · 积分 · 排行        [signin]", "  词库 add|del|查          [wordbank]", "  禁言 · 踢 · 审核         [groupguard]", "  echo say <消息>          [echo]", "  plugin list|reload|unload [框架]", "直接发 /<命令> 可查看子命令菜单"] };
+  if (c === "plugin" && rest[0] === "list") return { status: "executed", exitCode: 1, output: D.plugins.map((x) => `  ${x.state === "enabled" ? "●" : "○"} ${x.id.padEnd(11)} v${x.version.padEnd(7)} ${x.name}`) };
+  if (c === "echo") return { status: "executed", exitCode: 1, output: [`[echo] ${rest.slice(1).join(" ") || "（空）"}`] };
+  if (c === "抽卡") return { status: "cooling", remainMillis: 41000, output: ["冷却中，请 41 秒后再试（gacha.draw · USER · TOKEN_BUCKET）"] };
+  if (c === "签到") return { status: "executed", exitCode: 1, output: ["控制台来源无 QQ 身份，已按测试用户 10001 处理", "签到成功！今日 +14 分，已连签 23 天。"] };
+  if (c === "boom") return { status: "failed", errorMessage: "IllegalStateException: 演示用错误（堆栈已脱敏）" };
+  return { status: "not_matched", output: [`未找到命令「${c}」。输入 /help 查看全部命令`] };
+}
+function runCommand(payload) {
+  payload = payload.trim(); if (!payload) return;
+  if (!payload.startsWith("/")) payload = "/" + payload;
+  S.termHistory.push({ payload, status: "running" }); S.termIdx = -1;
+  const e = S.termHistory[S.termHistory.length - 1];
+  const out = $("#term-out"); if (out) { out.insertAdjacentHTML("beforeend", `<div data-te="${S.termHistory.length - 1}">${termEntry(e)}</div>`); out.scrollTop = out.scrollHeight; }
+  setTimeout(() => {
+    Object.assign(e, simulate(payload), { elapsedMs: randi(2, 18) });
+    const el = $(`[data-te="${S.termHistory.indexOf(e)}"]`); if (el) el.innerHTML = termEntry(e);
+    D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: "exec", target: payload, ok: e.status !== "failed", message: `${e.status} · ${e.elapsedMs} ms` });
+  }, 380);
+}
+PAGES.terminal = () => {
+  if (!S.termHistory.length) ["/help", "/抽卡"].forEach((p) => S.termHistory.push({ payload: p, ...simulate(p), elapsedMs: randi(2, 9) }));
+  const quick = ["/help", "/plugin list", "/echo say 你好", "/签到", "/抽卡", "/boom"];
+  const html = head({ title: "命令终端", desc: "以控制台身份执行 Bot 命令，回复内容作为输出返回。<b>控制台来源永远通过权限校验</b>，仅管理员可用；每次执行都会写入审计。" })
+  + `<div class="grid g-main"><div class="term"><div class="term-out" id="term-out">${S.termHistory.map((e, i) => `<div data-te="${i}">${termEntry(e)}</div>`).join("")}</div>
+      <div class="term-in"><span class="prompt">❯</span><input id="term-in" placeholder="输入命令，如 /help（↑↓ 历史，Enter 执行）" autocomplete="off" spellcheck="false"><kbd>Enter</kbd></div></div>
+    <div class="stack">${card({ title: "常用命令", body: `<div class="row wrap">${quick.map((q) => `<button class="chip mono" data-act="term-run" data-cmd="${esc(q)}">${esc(q)}</button>`).join("")}</div>` })}
+      ${card({ title: "结果状态", body: `<div class="kv"><div class="k"><span class="badge ok">已执行</span></div><div>命令匹配并执行，返回 exit code</div><div class="k"><span class="badge warn">未匹配</span></div><div>没有对应命令节点</div>
+        <div class="k"><span class="badge info">冷却中</span></div><div>命中冷却规则，返回剩余时间</div><div class="k"><span class="badge danger">失败</span></div><div>执行抛出异常（已脱敏）</div></div>` })}</div></div>`;
+  return { html, crumbs: ["运行", "命令终端"], mount() {
+    const inp = $("#term-in"), out = $("#term-out"); out.scrollTop = out.scrollHeight; inp.focus();
+    inp.addEventListener("keydown", (e) => {
+      const hist = S.termHistory.map((x) => x.payload);
+      if (e.key === "Enter") { runCommand(inp.value); inp.value = ""; }
+      else if (e.key === "ArrowUp" && hist.length) { S.termIdx = S.termIdx < 0 ? hist.length - 1 : Math.max(0, S.termIdx - 1); inp.value = hist[S.termIdx]; e.preventDefault(); }
+      else if (e.key === "ArrowDown" && S.termIdx >= 0) { S.termIdx++; inp.value = S.termIdx < hist.length ? hist[S.termIdx] : ""; if (S.termIdx >= hist.length) S.termIdx = -1; e.preventDefault(); }
+    });
+  } };
+};
+PAGES.audit = (r) => {
+  const f = r.sub || "all";
+  const rows = D.audit.filter((a) => f === "all" || (f === "fail" ? !a.ok : f === "security" ? /^(auth|account)/.test(a.type) : a.source === f));
+  const html = head({ title: "操作审计", desc: "记录所有写操作的执行结果与安全事件。内存保留最近 1000 条；<code>auth.*</code> / <code>account.*</code> 等安全事件持久化，重启不丢。来源 IP 是经反向代理解析后的真实客户端地址。" })
+  + `<section class="card"><div class="card-body" style="padding-bottom:0"><div class="row wrap" style="margin-bottom:12px">${[["all", "全部"], ["security", "安全事件"], ["fail", "失败"], ["web", "来自 Web"], ["console", "来自控制台"]].map(([k, t]) => `<button class="chip ${f === k ? "on" : ""}" data-act="go" data-to="audit/${k}">${t}</button>`).join("")}</div></div>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>时间</th><th>来源</th><th>类型</th><th>对象</th><th>结果</th><th>说明</th></tr></thead><tbody>
+    ${rows.map((a) => `<tr><td class="nowrap num">${dateTime(a.timeMs)}<div class="cell-sub">${ago(a.timeMs)}</div></td><td><span class="badge outline">${a.source}</span></td><td class="mono">${esc(a.type)}</td><td class="mono" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.target)}</td>
+      <td>${a.ok ? `<span class="badge ok">${ic("check")}成功</span>` : `<span class="badge danger">${ic("x")}失败</span>`}</td><td class="muted">${esc(a.message)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty">没有符合条件的记录</div></td></tr>`}
+    </tbody></table></div></section>`;
+  return { html, crumbs: ["运行", "操作审计"] };
+};

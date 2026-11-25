@@ -1,0 +1,16 @@
+.user { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+.faint { color: var(--text-3); }
+.muted { color: var(--text-2); }
+.form { display: flex; flex-direction: column; gap: 14px; }
+.formRow { display: flex; flex-direction: column; gap: 6px; }
+.formLabel { font-size: var(--fs-sm); font-weight: 500; }
+.note { font-size: var(--fs-xs); color: var(--text-3); }
+
+.session { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px var(--pad-card); border-bottom: 1px solid var(--border); }
+.session:last-child { border-bottom: 0; }
+/* 共享 Table 的 sr-only「操作」表头会逃出滚动容器撑宽页面（见 permissions/Permissions.module.css） */
+.sessionIcon { color: var(--text-3); flex: none; }
+.sessionMain { flex: 1; min-width: 0; }
+.sessionTitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 500; }
+.sessionSub { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: anywhere; margin-top: 2px; }

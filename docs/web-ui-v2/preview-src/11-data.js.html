@@ -1,0 +1,92 @@
+
+/* ============================================================
+   模拟数据（字段对齐现有后端 DTO：StatusDto / BotInfo / PluginDto / AuditEntry / LogEvent …）
+   QQ 号、群号均为虚构示例值
+   ============================================================ */
+const now = Date.now();
+const D = {
+  version: "1.2.0",
+  bots: [
+    { id: 3000100001, nick: "小星", platform: "onebot11", sessionLabel: "reverse:127.0.0.1:8080:/onebot", connectionType: "reverse", connected: true, hb: 2100, canReconnect: false, impl: "NapCat 4.x" },
+    { id: 3000100002, nick: "小星·测试号", platform: "onebot11", sessionLabel: "forward:ws://10.0.0.12:3001", connectionType: "forward", connected: false, hb: null, canReconnect: true, impl: "Lagrange.OneBot" },
+  ],
+  /* 派发延迟不再展示，只作为总览检查规则的输入（P95 阈值） */
+  latency: { avgMs: 4.8, p95Ms: 13.6, maxMs: 61.2, sampleCount: 4096 },
+  plugins: [
+    { id: "signin", name: "每日签到", version: "2.3.1", state: "enabled", description: "群签到、连签奖励与积分排行。", authors: ["xingkong"], depends: [], softDepends: ["wordbank"],
+      permissions: ["signin.use", "signin.admin"], commands: ["签到", "积分", "排行"], cooldowns: ["signin.daily"], resources: { commands: 3, listeners: 2, tasks: 1, services: 1, web: 6 } },
+    { id: "wordbank", name: "词库问答", version: "1.8.0", state: "enabled", description: "关键词 / 正则触发的自动回复词库，支持多回复随机。", authors: ["xingkong", "mio"], depends: [], softDepends: [],
+      permissions: ["wordbank.use", "wordbank.edit"], commands: ["词库"], cooldowns: ["wordbank.reply"], resources: { commands: 1, listeners: 1, tasks: 0, services: 1, web: 3 } },
+    { id: "groupguard", name: "群管助手", version: "0.9.4", state: "enabled", description: "禁言、踢人、入群审核与违禁词，依赖词库提供违禁词匹配。", authors: ["mio"], depends: ["wordbank"], softDepends: [],
+      permissions: ["groupguard.mute", "groupguard.kick", "groupguard.review"], commands: ["禁言", "踢", "审核"], cooldowns: [], resources: { commands: 3, listeners: 3, tasks: 0, services: 0, web: 0 } },
+    { id: "echo", name: "Echo 示例", version: "1.0.0", state: "enabled", description: "框架自带示例插件：回显、帮助菜单与权限演示。", authors: ["xkbot"], depends: [], softDepends: [],
+      permissions: ["echo.use", "echo.say"], commands: ["echo", "e"], cooldowns: ["echo.say"], resources: { commands: 2, listeners: 0, tasks: 0, services: 0, web: 0 } },
+    { id: "gacha", name: "抽卡模拟", version: "0.4.0", state: "unloaded", description: "十连抽卡与保底统计（jar 在 plugins/ 中，最近一次加载失败）。", authors: ["kai"], depends: [], softDepends: ["signin"],
+      permissions: ["gacha.use"], commands: ["抽卡"], cooldowns: ["gacha.draw"], resources: { commands: 0, listeners: 0, tasks: 0, services: 0, web: 0 } },
+  ],
+  /* 插件通过 WebUi 注册表登记的页面（来自 /api/ui/manifest） */
+  pages: {
+    signin: [
+      { id: "dashboard", title: "签到看板", icon: "calendar", kind: "schema", minRole: "user", keywords: "签到 统计 积分" },
+      { id: "ranking", title: "积分排行", icon: "rows", kind: "schema", minRole: "user", keywords: "排行 积分 连签" },
+    ],
+    wordbank: [{ id: "editor", title: "词库编辑器", icon: "book", kind: "custom", minRole: "admin", keywords: "词库 回复 关键词", entry: "web/editor.4f2a9c.js", isolation: "shadow" }],
+  },
+  widgets: [
+    { plugin: "signin", id: "today", title: "今日签到", size: "1x1" },
+    { plugin: "wordbank", id: "hits", title: "词库命中", size: "1x1" },
+  ],
+  audit: [
+    [8e3, "web", "plugin.reload", "plugin=signin", true, "已重载插件 signin v2.3.1（412 ms）"],
+    [95e3, "web", "auth.fail", "/api/auth/login from 203.0.113.77", false, "Token 鉴权失败"],
+    [240e3, "web", "cooldown.reset-entry", "rule=gacha.draw key=u:10001", true, "已重置 1 个冷却桶"],
+    [600e3, "web", "account.login", "user=xingkong from=198.51.100.24", true, "登录成功（Edge · 198.51.100.24）"],
+    [1500e3, "console", "plugin.unload", "plugin=gacha", true, "已卸载插件 gacha"],
+    [3100e3, "web", "exec", "/help", true, "executed · 3 ms"],
+    [5200e3, "web", "group.send", "bot=3000100001 group=700100001", true, "已发送测试消息"],
+    [7400e3, "web", "account.password", "user=mio", true, "已重置账号 mio 的密码"],
+    [86e5, "web", "auth.ban", "ip=203.0.113.77", false, "鉴权失败累计超阈值，已临时封禁该 IP"],
+  ].map(([a, source, type, target, ok, message], i) => ({ id: 900 - i, timeMs: now - a, source, type, target, ok, message })),
+  groups: [
+    [700100001, "星空摸鱼总群", 1844, 2000], [700100002, "插件开发交流", 512, 1000], [700100003, "签到抽卡测试群", 37, 200],
+    [700100004, "XkBot 用户反馈", 968, 1000], [700100005, "深夜电台", 211, 500], [700100006, "值班告警通知", 12, 200],
+    [700100007, "二次元茶话会", 1499, 1500], [700100008, "学习打卡小组", 86, 200],
+  ].map(([groupId, groupName, memberCount, maxMemberCount]) => ({ botId: 3000100001, groupId, groupName, memberCount, maxMemberCount })),
+  cooldownRules: [
+    { name: "signin.daily", plugin: "signin", scope: "USER", strategy: "FIXED_WINDOW", window: "24h", capacity: 1, persistent: true },
+    { name: "gacha.draw", plugin: "gacha", scope: "USER", strategy: "TOKEN_BUCKET", window: "1m", capacity: 3, persistent: false },
+    { name: "echo.say", plugin: "echo", scope: "GROUP", strategy: "SLIDING_WINDOW", window: "10s", capacity: 5, persistent: false },
+    { name: "wordbank.reply", plugin: "wordbank", scope: "GROUP", strategy: "FIXED_WINDOW", window: "30s", capacity: 1, persistent: false },
+  ],
+  cooldownEntries: {
+    "signin.daily": [["u:10001", 52e6, 864e5], ["u:10002", 31e6, 864e5], ["u:10003", 7e6, 864e5]],
+    "gacha.draw": [["u:10001", 41e3, 60e3], ["u:10007", 12e3, 60e3]],
+    "echo.say": [["g:700100003", 6e3, 10e3]],
+    "wordbank.reply": [["g:700100001", 21e3, 30e3], ["g:700100002", 9e3, 30e3]],
+  },
+  lp: { provider: "luckperms", connected: true, storage: "H2", userCount: 1284, groupCount: 4 },
+  lpGroups: [
+    { name: "default", weight: 0, nodes: 6, members: 1270, parents: [] },
+    { name: "vip", weight: 10, nodes: 9, members: 41, parents: ["default"] },
+    { name: "groupadmin", weight: 50, nodes: 14, members: 12, parents: ["vip"] },
+    { name: "owner", weight: 100, nodes: 3, members: 1, parents: ["groupadmin"] },
+  ],
+  lpUser: {
+    qq: 10001, name: "示例用户 A", primary: "groupadmin", parents: ["groupadmin", "vip"],
+    nodes: [
+      ["groupguard.mute", true, "group=700100001", null, "直接授予"], ["groupguard.kick", true, "group=700100001", null, "直接授予"],
+      ["signin.admin", true, "", null, "继承 · groupadmin"], ["gacha.use", false, "", null, "直接授予"],
+      ["wordbank.edit", true, "", now + 6 * 864e5, "临时授予"], ["echo.say", true, "", null, "继承 · default"],
+    ],
+  },
+  accounts: [
+    { id: 1, username: "xingkong", role: "superadmin", createdAt: now - 90 * 864e5, lastLoginAt: now - 600e3 },
+    { id: 2, username: "mio", role: "admin", createdAt: now - 41 * 864e5, lastLoginAt: now - 2 * 864e5 },
+    { id: 3, username: "ops-bot", role: "user", createdAt: now - 12 * 864e5, lastLoginAt: now - 5 * 3600e3 },
+  ],
+  sessions: [
+    { id: 31, ua: "Edge 138 · Windows", ip: "198.51.100.24", createdAt: now - 600e3, lastUsedAt: now - 2e3, current: true },
+    { id: 28, ua: "Safari · iPhone", ip: "192.0.2.147", createdAt: now - 3 * 864e5, lastUsedAt: now - 7 * 3600e3 },
+    { id: 19, ua: "Firefox 140 · Linux", ip: "203.0.113.9", createdAt: now - 9 * 864e5, lastUsedAt: now - 5 * 864e5 },
+  ],
+};

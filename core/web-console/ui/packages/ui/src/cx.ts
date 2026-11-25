@@ -1,0 +1,6 @@
+/** 拼接 className，忽略 falsy 值 */
+export function cx(...parts: Array<string | false | null | undefined | 0>): string {
+  let out = "";
+  for (const p of parts) if (p) out += (out ? " " : "") + p;
+  return out;
+}

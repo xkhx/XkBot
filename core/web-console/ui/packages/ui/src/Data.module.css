@@ -1,0 +1,51 @@
+/* Timeline */
+.timeline { position: relative; padding: 4px 0; margin: 0; list-style: none; }
+.tlItem { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; padding: 9px var(--pad-card); align-items: start; }
+.tlItem::before { content: ""; position: absolute; left: calc(var(--pad-card) + 8px); top: 26px; bottom: -10px; width: 1px; background: var(--border); }
+.tlItem:last-child::before { display: none; }
+.tlDot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); position: relative; z-index: 1; }
+.tlDot svg { width: 11px; height: 11px; stroke-width: 2.2; }
+.tlDot.ok { background: var(--ok-soft); color: var(--ok); }
+.tlDot.danger { background: var(--danger-soft); color: var(--danger); }
+.tlDot.warn { background: var(--warn-soft); color: var(--warn); }
+.tlDot.info { background: var(--info-soft); color: var(--info); }
+.tlDot.plugin { background: var(--plugin-soft); color: var(--plugin); }
+.tlTitle { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tlTitle code { color: var(--text-2); }
+.tlSub { font-size: 12px; color: var(--text-3); margin-top: 2px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.tlTime { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Log */
+.logview { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; background: var(--bg-sunken); overflow-y: auto; }
+.logline { display: grid; grid-template-columns: 96px 52px 150px minmax(0, 1fr); gap: 12px; padding: 3px var(--pad-card); border-left: 2px solid transparent; }
+.press { cursor: pointer; }
+.press:hover { background: var(--surface-hover); }
+.press:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0; }
+.ts { color: var(--text-3); }
+.lg { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-1); }
+.WARN { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 5%, transparent); }
+.ERROR { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.lv { font-weight: 600; }
+.lv.DEBUG, .lv.TRACE { color: var(--text-3); } .lv.INFO { color: var(--info); } .lv.WARN { color: var(--warn); } .lv.ERROR { color: var(--danger); }
+.lvText { background: none !important; }
+.new { animation: flash 1.4s var(--ease); }
+@keyframes flash { from { background: var(--accent-soft); } }
+.compact .logline { grid-template-columns: 70px 44px minmax(0, 1fr); }
+.compact .lg { display: none; }
+@media (max-width: 860px) { .logline { grid-template-columns: 70px 44px minmax(0, 1fr); gap: 8px; } .logline .lg { display: none; } }
+
+/* Charts */
+.bars { display: flex; align-items: flex-end; gap: 5px; padding-top: 8px; }
+.bar { flex: 1; border-radius: 4px 4px 2px 2px; background: color-mix(in srgb, var(--accent) 35%, var(--surface-3)); position: relative; min-height: 3px; transition: height var(--dur-3) var(--ease); }
+.bar.last { background: var(--accent); }
+.bar:hover { background: var(--accent-hover); }
+.barsX { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--text-3); gap: 6px; }
+.hbar { display: grid; grid-template-columns: 110px minmax(0, 1fr) 64px; align-items: center; gap: 12px; padding: 7px 0; font-size: var(--fs-sm); }
+.hbarLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track { height: 8px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), var(--accent)); }
+.hv { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.spark { display: block; overflow: visible; }
+.spark polyline { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.spark path { stroke: none; opacity: .14; }

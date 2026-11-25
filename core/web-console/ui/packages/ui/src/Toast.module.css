@@ -1,0 +1,16 @@
+.toasts { position: fixed; right: 18px; bottom: calc(var(--status-h) + 14px); z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; padding: 12px 10px 12px 14px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); animation: toast-in var(--dur-3) var(--ease); }
+.toast > svg { margin-top: 2px; }
+.out { animation: toast-out var(--dur-2) var(--ease) forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateX(16px); } }
+.body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.t { font-weight: 600; }
+.d { color: var(--text-2); margin-top: 2px; font-size: 12.5px; }
+.ok > svg:first-child { color: var(--ok); }
+.danger > svg:first-child { color: var(--danger); }
+.info > svg:first-child { color: var(--info); }
+.warn > svg:first-child { color: var(--warn); }
+.close { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--text-3); cursor: pointer; }
+.close:hover { color: var(--text-1); background: var(--surface-hover); }
+@media (max-width: 860px) { .toasts { right: 16px; left: 16px; width: auto; } }

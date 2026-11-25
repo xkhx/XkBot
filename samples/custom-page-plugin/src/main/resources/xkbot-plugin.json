@@ -1,0 +1,12 @@
+{
+  "id": "custom-page",
+  "name": "词库示例（Tier 2 自定义页面）",
+  "version": "1.0.0",
+  "main": "top.zoyn.xkbot.samples.custompage.CustomPagePlugin",
+  "description": "演示插件自带前端页面：群聊关键词自动回复 + Web 控制台词库编辑器",
+  "authors": ["zoyn"],
+  "depends": [],
+  "softDepends": [],
+  "loadOrder": 0,
+  "permissions": []
+}

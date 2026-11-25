@@ -1,0 +1,28 @@
+.faint { color: var(--text-3); }
+.muted { color: var(--text-2); }
+.badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.spacer { flex: 1; }
+.stack { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+
+.query { display: flex; gap: 8px; max-width: 520px; margin-bottom: var(--gap); }
+.query > :first-child { flex: 1; min-width: 0; }
+
+.headActions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.shadowed { text-decoration: line-through; color: var(--text-3); }
+.inheritedRow td { color: var(--text-2); }
+
+.inhList { display: flex; flex-direction: column; gap: 8px; }
+.inhRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.chainItem { display: inline-flex; align-items: center; gap: 4px; }
+.arrow { color: var(--text-3); font-size: var(--fs-xs); }
+.addInh { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.addSelect { flex: 1; min-width: 0; }
+
+.form { display: flex; flex-direction: column; gap: 14px; }
+.formRow { display: flex; flex-direction: column; gap: 6px; }
+.formLabel { font-size: var(--fs-sm); font-weight: 500; }
+
+.groupName { font-family: var(--font-mono); font-weight: 600; }
+/* 共享 Table 的滚动容器未定位，表头里 position:absolute 的 sr-only 会逃出滚动容器撑宽页面；
+   给表头单元格一个空变换，让它成为 sr-only 的包含块（仍在滚动容器内），不改变 position（不影响 sticky） */

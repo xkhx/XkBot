@@ -1,0 +1,17 @@
+.subnav { margin: -6px 0 18px; }
+.body { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+
+.cmdRow { display: flex; align-items: center; gap: 10px; padding: 9px var(--pad-card); border-bottom: 1px solid var(--border); min-width: 0; }
+.cmdRow:last-child { border-bottom: 0; }
+.cmdName { font-family: var(--font-mono); font-size: var(--fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grow { flex: 1; min-width: 0; }
+.listEmpty { padding: 18px var(--pad-card); color: var(--text-3); font-size: var(--fs-sm); }
+
+.execOut { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.execMeta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--text-3); }
+
+.cardLink { font-size: var(--fs-xs); color: var(--accent); display: inline-flex; align-items: center; gap: 2px; }
+.cardLink:hover { text-decoration: underline; }
+.foot { display: flex; justify-content: flex-end; width: 100%; }
+
+.placeholderIcon { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-3); margin: 0 auto 4px; }

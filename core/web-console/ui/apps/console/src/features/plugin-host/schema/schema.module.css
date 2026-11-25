@@ -1,0 +1,71 @@
+/* Tier 1 schema 渲染器的少量补充样式（主体全部用 @xkbot/ui 组件） */
+.root { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.stack { display: flex; flex-direction: column; min-width: 0; }
+.gap-sm { gap: 8px; } .gap-md { gap: var(--gap); } .gap-lg { gap: calc(var(--gap) * 1.6); }
+
+/* grid "2:1" / "1:2"（窄屏单列，与 @xkbot/ui Grid 的断点一致） */
+.ratio { display: grid; gap: var(--gap); min-width: 0; }
+.r-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.r-1-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+@media (max-width: 1180px) { .r-2-1, .r-1-2 { grid-template-columns: minmax(0, 1fr); } }
+
+.section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sectionHead h3 { font-size: var(--fs-lg); font-weight: 600; }
+.sectionHead p { color: var(--text-2); font-size: var(--fs-sm); margin-top: 2px; }
+
+.tabPanel { padding-top: 14px; }
+.cardStack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+/* 表格 */
+.tableTools { padding: 0 var(--pad-card) 12px; display: flex; gap: 10px; align-items: center; }
+.tableTools > * { flex: 1 1 260px; max-width: 360px; }
+.filterBar { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); }
+.filterField { flex: 1 1 170px; min-width: 150px; max-width: 300px; }
+.filterDates { display: grid; grid-template-columns: repeat(2, minmax(130px, 1fr)); gap: 8px; }
+.filterMulti { border: 0; margin: 0; padding: 0; min-width: 0; }
+.filterMulti legend { font-size: var(--fs-xs); color: var(--text-2); margin-bottom: 6px; }
+.filterChips { display: flex; flex-wrap: wrap; gap: 5px; }
+.bulkBar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px var(--pad-card); border-top: 1px solid var(--border); background: var(--surface-1); }
+.bulkBar > span { color: var(--text-2); font-size: var(--fs-xs); margin-right: auto; }
+.inCard { margin: 0 calc(var(--pad-card) * -1); }
+.pager { display: flex; align-items: center; gap: 8px; padding: 10px var(--pad-card); border-top: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-3); }
+.pager .sp { flex: 1; }
+.rowActions { display: inline-flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; align-items: center; }
+
+/* 折线图（自绘 SVG） */
+.line { width: 100%; display: block; overflow: visible; }
+.line .area { fill: var(--accent-soft); }
+.line .stroke { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.lineX { display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--text-3); margin-top: 6px; }
+
+/* markdown 子集 */
+.md { display: flex; flex-direction: column; gap: 8px; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.65; overflow-wrap: anywhere; }
+.md ul, .md ol { margin: 0; padding-left: 1.4em; }
+.md strong { color: var(--text-1); font-weight: 600; }
+.mdCode { padding: 1px 5px; border-radius: 4px; background: var(--surface-3); color: var(--text-1); }
+.mdLink { color: var(--accent); }
+.mdLink:hover { text-decoration: underline; }
+
+.text-ok { color: var(--ok); } .text-info { color: var(--info); } .text-warn { color: var(--warn); }
+.text-danger { color: var(--danger); } .text-accent { color: var(--accent); }
+.mono { font-family: var(--font-mono); }
+.inlineErr { font-size: var(--fs-xs); color: var(--danger); }
+
+.form { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
+.formRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.formFoot { display: flex; gap: 8px; align-items: center; }
+.formErr { color: var(--danger); font-size: var(--fs-xs); }
+
+.logFoot { display: flex; justify-content: flex-end; margin-top: 8px; font-size: var(--fs-xs); }
+.logFoot a { color: var(--accent); }
+
+.linkBtn { display: inline-flex; }
+.statHint { color: var(--text-3); }
+
+/* 表格单元格辅助（与预览页一致：次要信息弱化、超长截断） */
+.cellMuted { color: var(--text-3); font-size: var(--fs-xs); }
+.cellEllipsis { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.cellNum { font-variant-numeric: tabular-nums; }
+/* 徽标前置圆点（与设计预览的 .pdot 一致，跟随当前文字色） */
+.pdot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }

@@ -1,0 +1,57 @@
+
+/* ============================================================
+   总览数据（真实环境由 ★GET /api/overview 一次返回）与检查规则
+   规则在后端计算，阈值为后端常量；前端只渲染返回的 attention 列表
+   ============================================================ */
+Object.assign(D.bots[0], { friends: 312, groupCount: 8, app: "NapCat", appVersion: "4.8.2", protocol: "v11", good: true, msgIn: 12840, msgOut: 3962, msgFail: 7 });
+Object.assign(D.bots[1], { friends: 26, groupCount: 3, app: "Lagrange.OneBot", appVersion: "0.9.1", protocol: "v11", good: false, offlineSince: now - 31 * 60e3, msgIn: 214, msgOut: 51, msgFail: 0 });
+D.resources = { heapUsedMb: 412, heapMaxMb: 1024, cpu: 6.2, threads: 87, diskFreeGb: 46.3 };
+D.env = {
+  jdk: "Eclipse Temurin 21.0.5", kotlin: "2.3", os: "Linux 6.8 · x86_64 · 4 核",
+  db: "H2 2.3（file）", poolActive: 2, poolMax: 10, dataDirMb: 182, logsDirMb: 64,
+  webUrl: "https://bot.example.com", webChain: "CDN → Nginx :443 → 127.0.0.1:8090", clientIp: "X-Real-IP · 仅信任 127.0.0.1 / ::1",
+};
+D.pluginIssues = { loadFailed: [{ id: "gacha", reason: "pools.conf 第 23 行缺少 rarity 字段", at: now - 26 * 60e3 }], runtimeErrors1h: 0 };
+D.security = { authFail24h: 7, bans24h: 1, ackAt: 0, lastAt: now - 95e3, plainHttp24h: 0, missingRealIp24h: 0, defaultToken: false };
+D.requests = [
+  { id: "r1", kind: "group-add", qq: 10431, nick: "路过的猫", groupId: 700100001, comment: "从 B 站视频找来的，想用签到", at: now - 4 * 60e3 },
+  { id: "r2", kind: "group-add", qq: 10577, nick: "Akane", groupId: 700100002, comment: "插件开发者，想交流 Tier 2 页面", at: now - 18 * 60e3 },
+  { id: "r3", kind: "group-invite", qq: 10002, nick: "阿柚", groupId: 700100099, groupName: "周末桌游局", comment: "", at: now - 52 * 60e3 },
+  { id: "r4", kind: "friend", qq: 10988, nick: "Kai", comment: "测试抽卡插件用", at: now - 2 * 3600e3 },
+];
+const reqKind = { "group-add": ["加群申请", "users"], "group-invite": ["邀请入群", "send"], friend: ["好友申请", "user"] };
+const groupName = (id) => (D.groups.find((g) => g.groupId === id) || {}).groupName;
+
+/** 检查规则：每条返回当前值，以及（触发时）一条待处理项 */
+function overviewChecks() {
+  const offline = D.bots.filter((b) => !b.connected);
+  const err1h = S.logs.filter((l) => l.level === "ERROR" && Date.now() - l.t < 3600e3).length;
+  const heapPct = (D.resources.heapUsedMb / D.resources.heapMaxMb) * 100;
+  const reqF = D.requests.filter((r) => r.kind === "friend").length, reqG = D.requests.length - reqF;
+  const secOpen = (D.security.authFail24h >= 5 || D.security.bans24h > 0) && D.security.lastAt > D.security.ackAt;
+  const mins = (t) => Math.max(1, Math.round((Date.now() - t) / 60e3));
+  return [
+    { id: "bot", rule: "Bot 连接断开", threshold: "断开超过 1 分钟", value: offline.length ? `${offline.length} 个断开` : "全部在线",
+      item: offline.length && { sev: "danger", icon: "bot", title: `${offline[0].nick} 已断开 ${mins(offline[0].offlineSince)} 分钟`, desc: `${offline[0].sessionLabel} · 正向连接每 30 秒自动重试`,
+        acts: [["日志", "log-filter-logger", { logger: "OneBot" }], ...(offline[0].canReconnect ? [["立即重连", "bot-reconnect", { id: offline[0].id }, true]] : [])] } },
+    { id: "pluginLoad", rule: "插件加载失败", threshold: "最近一次加载失败", value: D.pluginIssues.loadFailed.length ? D.pluginIssues.loadFailed.map((x) => x.id).join("、") : "无",
+      item: D.pluginIssues.loadFailed.length && { sev: "warn", icon: "plugin", title: `插件 ${D.pluginIssues.loadFailed[0].id} 加载失败`, desc: `${D.pluginIssues.loadFailed[0].reason} · ${ago(D.pluginIssues.loadFailed[0].at)}`,
+        acts: [["详情", "plugin-open", { id: D.pluginIssues.loadFailed[0].id }], ["重新加载", "plugin-load", { id: D.pluginIssues.loadFailed[0].id }, true]] } },
+    { id: "pluginErr", rule: "插件运行异常", threshold: "近 1 小时 ≥ 5 次", value: `${D.pluginIssues.runtimeErrors1h} 次`, item: null },
+    { id: "errLog", rule: "ERROR 日志", threshold: "近 1 小时 ≥ 10 条", value: `${err1h} 条`,
+      item: err1h >= 10 && { sev: "warn", icon: "logs", title: `近 1 小时 ${err1h} 条 ERROR 日志`, desc: "", acts: [["查看", "logs-alert", {}]] } },
+    { id: "latency", rule: "命令派发变慢", threshold: "P95 > 50 ms 持续 5 分钟", value: `P95 ${D.latency.p95Ms} ms`, item: null },
+    { id: "heap", rule: "JVM 堆内存", threshold: "使用率 > 85%", value: `${heapPct.toFixed(0)}%`,
+      item: heapPct > 85 && { sev: "warn", icon: "zap", title: `JVM 堆使用率 ${heapPct.toFixed(0)}%`, desc: "持续偏高可能导致频繁 GC 与响应变慢", acts: [] } },
+    { id: "disk", rule: "磁盘剩余空间", threshold: "数据目录所在盘 < 1 GB", value: `${D.resources.diskFreeGb} GB`, item: null },
+    { id: "lp", rule: "权限后端", threshold: "LuckPerms 未连接", value: D.lp.connected ? "已连接" : "未连接", item: null },
+    { id: "req", rule: "待处理申请", threshold: "≥ 1 条", value: `${D.requests.length} 条`,
+      item: D.requests.length && { sev: "info", icon: "users", title: `${D.requests.length} 条申请待处理`, desc: [reqG && `${reqG} 条入群相关`, reqF && `${reqF} 条好友申请`].filter(Boolean).join(" · "), acts: [["去处理", "go", { to: "bots/requests" }, true]] } },
+    { id: "sec", rule: "安全事件", threshold: "24 小时鉴权失败 ≥ 5 次或有 IP 被封", value: `失败 ${D.security.authFail24h} 次 · 封禁 ${D.security.bans24h} 个`,
+      item: secOpen && { sev: "warn", icon: "lock", title: `24 小时内 ${D.security.authFail24h} 次鉴权失败，${D.security.bans24h} 个 IP 被封禁`, desc: "来源 203.0.113.77（经 CDN 解析的真实 IP）· 频繁出现时可在 CDN 上对登录接口加频率限制",
+        acts: [["审计", "go", { to: "audit/security" }], ["知道了", "sec-ack", {}]] } },
+    { id: "deploy", rule: "部署安全", threshold: "admin-token 为默认值；或 24 小时内有非本机来源的明文 HTTP 请求；或可信代理转发的请求缺少真实 IP 头",
+      value: `明文请求 ${D.security.plainHttp24h} 次 · 缺真实 IP 头 ${D.security.missingRealIp24h} 次`,
+      item: (D.security.defaultToken || D.security.plainHttp24h > 0 || D.security.missingRealIp24h > 0) && { sev: "danger", icon: "lock", title: "部署配置存在风险", desc: "", acts: [["查看配置", "go", { to: "config" }]] } },
+  ];
+}

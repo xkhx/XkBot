@@ -1,26 +1,34 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>XkBot 控制台</title><link rel="modulepreload" href="/assets/manifest-9a0d712b.js"/><link rel="modulepreload" href="/assets/entry.client-BMJgADEH.js"/><link rel="modulepreload" href="/assets/index-C4Fdv1i8.js"/><link rel="modulepreload" href="/assets/root-IKjbSji7.js"/><link rel="modulepreload" href="/assets/theme-bFdcSKC_.js"/><link rel="modulepreload" href="/assets/toast-F3Ab3NI6.js"/><link rel="modulepreload" href="/assets/utils-BrRWNJsC.js"/><link rel="modulepreload" href="/assets/index-N0CLYv-O.js"/><script>(function() {
-  try {
-    var stored = localStorage.getItem('xkbot.console.theme');
-    if (stored !== 'light' && stored !== 'dark') {
-      stored = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      localStorage.setItem('xkbot.console.theme', stored);
-    }
-    if (stored === 'dark') document.documentElement.classList.add('dark');
-    else document.documentElement.classList.remove('dark');
-  } catch (e) {
-    /* SSR / 隐私模式下 localStorage 抛 SecurityError，静默 fallback 到深色 */
-    document.documentElement.classList.add('dark');
-  }
-})();</script><link rel="stylesheet" href="/assets/root-qmMORqBl.css"/></head><body class="bg-background text-foreground antialiased"><script>
-              console.log(
-                "💿 Hey developer 👋. You can provide a way better UX than this " +
-                "when your app is loading JS modules and/or running `clientLoader` " +
-                "functions. Check out https://reactrouter.com/start/framework/route-module#hydratefallback " +
-                "for more information."
-              );
-            </script><div role="region" aria-label="Notifications (F8)" tabindex="-1" style="pointer-events:none"><ol tabindex="-1" class="fixed bottom-0 right-0 z-[100] flex max-h-screen w-full flex-col gap-2 p-4 sm:bottom-4 sm:right-4 sm:top-auto sm:max-w-sm sm:flex-col-reverse"></ol></div><script>window.__reactRouterContext = {"basename":"/","future":{"unstable_optimizeDeps":false,"unstable_subResourceIntegrity":false,"unstable_trailingSlashAwareDataRequests":false,"unstable_previewServerPrerendering":false,"v8_middleware":false,"v8_splitRouteModules":false,"v8_viteEnvironmentApi":false},"routeDiscovery":{"mode":"initial"},"ssr":false,"isSpaMode":true};window.__reactRouterContext.stream = new ReadableStream({start(controller){window.__reactRouterContext.streamController = controller;}}).pipeThrough(new TextEncoderStream());</script><script type="module" async="">import "/assets/manifest-9a0d712b.js";
-import * as route0 from "/assets/root-IKjbSji7.js";
-  
-  window.__reactRouterRouteModules = {"root":route0};
-
-import("/assets/entry.client-BMJgADEH.js");</script><!--$--><script>window.__reactRouterContext.streamController.enqueue("[{\"_1\":2,\"_3\":-5,\"_4\":-5},\"loaderData\",{},\"actionData\",\"errors\"]\n");</script><!--$--><script>window.__reactRouterContext.streamController.close();</script><!--/$--><!--/$--></body></html>
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-density="comfortable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex, nofollow">
+<title>XkBot 控制台</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/theme-init.js"></script>
+  <script type="module" crossorigin src="/assets/index-DbT4tuQy.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-WkwZ5CU-.js">
+  <link rel="modulepreload" crossorigin href="/assets/Toast-Bcq6IHOA.js">
+  <link rel="modulepreload" crossorigin href="/assets/endpoints-DfRgGANk.js">
+  <link rel="modulepreload" crossorigin href="/assets/queries-BRFw0zBp.js">
+  <link rel="modulepreload" crossorigin href="/assets/useQuery-3P2ilh9T.js">
+  <link rel="modulepreload" crossorigin href="/assets/matchContext-IsD01RUD.js">
+  <link rel="modulepreload" crossorigin href="/assets/shim-D1RH4W3r.js">
+  <link rel="modulepreload" crossorigin href="/assets/mutation-aqSbVNqu.js">
+  <link rel="modulepreload" crossorigin href="/assets/FocusScope-BsrIGhMD.js">
+  <link rel="modulepreload" crossorigin href="/assets/animation-CE2jlVFH.js">
+  <link rel="modulepreload" crossorigin href="/assets/VisuallyHidden-BtT9SH9g.js">
+  <link rel="modulepreload" crossorigin href="/assets/Field-D2fbmm-I.js">
+  <link rel="modulepreload" crossorigin href="/assets/Overlay-Dwc7-7l2.js">
+  <link rel="stylesheet" crossorigin href="/assets/Toast-DzoP2jdQ.css">
+  <link rel="stylesheet" crossorigin href="/assets/Field-DCqG8og6.css">
+  <link rel="stylesheet" crossorigin href="/assets/Overlay-DjWRR6FK.css">
+  <link rel="stylesheet" crossorigin href="/assets/index-B3RXnL4S.css">
+</head>
+<body>
+<div id="root"></div>
+<noscript>XkBot 控制台需要启用 JavaScript。</noscript>
+</body>
+</html>

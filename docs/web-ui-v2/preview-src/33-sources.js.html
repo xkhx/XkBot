@@ -1,0 +1,83 @@
+
+/* 「查看注册方式」抽屉：展示插件侧需要写的代码，以及宿主拿到的 manifest / schema */
+const SRC = {
+  signin: `class SigninPlugin : XkBotPlugin() {
+    override suspend fun onEnable() {
+        webUi {
+            // 只读数据源 → GET /api/plugins/signin/ui/data/{name}
+            dataSource("summary") { SummaryDto(repo.countToday(), repo.countYesterday(), repo.streakAtLeast(7), repo.pointsToday()) }
+            dataSource("history") { repo.dailyCounts(days = 14) }
+            dataSource("ranking") { call -> repo.ranking(limit = call.queryInt("limit") ?: 200) }
+
+            // 写操作 → POST …/actions/{name}；默认要求 admin，宿主自动写审计
+            action("resetUser") { call ->
+                val req = call.body<ResetRequest>()
+                repo.reset(req.qq)
+                ActionResult.ok("已清零 \${req.qq}")
+            }
+
+            page("dashboard", title = "签到看板", icon = "calendar") {
+                grid(columns = 4) {
+                    stat("今日签到", bind = "summary.today", unit = "人", delta = "summary.delta")
+                    stat("昨日签到", bind = "summary.yesterday", unit = "人")
+                }
+                grid(columns = "2:1") {
+                    card("近 14 天签到人数") { barChart(bind = "history") }
+                    card("运营操作") { actions { button("grantMakeup", "为 10001 补签昨天", confirm = "确定补签？") } }
+                }
+            }
+            page("ranking", title = "积分排行", icon = "rows") {
+                table(bind = "ranking", search = listOf("name", "qq"), pageSize = 8) {
+                    column("rank", "#"); column("name", "昵称"); column("qq", "QQ", mono = true)
+                    rowAction("resetUser", "清零", danger = true, typeToConfirm = "{qq}")
+                }
+            }
+            widget("today", title = "今日签到", size = "1x1") { stat("今日签到", bind = "summary.today") }
+        }
+    }
+}`,
+  wordbank: `class WordbankPlugin : XkBotPlugin() {
+    override suspend fun onEnable() {
+        webUi {
+            dataSource("entries", minRole = WebRole.ADMIN) { repo.all() }
+            action("save") { call -> repo.upsert(call.body<EntryDto>()); ActionResult.ok() }
+            action("delete") { call -> repo.delete(call.body<IdRequest>().id); ActionResult.ok() }
+
+            customPage("editor", title = "词库编辑器", icon = "book", minRole = WebRole.ADMIN) {
+                entry = "web/editor.js"            // jar 内 resources/web/，构建产物带内容 hash
+                isolation = Isolation.SHADOW       // 不受信任的插件可改为 Isolation.IFRAME
+            }
+        }
+    }
+}`,
+  wordbankTs: `// wordbank/web-src/editor.ts —— 用 Vite library 模式打包进插件 jar
+import { definePage, type PageContext } from "@xkbot/plugin-sdk";
+
+export default definePage({
+  mount(root: ShadowRoot, ctx: PageContext) {
+    root.innerHTML = \`<style>\${css}</style><div class="wb"></div>\`;   // 设计令牌 var(--accent) 等可直接用
+    ctx.api.data<Entry[]>("entries").then(render);
+    root.addEventListener("click", onClick);
+    return () => root.removeEventListener("click", onClick);          // 卸载 / 切页时调用
+  },
+  onRoute(subpath: string) {                                          // /p/wordbank/editor/entry/3 → "entry/3"
+    selectBySubpath(subpath);
+  },
+});`,
+  echo: `// 不需要写任何代码。
+// 只要插件存在，宿主就从下列来源拼出 /p/echo/_about：
+//   xkbot-plugin.json      → 名称、版本、作者、描述、依赖、权限节点
+//   PluginResourceScope    → 已注册命令名（含别名）
+//   CooldownNodeRegistry   → 该插件声明的冷却规则
+//   @Config 数据类描述符     → 配置字段与类型（可选 @WebField 补充标签 / 说明 / 敏感标记）
+//   Logger "Plugin.echo"   → 插件日志`,
+};
+function showSource(pid, pageId) {
+  const p = D.plugins.find((x) => x.id === pid), pg = pluginPagesOf(p).find((x) => x.id === pageId);
+  const manifest = { plugin: p.id, version: p.version, page: { id: pg.id, title: pg.title, icon: pg.icon, kind: pg.kind, minRole: pg.minRole, route: `/p/${p.id}/${pg.id}${pg.kind === "custom" ? "/*" : ""}`, ...(pg.entry ? { entry: `/plugin-assets/${p.id}/${p.version}/${pg.entry}`, isolation: pg.isolation } : {}) } };
+  let body = `<div class="code-label">${ic("layers")}宿主从 <code>/api/ui/manifest</code> 得到的条目</div><div class="code">${hlJson(manifest)}</div>`;
+  if (pg.kind === "schema") body = `<div class="code-label">${ic("code")}插件侧 Kotlin（onEnable 内）</div><div class="code">${hl(SRC.signin, "kt")}</div>` + body + `<div class="code-label">${ic("code")}GET /api/plugins/${p.id}/ui/pages/${pg.id}/schema</div><div class="code">${hlJson(SCHEMAS[`${p.id}/${pg.id}`])}</div>`;
+  else if (pg.kind === "custom") body = `<div class="code-label">${ic("code")}插件侧 Kotlin</div><div class="code">${hl(SRC.wordbank, "kt")}</div><div class="code-label">${ic("code")}插件侧前端入口（TypeScript）</div><div class="code">${hl(SRC.wordbankTs, "ts")}</div>` + body;
+  else body = `<div class="code-label">${ic("code")}插件侧</div><div class="code">${hl(SRC.echo, "kt")}</div>` + body;
+  openDrawer({ title: "注册方式", sub: `${esc(p.name)} · ${esc(pg.title)} · ${{ auto: "Tier 0 自动页", schema: "Tier 1 声明式", custom: "Tier 2 自定义" }[pg.kind]}`, wide: true, body });
+}

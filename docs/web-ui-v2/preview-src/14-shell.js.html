@@ -1,0 +1,107 @@
+
+/* ============================================================
+   外壳：导航（内建 + 插件 manifest 动态生成）/ 路由 / 主题 / 状态栏
+   ============================================================ */
+const NAV = [
+  { title: "总览", items: [{ to: "overview", label: "总览", icon: "home", kw: "dashboard 首页 状态" }] },
+  { title: "运行", items: [
+    { to: "logs", label: "实时日志", icon: "logs", kw: "log 日志" },
+    { to: "terminal", label: "命令终端", icon: "terminal", kw: "exec 执行 console" },
+    { to: "audit", label: "操作审计", icon: "audit", kw: "audit 审计 安全" },
+  ] },
+  { title: "BOT", items: [{ to: "bots", label: "连接与群组", icon: "bot", kw: "bot 连接 群 group 发送消息", dot: () => D.bots.some((b) => !b.connected) || D.requests.length > 0 }] },
+  { title: "治理", items: [
+    { to: "plugins", label: "插件", icon: "plugin", kw: "plugin 插件 重载 卸载", count: () => D.plugins.filter((p) => p.state === "enabled").length },
+    { to: "permissions", label: "权限", icon: "key", kw: "luckperms 权限 节点" },
+    { to: "cooldowns", label: "冷却", icon: "timer", kw: "cooldown 冷却", count: () => Object.values(D.cooldownEntries).reduce((a, x) => a + x.length, 0) },
+    { to: "config", label: "配置", icon: "sliders", kw: "config 配置" },
+  ] },
+  { title: "系统", items: [
+    { to: "accounts", label: "账号与安全", icon: "user", kw: "account 账号 角色 会话 session" },
+    { to: "registry", label: "扩展注册表", icon: "layers", kw: "registry manifest 插件页面 路由" },
+    { to: "design", label: "设计规范", icon: "palette", kw: "design token 颜色 组件" },
+  ] },
+];
+const enabledPlugins = () => D.plugins.filter((p) => p.state === "enabled");
+/** 插件页 = 插件注册的页面；若被用户固定到导航但未注册任何页面，则使用自动生成的“关于”页 */
+function pluginPagesOf(p) {
+  const reg = (D.pages[p.id] || []).map((x) => ({ ...x }));
+  return [...reg, { id: "_about", title: reg.length ? "关于插件" : p.name, icon: "info", kind: "auto", minRole: "user", keywords: "关于 about 自动" }];
+}
+function enabledPluginsWithPages() {
+  return enabledPlugins().filter((p) => (D.pages[p.id] || []).length || S.pinned.has(p.id)).map((p) => ({ ...p, pages: pluginPagesOf(p) }));
+}
+function routeKey() { const r = S.route; return r.name === "plugin" ? `p/${r.pluginId}/${r.pageId}` : r.name; }
+function renderNav() {
+  const key = routeKey();
+  const btn = (it) => {
+    const c = it.count ? it.count() : null, dot = it.dot && it.dot();
+    return `<button class="nav-item ${key === it.to ? "active" : ""}" data-act="go" data-to="${it.to}" title="${esc(it.label)}">${ic(it.icon)}<span class="label">${esc(it.label)}</span>${dot ? `<span class="dot" title="有异常"></span>` : c != null ? `<span class="count">${c}</span>` : ""}</button>`;
+  };
+  let html = NAV.slice(0, 4).map((g) => `<div class="nav-group"><div class="nav-group-title"><span>${g.title}</span></div>${g.items.map(btn).join("")}</div>`).join("");
+  const plug = enabledPluginsWithPages();
+  html += `<div class="nav-group"><div class="nav-group-title"><span>插件页面</span><span class="badge mono outline" title="manifest revision" style="height:18px;font-size:10px">rev ${S.manifestRev}</span></div>`;
+  for (const p of plug) {
+    const reg = p.pages.filter((x) => x.kind !== "auto");
+    const first = reg[0] || p.pages[0];
+    const inPlugin = S.route.name === "plugin" && S.route.pluginId === p.id;
+    const dim = p.reloading ? "dim" : "";
+    if (reg.length <= 1) {
+      html += `<button class="nav-item ${inPlugin ? "active" : ""} ${dim}" data-act="go" data-to="p/${p.id}/${first.id}" title="${esc(p.name)}"><span class="nav-plugin-icon">${esc(p.name[0])}</span><span class="label">${esc(reg.length ? first.title : p.name)}</span>${p.reloading ? `<span class="count">${ic("refresh", "spin")}</span>` : ""}</button>`;
+    } else {
+      html += `<button class="nav-item ${inPlugin && S.route.pageId === "_about" ? "active" : ""} ${dim}" data-act="go" data-to="p/${p.id}/${first.id}" title="${esc(p.name)}"><span class="nav-plugin-icon">${esc(p.name[0])}</span><span class="label">${esc(p.name)}</span>${p.reloading ? `<span class="count">${ic("refresh", "spin")}</span>` : ""}</button>`;
+      html += reg.map((pg) => `<button class="nav-item sub ${key === `p/${p.id}/${pg.id}` ? "active" : ""} ${dim}" data-act="go" data-to="p/${p.id}/${pg.id}"><span class="label">${esc(pg.title)}</span></button>`).join("");
+    }
+  }
+  html += `</div>` + `<div class="nav-group"><div class="nav-group-title"><span>${NAV[4].title}</span></div>${NAV[4].items.map(btn).join("")}</div>`;
+  $("#nav").innerHTML = html;
+}
+function parseHash() {
+  const h = decodeURIComponent(location.hash.replace(/^#\/?/, "")) || "overview";
+  const seg = h.split("/");
+  if (seg[0] === "p" && seg[1]) return { name: "plugin", pluginId: seg[1], pageId: seg[2] || "", sub: seg.slice(3).join("/") };
+  return { name: seg[0], pluginId: null, pageId: null, sub: seg.slice(1).join("/") };
+}
+function go(to) { if (location.hash === "#/" + to) render(); else location.hash = "#/" + to; closeNav(); }
+let pageHooks = {};
+function render(force = false) {
+  const prev = S.route, next = parseHash();
+  /* 同一插件页内仅子路径变化：不重新挂载，交给页面自己的 onRoute（插件内部路由） */
+  if (!force && prev.name === "plugin" && next.name === "plugin" && prev.pluginId === next.pluginId && prev.pageId === next.pageId && pageHooks.onRoute && $("#main").firstElementChild) {
+    S.route = next; pageHooks.onRoute(next.sub); return;
+  }
+  S.cleanup.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
+  pageHooks = {};
+  S.route = next;
+  const fn = next.name === "plugin" ? renderPluginRoute : (PAGES[next.name] || PAGES.notfound);
+  const view = fn(next);
+  $("#main").innerHTML = `<div class="page">${view.html}</div>`;
+  $("#main").scrollTop = 0;
+  $("#crumbs").innerHTML = view.crumbs.map((c, i) => (i === view.crumbs.length - 1 ? `<b>${esc(c)}</b>` : `<span>${esc(c)}</span><span class="sep">/</span>`)).join("");
+  document.title = `${view.crumbs[view.crumbs.length - 1]} · XkBot 控制台`;
+  renderNav();
+  if (view.mount) view.mount($("#main .page"));
+}
+function applyTheme() {
+  document.documentElement.dataset.theme = S.theme;
+  document.documentElement.dataset.density = S.density;
+  $("#theme-btn").innerHTML = ic(S.theme === "dark" ? "sun" : "moon");
+  $("#density-label").textContent = S.density === "compact" ? "切换为舒适密度" : "切换为紧凑密度";
+}
+function toggleTheme() { S.theme = S.theme === "dark" ? "light" : "dark"; store.set("theme", S.theme); applyTheme(); }
+function toggleDensity() { S.density = S.density === "compact" ? "comfortable" : "compact"; store.set("density", S.density); applyTheme(); toast(S.density === "compact" ? "已切换为紧凑密度" : "已切换为舒适密度", "表格行高与卡片内边距随之变化", "info"); }
+function applyRail() { const r = S.rail == null ? innerWidth < 1280 : S.rail; $("#app").classList.toggle("rail", innerWidth > 860 && r); }
+function toggleRail() { S.rail = !$("#app").classList.contains("rail"); store.set("rail", S.rail); applyRail(); }
+function closeNav() { $("#app").classList.remove("nav-open"); }
+function renderStatus() {
+  const on = D.bots.filter((b) => b.connected).length, last = S.logs[S.logs.length - 1];
+  $("#statusbar").innerHTML = `
+    <span class="seg"><span class="pulse"></span>事件流已连接</span>
+    <span class="seg">${ic("bot")}Bot ${on}/${D.bots.length} 在线</span>
+    <span class="seg hide-m">${ic("clock")}已运行 ${fmtUptime(Date.now() - BOOT)}</span>
+    <span class="seg hide-m">manifest rev ${S.manifestRev}</span>
+    <span class="ticker hide-m">${last ? `<span class="lv ${last.level}">${last.level}</span> ${esc(last.logger)} · ${esc(last.message)}` : ""}</span>
+    <span class="seg">v${D.version}</span>`;
+  const all = on === D.bots.length;
+  $("#bot-pill").innerHTML = `<span class="pulse ${all ? "" : "warn"}"></span><span class="bp-text">${all ? "全部在线" : `${on}/${D.bots.length} 在线`}</span>`;
+}

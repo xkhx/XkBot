@@ -1,0 +1,70 @@
+
+/* 数据源：真实环境为 GET /api/plugins/{id}/ui/data/{source}，这里用延时 Promise 模拟 */
+const SOURCES = {
+  "signin/summary": () => ({ ...D.signin.summary, delta: D.signin.summary.today - D.signin.summary.yesterday }),
+  "signin/history": () => D.signin.history,
+  "signin/ranking": () => D.signin.ranking,
+  "wordbank/entries": () => D.wordbank,
+};
+const fetchSource = (pid, src) => new Promise((res, rej) => setTimeout(() => { const f = SOURCES[`${pid}/${src}`]; f ? res(JSON.parse(JSON.stringify(f()))) : rej(new Error(`数据源 ${pid}/${src} 未注册`)); }, randi(250, 520)));
+const getPath = (o, path) => path.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
+const fill = (tpl, row) => String(tpl || "").replace(/\{(\w+)\}/g, (_, k) => row?.[k] ?? "");
+
+/** Schema 渲染器：只认识白名单内的节点类型，未知类型降级为提示而非报错 */
+function renderNode(n, ctx) {
+  const kids = () => (n.children || []).map((c) => renderNode(c, ctx)).join("");
+  const val = (path) => (ctx.data ? getPath(ctx.data, path) : undefined);
+  switch (n.type) {
+    case "stack": return `<div class="stack">${kids()}</div>`;
+    case "grid": return `<div class="grid ${n.columns === "2:1" ? "g-main" : `g-${n.columns}`}">${kids()}</div>`;
+    case "card": return card({ title: esc(n.title), body: `<div class="stack">${kids()}</div>`, flush: (n.children || []).some((c) => c.type === "table") });
+    case "stat": { const v = val(n.bind), d = n.delta ? val(n.delta) : null;
+      return `<div class="card stat"><div class="stat-label">${ic(n.icon || "info")}${esc(n.label)}</div><div class="stat-value">${v == null ? `<span class="skeleton" style="width:90px;height:28px"></span>` : `${fmtN(v)}<small>${esc(n.unit || "")}</small>`}</div>
+        <div class="stat-foot">${d != null ? `<span class="${d >= 0 ? "delta-up" : "delta-down"}">${d >= 0 ? "↑" : "↓"} ${Math.abs(d)}</span> 较昨日` : "&nbsp;"}</div></div>`; }
+    case "chart": { const v = val(n.bind); return v ? bars(v) + `<div class="bars-x"><span>14 天前</span><span>7 天前</span><span>今天</span></div>` : `<div class="skeleton" style="width:100%;height:120px"></div>`; }
+    case "markdown": return `<p class="muted" style="font-size:var(--fs-sm)">${esc(n.text)}</p>`;
+    case "actions": return `<div class="row wrap">${n.items.map((a) => `<button class="btn ${a.danger ? "danger" : ""}" data-act="schema-action" data-action="${esc(a.action)}" data-label="${esc(a.label)}" data-confirm="${esc(a.confirm || "")}">${ic("zap")}${esc(a.label)}</button>`).join("")}</div>`;
+    case "table": { ctx.tables.push(n); const i = ctx.tables.length - 1;
+      return `${n.search ? `<div class="toolbar"><div class="search">${ic("search")}<input class="input" data-schema-q="${i}" placeholder="搜索 ${n.search.join(" / ")}…" value="${esc(ctx.state.q || "")}"></div></div>` : ""}<div data-schema-table="${i}">${renderTable(n, ctx)}</div>`; }
+    default: return `<div class="callout warn">${ic("alert")}<div>未知组件类型 <code>${esc(n.type)}</code>：该插件需要更新版本的控制台，其余部分照常显示。</div></div>`;
+  }
+}
+function renderTable(n, ctx) {
+  let rows = ctx.data ? getPath(ctx.data, n.bind) || [] : null;
+  if (!rows) return `<div class="card-body">${Array.from({ length: 5 }, () => `<div class="skeleton" style="width:100%;height:18px;margin:9px 0"></div>`).join("")}</div>`;
+  const q = (ctx.state.q || "").trim().toLowerCase();
+  if (q) rows = rows.filter((r) => n.search.some((k) => String(r[k]).toLowerCase().includes(q)));
+  const size = n.pageSize || 10, pages = Math.max(1, Math.ceil(rows.length / size)), pg = Math.min(ctx.state.page || 0, pages - 1);
+  const fmt = (c, v) => c.format === "ago" ? ago(v) : c.format === "days" ? `${v} 天` : c.mono ? esc(v) : typeof v === "number" ? fmtN(v) : esc(v);
+  return `<div class="table-wrap"><table class="tbl"><thead><tr>${n.columns.map((c) => `<th class="${c.align === "right" ? "r" : ""}" ${c.width ? `style="width:${c.width}px"` : ""}>${esc(c.label)}</th>`).join("")}${n.rowActions ? "<th></th>" : ""}</tr></thead><tbody>
+    ${rows.slice(pg * size, pg * size + size).map((r) => `<tr>${n.columns.map((c) => `<td class="${c.mono ? "mono" : ""} ${c.align === "right" ? "r num" : ""}">${c.key === "rank" && r.rank <= 3 ? `<span class="badge accent">${r.rank}</span>` : fmt(c, r[c.key])}</td>`).join("")}
+      ${n.rowActions ? `<td class="r">${n.rowActions.map((a) => `<button class="btn sm ${a.danger ? "danger" : ""}" data-act="schema-action" data-action="${esc(a.action)}" data-label="${esc(a.label)}" data-row="${esc(JSON.stringify(r))}" data-confirm="${esc(fill(a.confirm, r))}" data-type="${esc(fill(a.typeToConfirm, r))}" data-danger="${a.danger ? 1 : ""}">${esc(a.label)}</button>`).join("")}</td>` : ""}</tr>`).join("") || `<tr><td colspan="9"><div class="empty">没有匹配的记录</div></td></tr>`}
+    </tbody></table></div><div class="card-foot"><span>共 ${rows.length} 条 · 第 ${pg + 1}/${pages} 页</span><span style="margin-left:auto"></span>
+    <button class="btn sm ghost" data-act="schema-page" data-d="-1" ${pg === 0 ? "disabled" : ""}>上一页</button><button class="btn sm ghost" data-act="schema-page" data-d="1" ${pg >= pages - 1 ? "disabled" : ""}>下一页</button></div>`;
+}
+function schemaPage(p, pg) {
+  const def = SCHEMAS[`${p.id}/${pg.id}`];
+  if (!def) throw new Error(`GET /api/plugins/${p.id}/ui/pages/${pg.id}/schema 返回 404`);
+  if (def.schema > 1) throw new Error(`schema 版本 ${def.schema} 高于控制台支持的 1`);
+  const ctx = { plugin: p, def, data: null, state: {}, tables: [] };
+  const draw = () => { const root = $("#schema-root"); if (!root) return; ctx.tables = []; root.innerHTML = renderNode(def.layout, ctx); };
+  ctx.redrawTables = () => ctx.tables.forEach((n, i) => { const el = $(`[data-schema-table="${i}"]`); if (el) el.innerHTML = renderTable(n, ctx); });
+  return { html: `<div id="schema-root">${renderNode(def.layout, ctx)}</div>`, mount() {
+    S.schemaCtx = ctx; S.cleanup.push(() => { S.schemaCtx = null; });
+    ctx.reload = () => Promise.all(def.sources.map((s) => fetchSource(p.id, s))).then((vals) => { ctx.data = Object.fromEntries(def.sources.map((s, i) => [s, vals[i]])); draw(); })
+      .catch((e) => { const root = $("#schema-root"); if (root) root.innerHTML = errorCard(p, e); });
+    ctx.reload();
+    $("#schema-root").addEventListener("input", (e) => { if (e.target.dataset.schemaQ != null) { ctx.state.q = e.target.value; ctx.state.page = 0; ctx.redrawTables(); } });
+  } };
+}
+function schemaAction(el) {
+  const ctx = S.schemaCtx; if (!ctx) return;
+  const { action, label, confirm: cf, type, danger } = el.dataset, row = el.dataset.row ? JSON.parse(el.dataset.row) : null;
+  const doIt = () => {
+    const url = `POST /api/plugins/${ctx.plugin.id}/ui/actions/${action}`;
+    if (action === "resetUser" && row) { const r = D.signin.ranking.find((x) => x.qq === row.qq); if (r) { r.points = 0; r.streak = 0; } ctx.reload(); }
+    D.audit.unshift({ id: Date.now(), timeMs: Date.now(), source: "web", type: "plugin.action", target: `${ctx.plugin.id}.${action}${row ? " qq=" + row.qq : ""}`, ok: true, message: label });
+    toast(`${label}：已完成`, url, "ok");
+  };
+  if (cf) confirmDlg({ title: label, body: esc(cf), danger: !!danger, typeToConfirm: type || null, okText: label, onOk: doIt }); else doIt();
+}

@@ -108,6 +108,17 @@ public data class WebConsoleDto(
     val adminToken: String,
     val allowRemote: Boolean,
     val enableLogStream: Boolean,
+    val publicUrl: String = "",
+    val pluginIsolation: String = "shadow",
+    /** 入口安全码（打码后）；空串 = 未启用。 */
+    val entryCode: String = "",
+    val proxy: WebConsoleProxyDto = WebConsoleProxyDto(),
+)
+
+@Serializable
+public data class WebConsoleProxyDto(
+    val trustedProxies: List<String> = emptyList(),
+    val clientIpHeader: String = "X-Real-IP",
 )
 
 @Serializable

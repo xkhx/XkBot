@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XkBot · 表格列与徽标预览</title>
+<style>
+/* ===== 星图 Starmap 设计令牌（与 @xkbot/tokens 一致） ===== */
+:root {
+  --font-sans: "Inter", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-pill: 999px;
+  --pad-card: 18px; --row-h: 44px; --gap: 16px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 26px;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0A0D16; --bg-sunken: #070910;
+  --surface-1: #10141F; --surface-2: #161B29; --surface-3: #1D2335; --surface-hover: #1A2031;
+  --border: #232A3D; --border-strong: #323B54;
+  --text-1: #E7EAF3; --text-2: #A9B0C4; --text-3: #7D87A3;
+  --accent: #F5C04E; --accent-soft: rgba(245,192,78,.13); --accent-line: rgba(245,192,78,.38);
+  --ok: #3DD6A0; --ok-soft: rgba(61,214,160,.13);
+  --warn: #FF9F43; --warn-soft: rgba(255,159,67,.14);
+  --danger: #FF6B7A; --danger-soft: rgba(255,107,122,.14);
+  --info: #7AA2FF; --info-soft: rgba(122,162,255,.14);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.3);
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F6F5F1; --bg-sunken: #EEEDE7;
+  --surface-1: #FFFFFF; --surface-2: #F8F7F3; --surface-3: #EFEDE6; --surface-hover: #F3F1EB;
+  --border: #E3E0D7; --border-strong: #CFCABD;
+  --text-1: #191C25; --text-2: #4B5163; --text-3: #656B7D;
+  --accent: #9A6A07; --accent-soft: rgba(154,106,7,.10); --accent-line: rgba(154,106,7,.35);
+  --ok: #0E8A60; --ok-soft: rgba(14,138,96,.10);
+  --warn: #C2560A; --warn-soft: rgba(194,86,10,.10);
+  --danger: #CC2B3E; --danger-soft: rgba(204,43,62,.09);
+  --info: #2F5FD0; --info-soft: rgba(47,95,208,.09);
+  --shadow-card: 0 1px 2px rgba(40,32,12,.05);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--text-1);
+  font-family: var(--font-sans); font-size: var(--fs-md); line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p { margin: 0; }
+code { font-family: var(--font-mono); font-size: .92em; }
+
+.shell { max-width: 1100px; margin: 0 auto; padding: 28px 22px 90px; }
+.bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 22px; }
+.bar h1 { font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.2px; }
+.bar .sub { margin-top: 6px; color: var(--text-2); max-width: 68ch; }
+.bar-side { display: flex; gap: 8px; align-items: center; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px;
+  border-radius: var(--r-sm); border: 1px solid var(--border-strong);
+  background: var(--surface-2); color: var(--text-1); font: inherit; font-size: var(--fs-sm);
+  cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--surface-3); }
+.btn.primary { background: var(--accent); border-color: transparent; color: #1A1405; font-weight: 600; }
+[data-theme="light"] .btn.primary { color: #fff; }
+
+/* ===== 卡片 ===== */
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-card); margin-bottom: var(--gap); }
+.card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px var(--pad-card) 0; }
+.card-head h2 { font-size: var(--fs-md); font-weight: 600; }
+.card-head .hint { font-size: var(--fs-xs); color: var(--text-3); }
+.card-body { padding: 12px var(--pad-card) var(--pad-card); }
+.code-note {
+  margin: 0 var(--pad-card) var(--pad-card);
+  padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--bg-sunken); border: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; color: var(--text-2);
+  overflow-x: auto; white-space: pre;
+}
+
+/* ===== 表格（与 @xkbot/ui Table 一致） ===== */
+.tblwrap { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.tbl th {
+  height: 36px; padding: 0 12px; text-align: left; font-weight: 500;
+  font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border);
+  white-space: nowrap; background: var(--surface-1);
+}
+.tbl td { height: var(--row-h); padding: 0 12px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.tbl tbody tr:last-child td { border-bottom: 0; }
+.tbl tbody tr { transition: background 120ms; }
+.tbl tbody tr:hover { background: var(--surface-hover); }
+.tbl th:first-child, .tbl td:first-child { padding-left: var(--pad-card); }
+.tbl th:last-child, .tbl td:last-child { padding-right: var(--pad-card); }
+.r { text-align: right; }
+.mono { font-family: var(--font-mono); font-size: 12.5px; }
+
+/* 新增：等宽数字（align=right 自动应用） */
+.num { font-variant-numeric: tabular-nums; }
+/* 新增：次要信息弱化（mutedColumn） */
+.cell-muted { color: var(--text-3); font-size: var(--fs-xs); }
+/* 新增：超长截断（ellipsisColumn） */
+.cell-ellipsis { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+
+/* ===== 徽标（与 @xkbot/ui Badge 一致） ===== */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+  border-radius: var(--r-pill); font-size: 11.5px; font-weight: 500; line-height: 1;
+  white-space: nowrap; background: var(--surface-3); color: var(--text-2);
+  border: 1px solid transparent;
+}
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
+.badge.warn { background: var(--warn-soft); color: var(--warn); }
+.badge.danger { background: var(--danger-soft); color: var(--danger); }
+.badge.info { background: var(--info-soft); color: var(--info); }
+.badge.accent { background: var(--accent-soft); color: var(--accent); }
+/* 新增：状态圆点，跟随当前文字色 */
+.pdot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+
+/* ===== 对照区 ===== */
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+.compare > div { min-width: 0; }
+.compare h3 { font-size: var(--fs-xs); color: var(--text-3); font-weight: 600; margin-bottom: 8px; letter-spacing: .04em; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.legend span { font-size: var(--fs-xs); color: var(--text-3); }
+.legend code { color: var(--text-2); }
+
+@media (max-width: 820px) {
+  .compare { grid-template-columns: minmax(0, 1fr); }
+  .shell { padding: 20px 14px 70px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="bar">
+    <div>
+      <h1>表格列与徽标预览</h1>
+      <p class="sub">本次新增的三种表格列展示方式：<code>mutedColumn</code>（浅色次要信息）、<code>ellipsisColumn</code>（超长截断）、<code>badgeColumn</code>（彩色徽标）。静态数据，单文件可直接打开。</p>
+    </div>
+    <div class="bar-side">
+      <button class="btn" id="themeBtn">切换主题</button>
+    </div>
+  </div>
+
+  <!-- 主示例：任务列表 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>图片任务</h2>
+      <span class="hint">状态列用徽标，时间列弱化，提示词列截断</span>
+    </div>
+    <div class="tblwrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>状态</th>
+            <th>QQ</th>
+            <th>分辨率</th>
+            <th>模型</th>
+            <th class="r">张数</th>
+            <th class="r">耗时</th>
+            <th>时间</th>
+            <th>提示词</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="code-note">table(bind = "jobs.items", rowKey = "id") {
+    badgeColumn("status", "状态",
+        tones = mapOf("成功" to Tone.OK, "失败" to Tone.DANGER, "已取消" to Tone.WARN))
+    column("qq", "QQ", format = ValueFormat.QQ)
+    mutedColumn("size", "分辨率")
+    mutedColumn("model", "模型")
+    column("count", "张数", align = Align.RIGHT)
+    column("elapsed", "耗时", format = ValueFormat.DURATION, align = Align.RIGHT)
+    mutedColumn("at", "时间", format = ValueFormat.RELATIVE)
+    ellipsisColumn("prompt", "提示词")
+}</div>
+  </section>
+
+  <!-- 对照：旧写法 vs 新写法 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>对照：旧写法与新写法</h2>
+      <span class="hint">左边是只用 column() 的效果，右边改用新方法</span>
+    </div>
+    <div class="card-body">
+      <div class="compare">
+        <div>
+          <h3>仅 column()（旧）</h3>
+          <div class="tblwrap">
+            <table class="tbl">
+              <thead><tr><th>状态</th><th>时间</th><th>提示词</th></tr></thead>
+              <tbody>
+                <tr><td>成功</td><td>2 分钟前</td><td>一只戴墨镜的柴犬在沙滩上冲浪，画面明亮</td></tr>
+                <tr><td>失败</td><td>26 分钟前</td><td>4K 城市全景，黄昏</td></tr>
+                <tr><td>已取消</td><td>52 分钟前</td><td>水彩风格的山间小屋，晨雾</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h3>badgeColumn + mutedColumn + ellipsisColumn（新）</h3>
+          <div class="tblwrap">
+            <table class="tbl">
+              <thead><tr><th>状态</th><th>时间</th><th>提示词</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><span class="badge ok"><i class="pdot"></i>成功</span></td>
+                  <td><span class="cell-muted">2 分钟前</span></td>
+                  <td><span class="cell-ellipsis" title="一只戴墨镜的柴犬在沙滩上冲浪，画面明亮">一只戴墨镜的柴犬在沙滩上冲浪，画面明亮</span></td>
+                </tr>
+                <tr>
+                  <td><span class="badge danger"><i class="pdot"></i>失败</span></td>
+                  <td><span class="cell-muted">26 分钟前</span></td>
+                  <td><span class="cell-ellipsis" title="4K 城市全景，黄昏">4K 城市全景，黄昏</span></td>
+                </tr>
+                <tr>
+                  <td><span class="badge warn"><i class="pdot"></i>已取消</span></td>
+                  <td><span class="cell-muted">52 分钟前</span></td>
+                  <td><span class="cell-ellipsis" title="水彩风格的山间小屋，晨雾">水彩风格的山间小屋，晨雾</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 徽标色调全览 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>徽标色调</h2>
+      <span class="hint">ok / warn / danger 自动带圆点，其余不带</span>
+    </div>
+    <div class="card-body">
+      <div class="legend">
+        <span class="badge"><i class="pdot" style="opacity:.35"></i>default · 无圆点</span>
+        <span class="badge ok"><i class="pdot"></i>ok · 自动圆点</span>
+        <span class="badge warn"><i class="pdot"></i>warn · 自动圆点</span>
+        <span class="badge danger"><i class="pdot"></i>danger · 自动圆点</span>
+        <span class="badge info">info · 无圆点</span>
+        <span class="badge accent">accent · 无圆点</span>
+      </div>
+      <div class="code-note">badge("在线", tone = Tone.OK)        // 自动带圆点
+badge("生产", tone = Tone.ACCENT)    // 不带圆点
+badge("自定义", tone = Tone.OK, dot = false)  // 显式关闭</div>
+    </div>
+  </section>
+
+  <!-- 兼容说明 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>老插件兼容</h2>
+    </div>
+    <div class="card-body">
+      <p class="sub" style="color:var(--text-2);font-size:var(--fs-sm)">
+        这三个方法都是<b>新增</b>的，<code>column()</code> 的签名与行为完全未变。
+        未使用新方法的页面，schema 输出与旧版逐字段一致，老插件渲染结果不变。
+        <code>UiBuilder.table</code> 另外保留了旧参数表的隐藏重载，按旧版 web-api 编译的插件不会出现 <code>NoSuchMethodError</code>。
+      </p>
+    </div>
+  </section>
+</div>
+
+<script>
+  const JOBS = [
+    { s: "成功", tone: "ok", qq: "123456789", size: "1024x1024", model: "gpt-image-2.5-flare", n: "1/1", gen: "18s", at: "2 分钟前", p: "一只戴墨镜的柴犬在沙滩上冲浪，明亮的海边阳光" },
+    { s: "进行中", tone: "info", qq: "555666777", size: "1536x1024", model: "gpt-image-2.5-sunburst", n: "—/2", gen: "41s", at: "11 分钟前", p: "未来感产品海报，金属质感，深色背景" },
+    { s: "失败", tone: "danger", qq: "555666777", size: "3840x2160", model: "gpt-image-2.5-flare", n: "0/1", gen: "6s", at: "26 分钟前", p: "4K 城市全景，黄昏" },
+    { s: "已取消", tone: "warn", qq: "123456789", size: "2048x2048", model: "gpt-image-2.5-sunburst", n: "—/1", gen: "3s", at: "52 分钟前", p: "水彩风格的山间小屋，晨雾弥漫" },
+    { s: "成功", tone: "ok", qq: "987654321", size: "2560x1440", model: "gpt-image-2.5-flare", n: "1/1", gen: "29s", at: "1 小时前", p: "复古像素风游戏主界面，森林场景，16 色调色板" },
+    { s: "排队中", tone: "", qq: "987654321", size: "4k", model: "gpt-image-2", n: "—/2", gen: "—", at: "8 秒前", p: "把这张照片改成吉卜力风格" },
+  ];
+
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  document.getElementById("rows").innerHTML = JOBS.map((j) => `
+    <tr>
+      <td><span class="badge ${j.tone}">${j.tone ? '<i class="pdot"></i>' : ""}${esc(j.s)}</span></td>
+      <td class="mono">${esc(j.qq)}</td>
+      <td><span class="cell-muted">${esc(j.size)}</span></td>
+      <td><span class="cell-muted">${esc(j.model)}</span></td>
+      <td class="r num">${esc(j.n)}</td>
+      <td class="r num">${esc(j.gen)}</td>
+      <td><span class="cell-muted">${esc(j.at)}</span></td>
+      <td><span class="cell-ellipsis" title="${esc(j.p)}">${esc(j.p)}</span></td>
+    </tr>`).join("");
+
+  const root = document.documentElement;
+  document.getElementById("themeBtn").addEventListener("click", () => {
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+  });
+</script>
+</body>
+</html>

@@ -71,10 +71,12 @@ public class AuditPersistence(
                         type VARCHAR(64) NOT NULL,
                         target VARCHAR(512) NOT NULL,
                         ok BOOLEAN NOT NULL,
-                        message VARCHAR(1024)
+                        message VARCHAR(1024),
+                        actor VARCHAR(64)
                     )
                     """.trimIndent(),
                 )
+                ensureActorColumn(conn)
                 stmt.executeUpdate(
                     "CREATE INDEX IF NOT EXISTS idx_xkbot_web_audit_time " +
                         "ON xkbot_web_audit(time_ms)",
@@ -85,6 +87,21 @@ public class AuditPersistence(
                 )
             }
         }
+    }
+
+    /**
+     * 旧库迁移：v2 之前的表没有 `actor` 列。
+     *
+     * 先探测列是否存在，不存在再 `ALTER TABLE ... ADD COLUMN`；不用 `ADD COLUMN IF NOT EXISTS`
+     * 是因为 MySQL 不支持该语法（H2 / MariaDB 支持），探测写法对三者都兼容。
+     */
+    private fun ensureActorColumn(conn: java.sql.Connection) {
+        val exists = runCatching {
+            conn.createStatement().use { it.executeQuery("SELECT actor FROM xkbot_web_audit WHERE 1=0").close() }
+        }.isSuccess
+        if (exists) return
+        conn.createStatement().use { it.executeUpdate("ALTER TABLE xkbot_web_audit ADD COLUMN actor VARCHAR(64)") }
+        logger.info("审计持久化：已为 xkbot_web_audit 补充 actor 列")
     }
 
     /**
@@ -107,8 +124,8 @@ public class AuditPersistence(
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
-                INSERT INTO xkbot_web_audit(time_ms, source, type, target, ok, message)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO xkbot_web_audit(time_ms, source, type, target, ok, message, actor)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { ps ->
                 ps.setLong(1, entry.timeMs)
@@ -117,6 +134,7 @@ public class AuditPersistence(
                 ps.setString(4, entry.target.take(512))
                 ps.setBoolean(5, entry.ok)
                 ps.setString(6, entry.message.take(1024))
+                ps.setString(7, entry.actor?.take(64))
                 ps.executeUpdate()
             }
         }
@@ -185,7 +203,7 @@ public class AuditPersistence(
 
         // 用动态 SQL 构造，参数化查询防注入
         val sql = StringBuilder(
-            "SELECT id, time_ms, source, type, target, ok, message FROM xkbot_web_audit WHERE 1=1",
+            "SELECT id, time_ms, source, type, target, ok, message, actor FROM xkbot_web_audit WHERE 1=1",
         )
         val params = mutableListOf<Any>()
         if (typePrefix.isNotEmpty()) {
@@ -222,6 +240,7 @@ public class AuditPersistence(
                             target = rs.getString("target"),
                             ok = rs.getBoolean("ok"),
                             message = rs.getString("message").orEmpty(),
+                            actor = rs.getString("actor"),
                         )
                     }
                     return list

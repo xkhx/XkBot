@@ -1,0 +1,71 @@
+
+/* ============================================================
+   插件页宿主：/p/{pluginId}/{pageId}/{subpath…}
+   - 解析 manifest → 找到页面 → 按 kind 分发到三种渲染器
+   - 统一页框：面包屑 / 归属标识 / 子导航 / 错误边界 / 卸载占位
+   ============================================================ */
+function renderPluginRoute(r) {
+  const p = D.plugins.find((x) => x.id === r.pluginId);
+  if (!p) return PAGES.notfound();
+  const crumbsBase = ["插件页面", p.name];
+  if (p.state !== "enabled" || p.reloading) {
+    return { crumbs: [...crumbsBase, "不可用"], html: `<div class="placeholder"><div class="big">${ic(p.reloading ? "refresh" : "power", p.reloading ? "lg spin" : "lg")}</div>
+      <div class="cell-main">${p.reloading ? `插件「${esc(p.name)}」正在重载…` : `插件「${esc(p.name)}」当前未加载`}</div>
+      <div class="muted" style="max-width:440px">${p.reloading ? "注册项已随旧实例回收。新实例重新登记同名页面后，本页会自动恢复。" : "插件被卸载后，它注册的页面、数据源与动作都已移除。重新加载后可直接回到此地址。"}</div>
+      ${p.reloading ? "" : `<button class="btn primary" data-act="plugin-load" data-id="${p.id}">${ic("play")}加载插件</button>`}</div>` };
+  }
+  const pages = pluginPagesOf(p);
+  const pg = pages.find((x) => x.id === r.pageId) || pages[0];
+  const kindTxt = { auto: "Tier 0 · 自动页", schema: "Tier 1 · 声明式", custom: "Tier 2 · 自定义" }[pg.kind];
+  const frame = (inner) => head({
+    icon: `<span class="plugin-ava">${esc(p.name[0])}</span>`, title: pg.kind === "auto" ? `${p.name}` : pg.title,
+    desc: pg.kind === "auto" ? esc(p.description) : "",
+    meta: `<span class="badge plugin">${ic("plugin")}${esc(p.name)} v${p.version}</span><span class="badge outline">${kindTxt}</span><span class="badge outline mono">/p/${p.id}/${pg.id}</span>${pg.minRole === "admin" ? `<span class="badge outline">${ic("lock")}需管理员</span>` : ""}`,
+    actions: `<button class="btn" data-act="show-source" data-plugin="${p.id}" data-page="${pg.id}">${ic("code")}查看注册方式</button>${pg.kind === "custom" ? `<button class="btn ${S.boundary ? "primary" : ""}" data-act="toggle-boundary">${ic("eye")}隔离边界</button>` : ""}<button class="btn ghost icon" data-act="plugin-open" data-id="${p.id}" aria-label="插件详情" title="插件详情">${ic("more")}</button>`,
+  }) + (pages.length > 1 ? `<div class="subnav">${pages.map((x) => `<a class="${x.id === pg.id ? "on" : ""}" data-act="go" data-to="p/${p.id}/${x.id}">${ic(x.icon || "layers")}${esc(x.title)}</a>`).join("")}</div>` : "") + inner;
+  const crumbs = [...crumbsBase, pg.kind === "auto" ? "关于插件" : pg.title];
+  try {
+    if (pg.kind === "auto") return { crumbs, html: frame(autoPage(p)) };
+    if (pg.kind === "schema") { const v = schemaPage(p, pg); return { crumbs, html: frame(v.html), mount: v.mount }; }
+    if (pg.kind === "custom") { const v = customPageHost(p, pg, r.sub); return { crumbs, html: frame(v.html), mount: v.mount }; }
+  } catch (e) {
+    return { crumbs, html: frame(errorCard(p, e)) };
+  }
+  return PAGES.notfound();
+}
+const errorCard = (p, e) => `<div class="callout warn">${ic("alert", "lg")}<div class="grow"><b>插件页面渲染失败</b>（${esc(p.id)} v${p.version}）<div class="mono" style="margin-top:6px">${esc(e && e.message || e)}</div><div class="mt-s">控制台其他部分不受影响。</div></div>
+  <button class="btn sm" data-act="go" data-to="logs">查看插件日志</button><button class="btn sm primary" data-act="go" data-to="p/${p.id}/_about">重试</button></div>`;
+
+/* ---------- Tier 0：自动页（零代码，宿主从元数据推导） ---------- */
+function autoPage(p) {
+  const rules = D.cooldownRules.filter((r) => r.plugin === p.id), cfg = D.pluginConfig[p.id];
+  const logs = S.logs.filter((l) => l.logger === "Plugin." + p.id).slice(-6).reverse();
+  return `<div class="callout info" style="margin-bottom:var(--gap)">${ic("info")}<div>这一页<b>不需要插件写任何前端或页面代码</b>：内容来自 <code>xkbot-plugin.json</code>、资源作用域中登记的命令 / 冷却、配置数据类描述符与 <code>Plugin.${esc(p.id)}</code> 日志。</div></div>
+  <div class="grid g-2">
+    ${card({ title: `${ic("terminal")}命令`, flush: true, body: `<table class="tbl"><tbody>${p.commands.map((c) => `<tr><td class="mono" style="width:120px">/${esc(c)}</td><td class="muted">${c === "e" ? "echo 的别名" : c === "echo" ? "回显命令：/echo say &lt;消息&gt;" : "—"}</td><td class="r"><button class="btn sm ghost" data-act="term-run" data-cmd="/${esc(c === "e" ? "echo" : c)} say 来自自动页">试运行</button></td></tr>`).join("")}</tbody></table>` })}
+    ${card({ title: `${ic("key")}权限节点`, flush: true, body: `<table class="tbl"><tbody>${p.permissions.map((n, i) => `<tr><td class="mono">${n}</td><td>${i === 0 ? `<span class="badge ok">默认授予</span>` : `<span class="badge">默认拒绝</span>`}</td></tr>`).join("")}</tbody></table>` })}
+    ${card({ title: `${ic("timer")}冷却规则`, flush: true, body: rules.length ? `<table class="tbl"><tbody>${rules.map((r) => `<tr><td class="mono">${r.name}</td><td class="muted">${scopeName[r.scope]} · ${stratName[r.strategy]} · ${r.window}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">未声明冷却</div>` })}
+    ${card({ title: `${ic("sliders")}配置`, sub: cfg ? `<span class="mono">${esc(cfg.file)}</span>` : "", right: cfg ? `<button class="btn sm" data-act="go" data-to="config/plugin/${p.id}">编辑 ${ic("chev-r")}</button>` : "", body: cfg ? `<div class="kv">${cfg.fields.map((f) => `<div class="k">${esc(f.label)}</div><div class="mono">${esc(f.value)}</div>`).join("")}</div>` : `<div class="empty">无配置</div>` })}
+  </div>
+  ${card({ title: `${ic("logs")}插件日志`, sub: `Logger <code>Plugin.${esc(p.id)}</code>`, cls: "mt", flush: true, body: `<div class="logview">${logs.map((l) => logLine(l)).join("") || `<div class="empty">最近没有该插件的日志</div>`}</div>` })}`;
+}
+
+/* ---------- Tier 1：声明式页面 —— 插件只提供 schema + 数据源 + 动作 ---------- */
+const SCHEMAS = {
+  "signin/dashboard": { schema: 1, layout: { type: "stack", children: [
+    { type: "grid", columns: 4, children: [
+      { type: "stat", label: "今日签到", icon: "calendar", bind: "summary.today", unit: "人", delta: "summary.delta" },
+      { type: "stat", label: "昨日签到", icon: "clock", bind: "summary.yesterday", unit: "人" },
+      { type: "stat", label: "连签 ≥ 7 天", icon: "zap", bind: "summary.streak7", unit: "人" },
+      { type: "stat", label: "今日发放积分", icon: "star", bind: "summary.points", unit: "分" }] },
+    { type: "grid", columns: "2:1", children: [
+      { type: "card", title: "近 14 天签到人数", children: [{ type: "chart", kind: "bar", bind: "history" }] },
+      { type: "card", title: "运营操作", children: [
+        { type: "markdown", text: "补签与发放积分会写入审计，执行者为当前 Web 账号。" },
+        { type: "actions", items: [{ action: "grantMakeup", label: "为 10001 补签昨天", confirm: "确定为 10001 补签 1 天？" }, { action: "recalc", label: "重算排行缓存" }] }] }] }] }, sources: ["summary", "history"] },
+  "signin/ranking": { schema: 1, layout: { type: "card", title: "积分排行", children: [
+    { type: "table", bind: "ranking", search: ["name", "qq"], pageSize: 8, columns: [
+      { key: "rank", label: "#", width: 48 }, { key: "name", label: "昵称" }, { key: "qq", label: "QQ", mono: true },
+      { key: "streak", label: "连签", format: "days" }, { key: "points", label: "积分", align: "right" }, { key: "last", label: "最近签到", format: "ago" }],
+      rowActions: [{ action: "resetUser", label: "清零", danger: true, confirm: "清零 {name} 的积分与连签？此操作不可撤销。", typeToConfirm: "{qq}" }] }] }, sources: ["ranking"] },
+};

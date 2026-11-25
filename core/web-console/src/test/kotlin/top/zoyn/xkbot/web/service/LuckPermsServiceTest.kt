@@ -1,8 +1,14 @@
 package top.zoyn.xkbot.web.service
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class LuckPermsServiceTest {
@@ -51,5 +57,36 @@ class LuckPermsServiceTest {
         assertEquals("ok-user-1-a.b-TRUE", ur.message)
         val gr = service.setGroupNode("admin", SetNodeRequest("c.d", "FALSE"))
         assertEquals("ok-group-admin-c.d-FALSE", gr.message)
+    }
+
+    @Test
+    fun `getUser 未接入 LP 时 primaryGroup 为 null 接入后透传`() = runBlocking {
+        val noop = LuckPermsService(statusProvider = { PermissionStatusDto("noop", false) })
+        assertEquals(PermissionUserDto(qq = 7L, primaryGroup = null), noop.getUser(7L))
+
+        val lp = LuckPermsService(
+            statusProvider = { PermissionStatusDto("luckperms", true) },
+            getUserPrimaryGroupAction = { qq -> "g$qq" },
+        )
+        assertEquals(PermissionUserDto(qq = 7L, primaryGroup = "g7"), lp.getUser(7L))
+    }
+
+    @Test
+    fun `NodeRowDto 序列化 有 expiry 时输出毫秒 永久节点输出 null`() {
+        // 与 WebConsoleServer 的 ContentNegotiation 配置一致
+        val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+        val temp = NodeRowDto("a.b", true, emptyMap(), expiry = 1_700_000_000_123L)
+        val tempObj = json.parseToJsonElement(json.encodeToString(NodeRowDto.serializer(), temp)).jsonObject
+        assertEquals(1_700_000_000_123L, tempObj["expiry"]!!.jsonPrimitive.long)
+        assertEquals(temp, json.decodeFromString(NodeRowDto.serializer(), json.encodeToString(NodeRowDto.serializer(), temp)))
+
+        val perm = NodeRowDto("a.b", true, emptyMap())
+        val permObj = json.parseToJsonElement(json.encodeToString(NodeRowDto.serializer(), perm)).jsonObject
+        assertEquals(JsonNull, permObj["expiry"])
+        // 旧客户端 / 旧数据不带 expiry 也能解析
+        assertNull(json.decodeFromString(NodeRowDto.serializer(), """{"key":"x","value":false,"contexts":{}}""").expiry)
     }
 }

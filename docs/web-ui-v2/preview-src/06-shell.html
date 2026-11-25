@@ -1,0 +1,41 @@
+
+<!-- 应用外壳 -->
+<div class="app" id="app">
+  <aside class="sidebar" aria-label="主导航">
+    <div class="brand">
+      <div class="brand-mark"><svg class="i fill"><use href="#i-star"/></svg></div>
+      <div class="brand-text"><div class="brand-name">XkBot</div><div class="brand-sub">Console · v2</div></div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <button class="nav-item" data-act="toggle-rail" title="收起 / 展开侧栏 ( [ )"><svg class="i"><use href="#i-sidebar"/></svg><span class="label">收起侧栏</span></button>
+    </div>
+  </aside>
+  <div class="nav-scrim" data-act="close-nav"></div>
+
+  <header class="topbar">
+    <button class="btn ghost icon only-m" data-act="open-nav" aria-label="打开导航"><svg class="i"><use href="#i-menu"/></svg></button>
+    <div class="crumbs" id="crumbs"></div>
+    <div class="top-spacer"></div>
+    <button class="cmdk-trigger" data-act="palette" aria-label="打开命令面板">
+      <svg class="i"><use href="#i-search"/></svg><span>搜索页面、插件，或输入 / 执行命令</span><kbd>Ctrl</kbd><kbd>K</kbd>
+    </button>
+    <button class="bot-pill" id="bot-pill" data-act="go" data-to="bots" title="Bot 连接"></button>
+    <button class="btn ghost icon" data-act="theme" id="theme-btn" aria-label="切换主题" title="切换主题"></button>
+    <div class="avatar" data-act="user-menu" role="button" tabindex="0" aria-label="账号菜单">XK</div>
+    <div class="menu hidden" id="user-menu" role="menu">
+      <div class="menu-head"><div class="cell-main">xingkong</div><div class="cell-sub">超级管理员 · superadmin</div></div>
+      <button class="menu-item" data-act="go" data-to="accounts"><svg class="i"><use href="#i-user"/></svg>账号与安全</button>
+      <button class="menu-item" data-act="density"><svg class="i"><use href="#i-rows"/></svg><span id="density-label">切换为紧凑密度</span></button>
+      <button class="menu-item" data-act="go" data-to="design"><svg class="i"><use href="#i-palette"/></svg>设计规范</button>
+      <button class="menu-item danger" data-act="logout"><svg class="i"><use href="#i-logout"/></svg>退出登录</button>
+    </div>
+  </header>
+
+  <main class="main" id="main" tabindex="-1"></main>
+
+  <footer class="statusbar" id="statusbar" aria-label="运行状态"></footer>
+</div>
+
+<div id="overlay-root"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>

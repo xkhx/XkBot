@@ -26,6 +26,12 @@ public fun Route.pluginRoutes(auth: TokenAuth, pluginService: PluginService) {
         call.respond(pluginService.list())
     }
 
+    // 每个 jar 最近一次加载失败（API-CONTRACT §6）；字面路径优先于下面的 {id} 参数路由
+    get("/api/plugins/failures") {
+        if (!auth.verify(call)) return@get
+        call.respond(pluginService.failures())
+    }
+
     post("/api/plugins/{id}/load") {
         if (!auth.verifyAdmin(call)) return@post
         val id = call.parameters["id"]

@@ -4,6 +4,12 @@ import kotlinx.serialization.Serializable
 
 /**
  * 插件信息 DTO（供 Web 控制台展示）。
+ *
+ * API-CONTRACT §6 新增字段：
+ * - [state]：`enabled` / `unloaded` / `failed`（`plugins/` 里存在但未加载的 jar 也会列出）
+ * - [file]：jar 文件名；[commands]：注册的顶层命令名（含别名）
+ * - [resources]：资源作用域按 kind 计数（`command` / `listener` / `task` / `service` / `web` / `other`）
+ * - [pages]：注册的 Web 页面数（P4 前恒为 0）；[error]：`failed` 时的原因
  */
 @Serializable
 public data class PluginDto(
@@ -15,6 +21,14 @@ public data class PluginDto(
     val depends: List<String> = emptyList(),
     val softDepends: List<String> = emptyList(),
     val permissions: List<String> = emptyList(),
+    val state: String = "enabled",
+    val file: String = "",
+    val commands: List<String> = emptyList(),
+    val resources: Map<String, Int> = emptyMap(),
+    val pages: Int = 0,
+    val error: String? = null,
+    /** 插件是否声明了可在控制台编辑的 `@Config` 配置（仅已加载插件可知，其余为 false）。 */
+    val hasConfig: Boolean = false,
 )
 
 /**
@@ -42,8 +56,12 @@ public class PluginService(
     private val onLoad: (suspend (id: String) -> PluginActionResult)? = null,
     private val onUnload: (suspend (id: String) -> PluginActionResult)? = null,
     private val onReload: (suspend (id: String) -> PluginActionResult)? = null,
+    /** 每个 jar 最近一次加载失败（`GET /api/plugins/failures`）；默认空。 */
+    private val failuresProvider: () -> List<top.zoyn.xkbot.web.overview.PluginFailureDto> = { emptyList() },
 ) {
     public fun list(): List<PluginDto> = provider()
+
+    public fun failures(): List<top.zoyn.xkbot.web.overview.PluginFailureDto> = failuresProvider()
 
     /** 是否启用了写操作（load / unload / reload）。 */
     public val mutationsEnabled: Boolean

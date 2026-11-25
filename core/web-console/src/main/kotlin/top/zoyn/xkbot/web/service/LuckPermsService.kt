@@ -8,12 +8,26 @@ import kotlinx.serialization.Serializable
  * @property key 节点 key（如 `xkbot.admin`）
  * @property value true / false
  * @property contexts 上下文键值；空 map 表示全局
+ * @property expiry 临时节点的到期时刻（epoch 毫秒）；null 表示永久
  */
 @Serializable
 public data class NodeRowDto(
     val key: String,
     val value: Boolean,
     val contexts: Map<String, String>,
+    val expiry: Long? = null,
+)
+
+/**
+ * 用户概要。
+ *
+ * @property qq 用户 QQ 号
+ * @property primaryGroup LP 按 primary-group-calculation 计算出的主组；未接入 LP 或取不到时为 null
+ */
+@Serializable
+public data class PermissionUserDto(
+    val qq: Long,
+    val primaryGroup: String?,
 )
 
 /**
@@ -100,8 +114,13 @@ public class LuckPermsService(
     (suspend (qq: Long, req: SetInheritanceRequest) -> PermissionActionResult)? = null,
     private val setGroupInheritanceAction:
     (suspend (group: String, req: SetInheritanceRequest) -> PermissionActionResult)? = null,
+    private val getUserPrimaryGroupAction: (suspend (qq: Long) -> String?)? = null,
 ) {
     public fun status(): PermissionStatusDto = statusProvider()
+
+    /** 用户概要；未接入 LP 时 primaryGroup 为 null。 */
+    public suspend fun getUser(qq: Long): PermissionUserDto =
+        PermissionUserDto(qq = qq, primaryGroup = getUserPrimaryGroupAction?.invoke(qq))
 
     public suspend fun listUserNodes(qq: Long): List<NodeRowDto> =
         listUserNodesAction?.invoke(qq) ?: emptyList()

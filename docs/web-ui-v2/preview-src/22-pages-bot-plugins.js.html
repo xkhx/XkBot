@@ -1,0 +1,77 @@
+
+/* ============================================================
+   页面：连接与群组 / 插件
+   ============================================================ */
+PAGES.bots = (r) => {
+  const tab = r.sub || "conn";
+  const html = head({ title: "连接与群组", desc: "每个 OneBot 物理连接独立展示；仅正向 WebSocket 支持从控制台主动重连。" })
+  + `<div class="tabs" role="tablist"><button class="tab ${tab === "conn" ? "on" : ""}" data-act="go" data-to="bots/conn">${ic("bot")}连接 <span class="badge">${D.bots.length}</span></button><button class="tab ${tab === "groups" ? "on" : ""}" data-act="go" data-to="bots/groups">${ic("users")}群组 <span class="badge">${D.groups.length}</span></button><button class="tab ${tab === "requests" ? "on" : ""}" data-act="go" data-to="bots/requests">${ic("message")}申请 <span class="badge ${D.requests.length ? "info" : ""}">${D.requests.length}</span></button></div>`
+  + (tab === "requests" ? requestsHtml() : tab === "conn" ? `<div class="grid g-2">${D.bots.map((b) => `<section class="card"><div class="card-body" style="padding:0">${botRow(b)}</div>
+      <div class="card-body"><div class="kv"><div class="k">平台</div><div>${b.platform}（${esc(b.impl)}）</div><div class="k">连接方式</div><div>${b.connectionType === "reverse" ? "反向 WebSocket（OneBot 主动连入）" : "正向 WebSocket（框架主动连出）"}</div>
+      <div class="k">会话标签</div><div class="mono">${esc(b.sessionLabel)}</div><div class="k">发送限速</div><div>2.5 条/秒，突发 5 条</div></div></div></section>`).join("")}</div>`
+    : `<section class="card"><div class="card-body" style="padding-bottom:0"><div class="toolbar" style="padding:0 0 12px">
+        <select class="select" style="width:240px">${D.bots.map((b) => `<option ${b.connected ? "" : "disabled"}>${esc(b.nick)} · ${b.id}${b.connected ? "" : "（离线）"}</option>`).join("")}</select>
+        <div class="search">${ic("search")}<input class="input" id="grp-q" placeholder="搜索群名或群号…"></div><button class="btn" data-act="toast-demo" data-msg="群列表已刷新">${ic("refresh")}刷新</button></div></div>
+      <div class="table-wrap"><table class="tbl" id="grp-tbl"><thead><tr><th>群</th><th>群号</th><th>成员</th><th style="width:30%">容量</th><th></th></tr></thead><tbody>
+      ${D.groups.map((g) => `<tr data-q="${esc(g.groupName + g.groupId)}"><td class="cell-main">${esc(g.groupName)}</td><td class="mono">${g.groupId}</td><td class="num">${fmtN(g.memberCount)} / ${fmtN(g.maxMemberCount)}</td>
+        <td><div class="progress"><i style="width:${(g.memberCount / g.maxMemberCount) * 100}%;${g.memberCount / g.maxMemberCount > .95 ? "background:var(--warn)" : ""}"></i></div></td>
+        <td class="r"><button class="btn sm" data-act="group-send" data-id="${g.groupId}">${ic("send")}发测试消息</button></td></tr>`).join("")}</tbody></table></div></section>`);
+  return { html, crumbs: ["Bot", "连接与群组"], mount() {
+    $("#grp-q")?.addEventListener("input", (e) => { const q = e.target.value.trim(); $$("#grp-tbl tbody tr").forEach((tr) => tr.classList.toggle("hidden", !!q && !tr.dataset.q.includes(q))); });
+  } };
+};
+function requestsHtml() {
+  return `<div class="callout info" style="margin-bottom:var(--gap)">${ic("info")}<div>申请来自 OneBot 上报的 <code>FriendRequestEvent</code> / <code>GroupRequestEvent</code>，由后端保存至处理或过期。同意 / 拒绝调用 <code>handleFriendRequest</code> / <code>handleGroupRequest</code>，并写入审计。</div></div>`
+  + card({ title: "待处理申请", sub: "以 Bot 小星的身份处理", flush: true, body: D.requests.length ? D.requests.map((q) => { const [label, icon] = reqKind[q.kind];
+    const target = q.kind === "friend" ? "请求添加 Bot 为好友" : q.kind === "group-invite" ? `邀请 Bot 加入「${esc(q.groupName)}」<span class="mono">${q.groupId}</span>` : `申请加入「${esc(groupName(q.groupId))}」<span class="mono">${q.groupId}</span>`;
+    return `<div class="req"><span class="attn-ic" style="background:var(--info-soft);color:var(--info)">${ic(icon)}</span><div class="req-txt"><div class="row" style="flex-wrap:wrap;row-gap:2px"><span class="badge outline">${label}</span><span class="cell-main">${esc(q.nick)}</span><span class="mono faint">${q.qq}</span></div>
+      <div class="cell-sub">${target} · <span data-ago="${q.at}">${ago(q.at)}</span></div>${q.comment ? `<div class="req-comment">验证信息：${esc(q.comment)}</div>` : ""}</div>
+      <div class="row"><button class="btn sm" data-act="req-handle" data-id="${q.id}" data-ok="">拒绝</button><button class="btn sm primary" data-act="req-handle" data-id="${q.id}" data-ok="1">${ic("check")}同意</button></div></div>`; }).join("")
+    : `<div class="empty">${ic("check", "lg")}没有待处理的申请</div>` });
+}
+function openGroupSend(id) {
+  const g = D.groups.find((x) => x.groupId === +id);
+  openDrawer({ title: "发送测试消息", sub: `${esc(g.groupName)} · <span class="mono">${g.groupId}</span>`, body: `
+    <div class="callout info">${ic("info")}<div>消息会以 Bot <b>小星</b> 的身份真实发送到群内，并记录审计 <code>group.send</code>。当前仅支持纯文本。</div></div>
+    <div class="field mt"><label for="gs-t">消息内容</label><textarea class="textarea" id="gs-t" maxlength="500">这是一条来自 XkBot 控制台的测试消息。</textarea><span class="help">最多 500 字</span></div>`,
+    foot: `<button class="btn ghost" data-act="close-overlay">取消</button><button class="btn primary" data-act="group-send-ok" data-id="${g.groupId}">${ic("send")}发送</button>` });
+}
+
+const loadFail = (p) => D.pluginIssues.loadFailed.find((x) => x.id === p.id);
+const stateBadge = (p) => p.reloading ? `<span class="badge info">${ic("refresh", "spin")}重载中</span>` : p.state === "enabled" ? `<span class="badge ok">${ic("check")}已启用</span>` : loadFail(p) ? `<span class="badge danger">${ic("alert")}加载失败</span>` : `<span class="badge">${ic("power")}未加载</span>`;
+PAGES.plugins = () => {
+  const html = head({ title: "插件", desc: "插件以 JAR 形式热加载，ClassLoader 隔离；卸载时框架自动回收其注册的命令、监听器、服务与 Web 页面。",
+    actions: `<button class="btn" data-act="toast-demo" data-msg="已扫描 plugins/ 目录：发现 5 个 JAR">${ic("refresh")}重新扫描</button>` })
+  + `<section class="card"><div class="card-body" style="padding-bottom:0"><div class="toolbar" style="padding:0 0 12px"><div class="search">${ic("search")}<input class="input" id="pl-q" placeholder="搜索插件名、ID、作者…"></div>
+      <div class="seg-ctl"><button class="on">全部 ${D.plugins.length}</button><button>已启用 ${enabledPlugins().length}</button><button>未加载 ${D.plugins.length - enabledPlugins().length}</button></div></div></div>
+    <div class="table-wrap"><table class="tbl" id="pl-tbl"><thead><tr><th>插件</th><th>状态</th><th>命令</th><th>页面</th><th>依赖</th><th class="r">操作</th></tr></thead><tbody>
+    ${D.plugins.map((p) => `<tr class="clickable" data-act="plugin-open" data-id="${p.id}" data-q="${esc(p.id + p.name + p.authors.join())}">
+      <td><div class="plugin-chip"><span class="plugin-ava">${esc(p.name[0])}</span><div><div class="cell-main">${esc(p.name)} <span class="mono faint" style="font-weight:400">v${p.version}</span></div><div class="cell-sub mono">${p.id} · ${esc(p.authors.join(", "))}</div></div></div></td>
+      <td>${stateBadge(p)}</td><td class="mono muted">${p.commands.map((c) => "/" + c).join(" ")}</td>
+      <td>${(D.pages[p.id] || []).length ? `<span class="badge plugin">${ic("layers")}${D.pages[p.id].length} 个页面</span>` : `<span class="faint">自动页</span>`}</td>
+      <td class="mono muted">${p.depends.map((d) => `<span class="badge outline mono">${d}</span>`).join(" ") || "—"}</td>
+      <td class="r nowrap">${p.state === "enabled" ? `<button class="btn sm" data-act="plugin-reload" data-id="${p.id}" title="重载">${ic("refresh")}重载</button>` : `<button class="btn sm primary" data-act="plugin-load" data-id="${p.id}">${ic("play")}加载</button>`}
+        <button class="btn sm ghost icon" data-act="plugin-open" data-id="${p.id}" aria-label="详情">${ic("chev-r")}</button></td></tr>`).join("")}
+    </tbody></table></div></section>`;
+  return { html, crumbs: ["治理", "插件"], mount() {
+    $("#pl-q").addEventListener("input", (e) => { const q = e.target.value.trim().toLowerCase(); $$("#pl-tbl tbody tr").forEach((tr) => tr.classList.toggle("hidden", !!q && !tr.dataset.q.toLowerCase().includes(q))); });
+  } };
+};
+function openPlugin(id) {
+  const p = D.plugins.find((x) => x.id === id); if (!p) return;
+  const pages = p.state === "enabled" ? pluginPagesOf(p) : [];
+  const rs = p.resources, dependents = D.plugins.filter((x) => x.depends.includes(p.id) && x.state === "enabled");
+  openDrawer({ title: p.name, sub: `<span class="mono">${p.id}</span> · v${p.version} · ${esc(p.authors.join(", "))}`, head: `<span class="plugin-ava lg">${esc(p.name[0])}</span>`, body: `
+    <div class="row wrap" style="margin-bottom:14px">${stateBadge(p)}${p.depends.map((d) => `<span class="badge outline">硬依赖 ${d}</span>`).join("")}${p.softDepends.map((d) => `<span class="badge outline">软依赖 ${d}</span>`).join("")}</div>
+    <p class="muted">${esc(p.description)}</p>
+    ${loadFail(p) ? `<div class="callout warn mt">${ic("alert")}<div><b>最近一次加载失败</b>（${ago(loadFail(p).at)}）：<span class="mono">${esc(loadFail(p).reason)}</span></div></div>` : ""}
+    <div class="code-label">${ic("layers")}Web 页面</div>
+    ${pages.length ? `<div class="card"><div class="list">${pages.map((pg) => `<div class="list-item clickable" data-act="go" data-to="p/${p.id}/${pg.id}">${ic(pg.icon || "layers")}<div style="flex:1"><div class="cell-main">${esc(pg.title)}</div><div class="cell-sub mono">/p/${p.id}/${pg.id}</div></div>
+      <span class="badge ${pg.kind === "custom" ? "plugin" : pg.kind === "schema" ? "info" : ""}">${{ auto: "Tier 0 自动", schema: "Tier 1 声明式", custom: "Tier 2 自定义" }[pg.kind]}</span>${ic("chev-r")}</div>`).join("")}</div></div>` : `<div class="empty">插件未加载，没有可用页面</div>`}
+    <div class="code-label">${ic("box")}资源作用域（disable 时自动回收）</div>
+    <div class="grid g-3">${[["命令", rs.commands], ["事件监听", rs.listeners], ["定时任务", rs.tasks], ["服务", rs.services], ["Web 注册项", rs.web], ["权限节点", p.permissions.length]].map(([k, v]) => `<div class="card stat" style="padding:12px"><div class="stat-label">${k}</div><div class="stat-value" style="font-size:20px">${v}</div></div>`).join("")}</div>
+    <div class="code-label">${ic("key")}权限节点</div><div class="row wrap">${p.permissions.map((n) => `<span class="badge outline mono">${n}</span>`).join("")}</div>
+    ${dependents.length ? `<div class="callout warn mt">${ic("alert")}<div>${dependents.map((d) => `<b>${esc(d.name)}</b>`).join("、")} 硬依赖此插件，卸载会被框架拒绝。</div></div>` : ""}`,
+    foot: p.state === "enabled" ? `<button class="btn danger" data-act="plugin-unload" data-id="${p.id}" style="margin-right:auto">${ic("power")}卸载</button><button class="btn" data-act="plugin-reload" data-id="${p.id}">${ic("refresh")}重载</button><button class="btn primary" data-act="go" data-to="p/${p.id}/${pages[0].id}">${ic("external")}打开插件页</button>`
+      : `<button class="btn primary" data-act="plugin-load" data-id="${p.id}">${ic("play")}加载插件</button>` });
+}

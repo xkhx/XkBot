@@ -16,6 +16,7 @@ import top.zoyn.xkbot.web.service.SetNodeRequest
  * 注册权限管理面板路由。
  *
  * - GET  `/api/permissions/status`                          provider 当前状态
+ * - GET  `/api/permissions/users/{qq}`                      用户概要（主组）
  * - GET  `/api/permissions/users/{qq}/nodes`                列出用户权限节点
  * - POST `/api/permissions/users/{qq}/nodes`                写入 / 取消用户权限节点
  * - GET  `/api/permissions/users/{qq}/inheritance`          列出用户已加入的父组
@@ -32,6 +33,16 @@ public fun Route.permissionRoutes(auth: TokenAuth, service: LuckPermsService) {
     get("/api/permissions/status") {
         if (!auth.verify(call)) return@get
         call.respond(service.status())
+    }
+
+    get("/api/permissions/users/{qq}") {
+        if (!auth.verify(call)) return@get
+        val qq = call.parameters["qq"]?.toLongOrNull()
+        if (qq == null) {
+            call.respond(HttpStatusCode.BadRequest, mapOf("error" to "qq 必须是数字"))
+            return@get
+        }
+        call.respond(service.getUser(qq))
     }
 
     get("/api/permissions/users/{qq}/nodes") {

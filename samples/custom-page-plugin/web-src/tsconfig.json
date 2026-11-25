@@ -1,0 +1,5 @@
+{
+  "extends": "../../../core/web-console/ui/tsconfig.base.json",
+  "compilerOptions": { "types": [] },
+  "include": ["src"]
+}

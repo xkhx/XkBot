@@ -1,0 +1,42 @@
+.chip { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.chipText { min-width: 0; }
+.name { font-weight: 600; color: var(--text-1); overflow-wrap: break-word; }
+.ver { font-family: var(--font-mono); font-weight: 400; color: var(--text-3); font-size: var(--fs-xs); margin-left: 6px; white-space: nowrap; }
+.sub { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: break-word; }
+.reason { font-size: var(--fs-xs); color: var(--danger); margin-top: 4px; max-width: 280px; min-width: 110px; overflow-wrap: break-word; }
+.cmds { font-family: var(--font-mono); color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.faint { color: var(--text-3); }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 0 var(--pad-card) 12px; }
+.toolbar > :first-child { flex: 1 1 240px; min-width: 0; max-width: 420px; }
+.toolbarWrap { padding-top: var(--pad-card); }
+
+/* 抽屉 */
+.section { display: flex; align-items: center; gap: 6px; margin: 20px 0 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); letter-spacing: .02em; }
+.section:first-child { margin-top: 0; }
+.desc { color: var(--text-2); margin: 10px 0 0; }
+.pageLink { display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--border); min-width: 0; }
+.pageLink:last-child { border-bottom: 0; }
+.pageLink:hover { background: var(--surface-hover); }
+.pageLink:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pageMain { flex: 1; min-width: 0; }
+.pageTitle { font-weight: 500; }
+.pageList { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface-1); }
+.res { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.resItem { border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px 12px; background: var(--surface-1); }
+.resLabel { font-size: var(--fs-xs); color: var(--text-3); }
+.resValue { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.resZero { color: var(--text-3); }
+.callouts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.foot { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+.footSpacer { flex: 1; }
+.failList { display: flex; flex-direction: column; gap: 4px; }
+/* 共享 Table 的 sr-only「操作」表头会逃出滚动容器撑宽页面（见 permissions/Permissions.module.css） */
+
+@media (max-width: 520px) {
+  .res { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chip > span:first-child { display: none; }
+  .chip { min-width: 110px; }
+  /* 窄屏整行可点开详情，省掉箭头按钮的宽度 */
+  .chev { display: none !important; }
+}

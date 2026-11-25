@@ -21,12 +21,16 @@ import java.util.concurrent.ConcurrentHashMap
 public enum class AuthFailReason {
     IP_NOT_ALLOWED,
     TOKEN_INVALID,
+
+    /** Cookie 鉴权的写请求 / WebSocket 握手 Origin 不匹配（API-CONTRACT §1.2），403 拦下。 */
+    ORIGIN_MISMATCH,
 }
 
 /**
  * Session 鉴权 + 公网防护。
  *
- * 校验 `Authorization: Bearer <token>` 头或 `?token=<token>` query；token 通过
+ * 凭据读取顺序（API-CONTRACT §1.1）：`Authorization: Bearer <token>` → Cookie `__Host-xk_session`
+ * → Cookie `xk_session` → 旧版兼容的 `?token=<token>` query。token 通过
  * [AccountStore.lookupSession] 查 sessions 表，命中则把 [Account] 注入 [call] 的
  * attributes，业务路由可通过 [currentAccount] 取出。
  *
@@ -38,7 +42,7 @@ public enum class AuthFailReason {
  *
  * 设计要点:
  * - 不使用 Ktor 的 Authentication 插件，避免引入更多依赖；自己手写一个轻量校验
- * - 限流 / 封禁按**纯客户端 IP**（剥掉端口）分桶，防止换端口绕过
+ * - 限流 / 封禁 / 审计按 [ClientAddressResolver] 解析出的**真实客户端 IP** 分桶（可信代理后读转发头）
  * - 审计回调做 (ip, path) 去重降噪，避免扫描器刷屏淹没真实告警
  *
  * @param accountStore 账号 / 会话存储
@@ -47,11 +51,14 @@ public enum class AuthFailReason {
  *  `reason` 区分白名单拒绝 ([AuthFailReason.IP_NOT_ALLOWED]) 与 token 校验失败
  *  ([AuthFailReason.TOKEN_INVALID])，便于运营在审计页过滤
  * @param onIpBanned IP 被封禁瞬间的回调（首次跨过封禁阈值时触发），用于打安全告警
- * @param rateLimiter 可选的速率限制器；非 null 时鉴权失败会计数 + 超限 / 封禁返回 429
+ * @param rateLimiter 可选的速率限制器；非 null 时鉴权失败会计数 + 超限 / 封禁返回 429。
+ *  会话探测（[SESSION_PROBE_PATH]）与「带了凭据但会话不存在」的请求只审计、不计数，
+ *  见 [verify] 的说明
  * @param ipAllowChecker IP 白名单校验：返回 true 表示放行。默认 `{ true }`（不启用）。
  *  传入 [IpAllowStore.isAllowed]（动态白名单，命令可增删），其内部已处理"空=放行所有"
  *  与 loopback 永久放行语义
  * @param auditDedupMillis 审计降噪窗口（默认 60s）
+ * @param addressResolver 客户端地址解析器；默认不信任任何代理（等价于直接用 TCP 对端地址）
  */
 public class TokenAuth(
     private val accountStore: AccountStore,
@@ -60,6 +67,7 @@ public class TokenAuth(
     private val rateLimiter: LoginRateLimiter? = null,
     private val ipAllowChecker: (String) -> Boolean = { true },
     private val auditDedupMillis: Long = 60_000L,
+    public val addressResolver: ClientAddressResolver = ClientAddressResolver(),
 ) {
 
     public companion object {
@@ -68,8 +76,17 @@ public class TokenAuth(
         /** Account 注入 key；通过 [currentAccount] 提取。 */
         public val ACCOUNT_KEY: AttributeKey<Account> = AttributeKey("xkbot.web.current-account")
 
+        /** 会话探测接口（前端守卫用它判断「当前登录了吗」）：未登录是正常结果，不算鉴权失败。 */
+        public const val SESSION_PROBE_PATH: String = "/api/auth/me"
+
         /** Session token 注入 key；登出 / 改密保留当前 session 用得到。 */
         public val SESSION_TOKEN_KEY: AttributeKey<String> = AttributeKey("xkbot.web.session-token")
+
+        /** 本次请求是否通过 Cookie 鉴权（Origin 校验只对 Cookie 鉴权的写请求强制）。 */
+        public val AUTH_VIA_COOKIE_KEY: AttributeKey<Boolean> = AttributeKey("xkbot.web.auth-via-cookie")
+
+        /** 已做过一次凭据查询的标记，避免同一请求重复查库。 */
+        private val CHECKED_KEY: AttributeKey<Boolean> = AttributeKey("xkbot.web.auth-checked")
     }
 
     /** 审计降噪：记最近一次对 (ip, path) 触发回调的时间戳。 */
@@ -83,11 +100,36 @@ public class TokenAuth(
      * - URL query `?token=<token>`（WebSocket 兼容方案，因为浏览器 WS API 无法自定义请求头）
      */
     public fun isValid(call: ApplicationCall): Boolean {
-        val token = extractToken(call) ?: return false
-        val account = accountStore.lookupSession(token) ?: return false
+        // 同一请求只查一次库：routing 拦截器预解析过的结果直接复用
+        if (call.attributes.getOrNull(CHECKED_KEY) == true) {
+            return call.attributes.getOrNull(ACCOUNT_KEY) != null
+        }
+        call.attributes.put(CHECKED_KEY, true)
+        val credential = extractCredential(call) ?: return false
+        val account = accountStore.lookupSession(credential.token) ?: return false
         call.attributes.put(ACCOUNT_KEY, account)
-        call.attributes.put(SESSION_TOKEN_KEY, token)
+        call.attributes.put(SESSION_TOKEN_KEY, credential.token)
+        call.attributes.put(AUTH_VIA_COOKIE_KEY, credential.viaCookie)
         return true
+    }
+
+    /**
+     * 不计失败、不回写响应地解析当前账号（routing 拦截器用：Origin 校验 + 审计 actor）。
+     * 没有凭据或凭据无效返回 null；结果缓存到 attributes，后续 [verify] 不会重复查库。
+     */
+    public fun peekAccount(call: ApplicationCall): Account? =
+        if (isValid(call)) call.attributes.getOrNull(ACCOUNT_KEY) else null
+
+    /** 本请求是否通过 Cookie 鉴权（需先经过 [isValid] / [peekAccount] / [verify]）。 */
+    public fun isCookieAuth(call: ApplicationCall): Boolean =
+        call.attributes.getOrNull(AUTH_VIA_COOKIE_KEY) == true
+
+    /** 本请求的客户端地址解析结果。 */
+    public fun clientAddress(call: ApplicationCall): ClientAddress = addressResolver.resolve(call)
+
+    /** 报告一次 Origin 校验失败（走与鉴权失败相同的审计降噪）。 */
+    public fun reportOriginMismatch(call: ApplicationCall) {
+        maybeAudit(call.request.path(), clientIp(call), AuthFailReason.ORIGIN_MISMATCH)
     }
 
     /** 返回 true 表示通过；返回 false 表示已经回写 403 / 401 / 429，调用方应当短路。 */
@@ -116,11 +158,19 @@ public class TokenAuth(
         // 3. token 校验
         if (isValid(call)) return true
 
-        val banned = rateLimiter?.recordFailure(ip) ?: false
+        // 未通过时区分三种情形，避免把正常行为当成攻击：
+        // - 会话探测（[SESSION_PROBE_PATH]）：登录页 / 外壳问「登录了吗」，未登录是正常答案 →
+        //   不写审计、不计入限流
+        // - 带了凭据但查不到：浏览器里的旧 Cookie / 过期 Bearer，用户自己也会遇到 →
+        //   只写审计（便于发现被顶号 / 扫 token），不计入限流，避免用户把自己 429 / 封禁
+        // - 完全没带凭据：扫描器、脚本探测 → 审计 + 计入限流
+        val probe = call.request.path().trimEnd('/') == SESSION_PROBE_PATH
+        val hasCredential = extractCredential(call) != null
+        val banned = if (!probe && !hasCredential) rateLimiter?.recordFailure(ip) ?: false else false
         if (banned) {
             runCatching { onIpBanned?.invoke(ip) }
         }
-        maybeAudit(call.request.path(), ip, AuthFailReason.TOKEN_INVALID)
+        if (!probe) maybeAudit(call.request.path(), ip, AuthFailReason.TOKEN_INVALID)
         call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Unauthorized", "path" to call.request.path()))
         return false
     }
@@ -158,24 +208,26 @@ public class TokenAuth(
     }
 
     /**
-     * 取纯客户端 IP（剥掉端口）。Ktor `request.local.remoteAddress` 通常形如
-     * `1.2.3.4:54321`（IPv4）或 `[2001:db8::1]:54321`（IPv6）。
-     *
-     * 注意：若部署在反向代理后，这里拿到的是代理 IP；要按真实客户端 IP 限流需读
-     * `X-Forwarded-For`（但该头可被伪造，仅在可信代理后才应采信），本实现不默认采信。
+     * 真实客户端 IP（不带端口），由 [ClientAddressResolver] 解析：只有 TCP 对端是可信代理时
+     * 才采信转发头，否则就是 TCP 对端地址。
      */
-    private fun clientIp(call: ApplicationCall): String {
-        val raw = call.request.local.remoteAddress
-        return stripPort(raw)
-    }
+    public fun clientIp(call: ApplicationCall): String = addressResolver.resolve(call).ip
 
-    private fun extractToken(call: ApplicationCall): String? {
+    private class Credential(val token: String, val viaCookie: Boolean)
+
+    private fun extractCredential(call: ApplicationCall): Credential? {
         val header = call.request.headers["Authorization"]
         if (header != null && header.startsWith("Bearer ", ignoreCase = true)) {
-            return header.substring(7).trim().ifEmpty { null }
+            val t = header.substring(7).trim()
+            if (t.isNotEmpty()) return Credential(t, viaCookie = false)
         }
-        val queryToken = call.request.queryParameters["token"]
-        return queryToken?.trim()?.ifEmpty { null }
+        for (name in SessionCookies.READ_ORDER) {
+            val v = call.request.cookies.rawCookies[name]?.trim()
+            if (!v.isNullOrEmpty()) return Credential(v, viaCookie = true)
+        }
+        // 旧版兼容：WebSocket 曾经用 ?token= 传 token（浏览器 WS API 不能自定义头）。新前端走 Cookie
+        val queryToken = call.request.queryParameters["token"]?.trim()
+        return if (queryToken.isNullOrEmpty()) null else Credential(queryToken, viaCookie = false)
     }
 }
 

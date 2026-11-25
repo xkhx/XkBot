@@ -1,0 +1,1 @@
+var e=e=>e.slice(e.lastIndexOf(`.`)+1);function t(e,t){let n=`Plugin.${t}`;return e===n||e.startsWith(n+`.`)}var n=e=>`/logs?logger=${encodeURIComponent(`Plugin.${e}`)}`;export{n,e as r,t};

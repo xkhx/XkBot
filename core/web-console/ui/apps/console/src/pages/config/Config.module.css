@@ -1,0 +1,18 @@
+.kv { display: grid; grid-template-columns: minmax(130px, 40%) minmax(0, 1fr); font-size: var(--fs-sm); margin: 0; }
+.kv dt, .kv dd { margin: 0; padding: 8px 0; border-bottom: 1px dashed var(--border); min-width: 0; overflow-wrap: anywhere; }
+.kv dt { padding-right: 12px; font-family: var(--font-mono); color: var(--text-3); font-size: var(--fs-xs); padding-top: 10px; }
+.kv > :nth-last-child(-n + 2) { border-bottom: 0; }
+.val { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.faint { color: var(--text-3); }
+.badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.highlight { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-lg); }
+.note { margin-bottom: var(--gap); }
+
+.pluginList { padding: 6px; }
+.pluginItem { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pluginText { min-width: 0; }
+.pluginName { font-weight: 500; overflow-wrap: anywhere; }
+.pluginSub { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: anywhere; }
+.side { min-width: 0; }
+.main { min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }

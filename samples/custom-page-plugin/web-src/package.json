@@ -1,0 +1,17 @@
+{
+  "name": "@xkbot/sample-custom-page",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tier 2 自定义页面示例（词库编辑器）：产物输出到 ../src/main/resources/web/，随插件 jar 发布",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@xkbot/plugin-sdk": "workspace:*",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.6"
+  }
+}

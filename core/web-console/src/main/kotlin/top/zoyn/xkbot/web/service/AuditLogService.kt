@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
  * @property target 操作目标的稳定标识：插件 id / sessionLabel / 命令 payload 截断 / IP 等
  * @property ok 业务结果是否成功
  * @property message 人类可读细节，可空
+ * @property actor 执行者：Web 写操作为 Web 账号用户名；控制台命令为 `"console"`；系统事件为 null
  */
 @Serializable
 public data class AuditEntry(
@@ -24,6 +25,7 @@ public data class AuditEntry(
     val target: String,
     val ok: Boolean,
     val message: String = "",
+    val actor: String? = null,
 )
 
 /**
@@ -43,16 +45,30 @@ public data class AuditEntry(
 public class AuditLogService(
     public val capacity: Int = 1000,
     private val persistence: AuditPersistence? = null,
+    /** 非 null 时每条审计都会以 `audit.appended` 发布到事件通道。 */
+    private val eventHub: top.zoyn.xkbot.web.event.EventHub? = null,
 ) {
     private val logger = LoggerFactory.getLogger(AuditLogService::class.java)
     private val lock = Any()
     private val buffer = ArrayDeque<AuditEntry>(capacity)
     private val seq = AtomicLong()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(AuditEntry) -> Unit>()
+
+    /**
+     * 注册审计监听器（每条新审计同步回调一次，如总览的安全事件统计）。监听器抛错只打 warn。
+     * 返回的句柄 close 后移除。
+     */
+    public fun addListener(listener: (AuditEntry) -> Unit): AutoCloseable {
+        listeners += listener
+        return AutoCloseable { listeners -= listener }
+    }
 
     /**
      * 记录一条审计。
      *
      * 不抛异常：内部失败仅打 warn，避免业务路径被审计层拖死。
+     *
+     * @param actor 执行者；为 null 时读取 [AuditActor.current]（Web 请求拦截器 / 控制台命令路径已设置）
      */
     public fun record(
         source: String,
@@ -60,6 +76,7 @@ public class AuditLogService(
         target: String,
         ok: Boolean,
         message: String = "",
+        actor: String? = null,
     ) {
         try {
             val entry = AuditEntry(
@@ -70,6 +87,7 @@ public class AuditLogService(
                 target = target,
                 ok = ok,
                 message = message,
+                actor = actor ?: AuditActor.current(),
             )
             synchronized(lock) {
                 if (buffer.size >= capacity) buffer.removeFirst()
@@ -78,6 +96,14 @@ public class AuditLogService(
             // 关键安全事件落盘（异步）。普通事件（plugin.reload 等）只进内存，避免高频写盘。
             if (persistence != null && AuditPersistence.isSecurityEvent(type)) {
                 persistence.record(entry)
+            }
+            eventHub?.publish("audit.appended", AuditEntry.serializer(), entry)
+            for (l in listeners) {
+                try {
+                    l(entry)
+                } catch (t: Throwable) {
+                    logger.warn("审计监听器异常 type={}: {}", type, t.message)
+                }
             }
         } catch (t: Throwable) {
             logger.warn("写审计日志失败 type={} target={}", type, target, t)
