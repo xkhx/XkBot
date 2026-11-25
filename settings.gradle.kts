@@ -37,6 +37,9 @@ include(
     "api:config-api",
     "api:plugin-api",
     "api:storage-api",
+    "api:web-api",
+    "api:qqbot-api",
+    "api:history-api",
 )
 
 // 核心实现层
@@ -51,6 +54,7 @@ include(
     "core:storage-impl",
     "core:web-console",
     "core:image-render",
+    "core:history-impl",
 )
 
 // 权限：LuckPerms 适配器（独立模块）
@@ -60,6 +64,7 @@ include("permission-luckperms")
 include(
     "protocol:protocol-common",
     "protocol:protocol-onebot11",
+    "protocol:protocol-qqbot",
 )
 
 // 启动入口
@@ -67,5 +72,6 @@ include("app")
 
 // 示例插件
 include("samples:echo-plugin")
+include("samples:custom-page-plugin")
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")

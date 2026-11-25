@@ -11,7 +11,7 @@ plugins {
 
 allprojects {
     group = "top.zoyn.xkbot"
-    version = "1.2.0"
+    version = "1.3.1"
 }
 
 // ---------------------------------------------------------------------------
@@ -31,6 +31,7 @@ val frameworkProjectPaths = listOf(
     ":api:config-api",
     ":api:plugin-api",
     ":api:storage-api",
+    ":api:web-api",
     ":core:core-impl",
     ":core:command-brigadier",
     ":core:console-impl",
@@ -44,6 +45,10 @@ val frameworkProjectPaths = listOf(
     ":permission-luckperms",
     ":protocol:protocol-common",
     ":protocol:protocol-onebot11",
+    ":protocol:protocol-qqbot",
+    ":api:qqbot-api",
+    ":api:history-api",
+    ":core:history-impl",
 )
 
 val runtimeRoot = layout.buildDirectory.dir("runtime")
@@ -87,12 +92,18 @@ val collectFrameworkJars by tasks.registering(Copy::class) {
             rename { name -> if (name.startsWith("xkbot-")) name else "xkbot-$name" }
         }
     }
-    // LP common / api + 18 个 compile-scope 传递依赖（Adventure / Guava / Gson / OkHttp / Okio
-    // / byte-buddy / Caffeine 2.9 / Configurate × 4 / event-api / checker-qual）。
+    // LP common / api + compile-scope 传递依赖（Adventure / Guava / Gson / byte-buddy / Caffeine
+    // / Configurate × 4 / event-api / checker-qual 等）。
     // 全部加 luckperms- 前缀，方便用户 ls framework/ 一眼分清"框架自家 vs LP 阵营"。
     // 缺失时（用户没跑 setup-luckperms）lenient 不抛错，由 assembleRuntime 打 warning。
+    //
+    // 刻意排除 OkHttp / Okio：LuckPerms 的这两个依赖由 lp-CL 从 data/libs 自行解析，
+    // 只属于 LP 自己；framework-CL 上这组包名要留给 Ktor 的 OkHttp 引擎（5.x）与插件使用。
+    // 两版共存于同一个 ClassLoader 会把 okhttp3.* 包撕成两半（实测关闭 WebSocket 时
+    // NoClassDefFoundError: okhttp3/internal/http2/StreamResetException）。
     from(lpFrameworkArtifacts.incoming.artifactView { lenient(true) }.files) {
         rename { name -> if (name.startsWith("luckperms-")) name else "luckperms-$name" }
+        exclude("okhttp-*.jar", "okio-*.jar")
     }
     into(frameworkOutDir)
     duplicatesStrategy = DuplicatesStrategy.WARN
@@ -131,6 +142,7 @@ val collectSamplePlugins by tasks.registering(Copy::class) {
     group = "xkbot"
     description = "把示例插件 jar 复制到 build/runtime/plugins/"
     from(project(":samples:echo-plugin").tasks.named("jar"))
+    from(project(":samples:custom-page-plugin").tasks.named("jar"))
     into(layout.buildDirectory.dir("runtime/plugins"))
 }
 

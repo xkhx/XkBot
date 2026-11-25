@@ -36,6 +36,8 @@ dependencies {
 
     // Ktor 全套（CIO 客户端 + WebSocket + 反向 ws 服务端占位）
     xkbotRuntime(libs.ktor.client.core)
+    // 统一走 OkHttp 引擎。LuckPerms 的 OkHttp 3.14.9 已从 framework/ 排除（由 lp-CL 自行解析），
+    // 因此 framework-CL 上只有这一份 5.x，不再有包名撕裂问题。
     xkbotRuntime(libs.ktor.client.okhttp)
     xkbotRuntime(libs.ktor.client.websockets)
     xkbotRuntime(libs.ktor.server.core)

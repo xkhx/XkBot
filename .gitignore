@@ -19,9 +19,13 @@ out/
 .vscode/
 gradle.zip
 
-# Node / Vite (web-console frontend)
+# Node / Vite (web-console ui/)
 node_modules/
 .vite/
+core/web-console/ui/**/dist/
+core/web-console/ui/**/*.tsbuildinfo
+core/web-console/ui/**/test-results/
+core/web-console/ui/**/playwright-report/
 
 # 运行时数据（统一锚定到仓库根，避免误伤源码包目录如
 # permission-luckperms/src/.../luckperms/）

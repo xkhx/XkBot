@@ -12,18 +12,22 @@
 - **存储系统** — HikariCP + Exposed ORM + Flyway 迁移，插件 schema 隔离
 - **事件系统** — 优先级排序，异常隔离，丰富的框架事件
 - **协议层** — OneBot v11 正向/反向 WebSocket，消息段完整支持
-- **Web 控制台** — 浏览器管理界面，支持状态查看、实时日志、插件列表（可选启用）
+- **Web 控制台** — 浏览器管理界面（可选启用）：总览检查、实时日志、插件管理、Bot 与申请处理、权限、冷却、账号与审计；插件可注册自己的页面
 
 ## 环境要求
 
 - JDK 21+
 - OneBot v11 实现（NapCat、Lagrange 等）
+- 构建 Web 控制台前端需要 Node.js 20.19+ 与 pnpm 10（只改后端时可跳过，见下）
 
 ## 快速开始
 
 ```bash
-# 构建
+# 构建（会自动执行 pnpm install / pnpm build 构建 Web 控制台前端）
 ./gradlew assembleRuntime
+
+# 没装 pnpm 或只改后端时跳过前端构建，沿用已有产物
+./gradlew assembleRuntime -PskipUi=true   # 或设置环境变量 XKBOT_SKIP_UI=1
 
 # 启动
 cd build/runtime
@@ -31,13 +35,14 @@ cd build/runtime
 run-xkbot.cmd         # Windows
 ```
 
-首次启动会自动下载依赖并生成 `data/config.conf` 配置文件，编辑后重启生效。
+首次启动会自动下载依赖，并在运行目录生成 `config.conf` 配置文件（可用 `--config <路径>` 指定其他位置），编辑后重启生效。
 
 ## 项目结构
 
 ```
-api/                  API 层（command/core/permission/config/plugin/storage）
-core/                 核心实现（brigadier/config/console/cooldown/plugin-loader/storage）
+api/                  API 层（command/core/permission/config/plugin/storage/web）
+core/                 核心实现（brigadier/config/console/cooldown/plugin-loader/storage/web-console）
+core/web-console/ui/  Web 控制台前端（pnpm workspace，产物输出到 core/web-console/src/main/resources/web/）
 protocol/             协议层（onebot11）
 permission-luckperms/ LuckPerms 适配器
 bootstrap/            启动器（依赖下载 + ClassLoader 隔离）
@@ -55,6 +60,7 @@ docs/                 文档
 - [事件系统](docs/event-system.md)
 - [存储系统](docs/storage-system.md)
 - [Web 控制台](docs/web-console.md)
+- [插件 Web 页面](docs/plugin-web-pages.md)
 - [LuckPerms 安装](docs/luckperms-setup.md)
 - [变更记录](docs/CHANGELOG.md)
 
@@ -65,7 +71,7 @@ docs/                 文档
 - Hoplite (配置加载)
 - HikariCP + Exposed + Flyway (存储)
 - Ktor (WebSocket / Web 控制台后端)
-- React 19 + Tailwind 4 + shadcn/ui (Web 控制台前端)
+- React 19 + TypeScript + Vite + TanStack Router / Query + React Aria Components + CSS Modules (Web 控制台前端)
 - LuckPerms v5.5 (权限)
 - JLine (控制台)
 - Logback + Jansi (日志)
