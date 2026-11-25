@@ -271,18 +271,33 @@ public object PermCommand {
             }
         }
         val gid = (scope as? PermScope.QqGroup)?.groupId
-        val role = (subject as? top.zoyn.xkbot.api.permission.GroupMemberSubject)
+        val declaredRole = (subject as? top.zoyn.xkbot.api.permission.GroupMemberSubject)
             ?.role
             ?.takeIf { it != GroupRole.UNKNOWN }
-            ?: if (gid != null) GroupRole.MEMBER else GroupRole.UNKNOWN
+        val role = declaredRole ?: if (gid != null) GroupRole.MEMBER else GroupRole.UNKNOWN
         val trace = try {
             admin.explain(target, gid, role, node)
         } catch (t: PermissionAdminException) {
             reply(t.message ?: "参数错误")
             return 0
         }
-        reply(renderTrace(trace, registry))
+        // 把解释时用的作用域/身份一并打出来：身份拿不到时判定会按成员处理，
+        // 显式写出来才不会让「管理员没有身份组权限」这种问题被误判成 bug。
+        reply(renderContextLine(gid, role, declaredRole != null) + "\n" + renderTrace(trace, registry))
         return 1
+    }
+
+    /** 判定上下文：作用域 + 解释时采用的身份。 */
+    private fun renderContextLine(gid: Long?, role: GroupRole, roleKnown: Boolean): String = buildString {
+        append("判定上下文：")
+        append(if (gid == null) "全局" else "群 $gid")
+        val roleText = when (role) {
+            GroupRole.OWNER -> "群主(owner)"
+            GroupRole.ADMIN -> "管理员(admin)"
+            GroupRole.MEMBER -> if (roleKnown) "成员(member)" else "成员(member，身份未知按成员处理)"
+            GroupRole.UNKNOWN -> "无（全局判定不涉及身份组）"
+        }
+        append(" · 身份 ").append(roleText)
     }
 
     private suspend fun CommandSource.listNodes(registry: PermissionRegistry, prefix: String?): Int {

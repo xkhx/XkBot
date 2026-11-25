@@ -347,4 +347,21 @@ class PermCommandTest {
         val normal = sent.joinToString("\n")
         assertTrue(normal.contains("同层其他候选：无"), "单条候选时不应把命中项自己列出来：$normal")
     }
+
+    @Test
+    fun `12 check 打印判定上下文 身份未知时显式说明按成员处理`() = runBlocking {
+        val r = registry()
+        r.execute("perm check fun.dice 10010 -g 123456", consoleSource())
+        assertTrue(
+            sent.joinToString("\n").contains("判定上下文：群 123456 · 身份 成员(member，身份未知按成员处理)"),
+            "控制台没有群身份，应说明按成员处理：$sent",
+        )
+
+        sent.clear()
+        r.execute("perm check fun.dice 10010", consoleSource())
+        assertTrue(
+            sent.joinToString("\n").contains("判定上下文：全局 · 身份 无（全局判定不涉及身份组）"),
+            "全局判定不该提到身份组：$sent",
+        )
+    }
 }
