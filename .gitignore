@@ -38,3 +38,7 @@ core/web-console/ui/**/playwright-report/
 # 测试期 logback 实测产物（每个模块跑测试时可能往 ./logs 落盘）
 **/build/logs/
 */logs/
+
+# 本地的设计原型/测试用单页 HTML（不入库，避免与正式前端混淆）
+/*-demo.html
+*-proto.html
