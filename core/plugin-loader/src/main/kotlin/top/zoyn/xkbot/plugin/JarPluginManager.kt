@@ -24,11 +24,14 @@ import top.zoyn.xkbot.api.plugin.ServiceRegistry
 import top.zoyn.xkbot.api.plugin.XkBotPlugin
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
+import top.zoyn.xkbot.api.web.WebUi
 import top.zoyn.xkbot.config.ConfigWatchService
 import top.zoyn.xkbot.config.HoconConfigStore
 import top.zoyn.xkbot.storage.PluginMigrationRunner
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.zip.ZipFile
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.extension
@@ -64,11 +67,30 @@ public class JarPluginManager(
     private val scheduler: Scheduler,
     private val services: ServiceRegistry,
     private val migrationRunner: PluginMigrationRunner = PluginMigrationRunner(storage),
+    /** 毫秒时钟（加载失败记录的时间戳），测试可注入。 */
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** 为每个插件创建 Web 控制台门面（绑定插件 id 与 ClassLoader）；默认 no-op。 */
+    private val webUiFactory: PluginWebUiFactory = PluginWebUiFactory.NOOP,
+    /**
+     * 框架提供的只读聊天历史服务；直接注入到每个插件上下文，不经 ServiceRegistry 查找。
+     * 未启用时为 [top.zoyn.xkbot.api.history.NoopChatHistoryService]。
+     */
+    private val chatHistoryService: top.zoyn.xkbot.api.history.ChatHistoryService =
+        top.zoyn.xkbot.api.history.NoopChatHistoryService,
 ) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(JarPluginManager::class.java)
     private val json = Json { ignoreUnknownKeys = true }
     private val loaded = mutableListOf<Loaded>()
+
+    /** 每个 jar（按文件名）最近一次加载失败；该 jar 之后成功加载即清除。 */
+    private val failures = java.util.concurrent.ConcurrentHashMap<String, PluginLoadFailure>()
+
+    /** 状态监听器（见 [addStateListener]）。 */
+    private val stateListeners = java.util.concurrent.CopyOnWriteArrayList<PluginStateListener>()
+
+    /** [availableJars] 的描述文件缓存：文件名 → (修改时间, 大小, 描述)，避免每次请求都开 ClassLoader。 */
+    private val descriptorCache = java.util.concurrent.ConcurrentHashMap<String, CachedDescriptor>()
 
     /**
      * 暴露给所有插件的 BotClient 代理：每次方法调用都会现场重新解析当前真实的
@@ -87,17 +109,124 @@ public class JarPluginManager(
         loaded.map { it.description }
     }
 
+    // ======================== 状态查询（Web 控制台用） ========================
+
+    /** 注册状态监听器；返回的句柄 close 后移除。建议在 [loadAll] 之前注册以收到启动期事件。 */
+    public fun addStateListener(listener: PluginStateListener): AutoCloseable {
+        stateListeners += listener
+        return AutoCloseable { stateListeners -= listener }
+    }
+
+    /** 每个 jar 最近一次加载失败（按时间倒序）。 */
+    public fun loadFailures(): List<PluginLoadFailure> = failures.values.sortedByDescending { it.at }
+
+    /** 已加载插件对应的 jar 文件名；未加载返回 null。 */
+    public fun loadedFile(id: String): String? = synchronized(loaded) {
+        loaded.find { it.description.id == id }?.jar?.fileName?.toString()
+    }
+
+    /** 已加载插件的资源作用域计数（见 [PluginResourceScope.countsByKind]）；未加载返回空表。 */
+    public fun resourceCounts(id: String): Map<String, Int> = synchronized(loaded) {
+        loaded.find { it.description.id == id }?.resourceScope?.countsByKind().orEmpty()
+    }
+
+    /** 已加载插件注册的顶层命令名（含别名）；未加载返回空列表。 */
+    public fun commandNames(id: String): List<String> = synchronized(loaded) {
+        loaded.find { it.description.id == id }?.commandNames.orEmpty()
+    }
+
+    /** 插件是否已加载。 */
+    public fun isLoaded(id: String): Boolean = synchronized(loaded) { loaded.any { it.description.id == id } }
+
+    /**
+     * 已加载插件的 `@Config` 字段绑定（按字段声明顺序，Tier 0 配置表单用）；未加载返回 null。
+     * 绑定持有插件实例，调用方不要长期保存。
+     */
+    public fun configBindings(id: String): List<PluginConfigBinding>? = synchronized(loaded) {
+        loaded.find { it.description.id == id }?.configBindings
+    }
+
+    /**
+     * 列出 `plugins/` 目录下全部 jar（含未加载的），按文件名排序。
+     *
+     * 描述文件按 (文件名, 修改时间, 大小) 缓存，jar 不变时不会重复打开；读取失败的 jar `description = null`。
+     * 本方法只读，不写入 [loadFailures]。
+     */
+    public fun availableJars(): List<PluginJarInfo> {
+        if (!pluginsDirectory.exists()) return emptyList()
+        val loadedFiles = synchronized(loaded) { loaded.map { it.jar.fileName.toString() }.toSet() }
+        val jars = runCatching {
+            Files.list(pluginsDirectory).use { s -> s.filter { it.extension == "jar" }.toList() }
+        }.getOrElse { return emptyList() }
+        val names = jars.map { it.fileName.toString() }.toSet()
+        descriptorCache.keys.retainAll(names)
+        return jars.sortedBy { it.fileName.toString() }.map { jar ->
+            val name = jar.fileName.toString()
+            PluginJarInfo(file = name, description = cachedDescriptor(jar), loaded = name in loadedFiles)
+        }
+    }
+
+    private fun cachedDescriptor(jar: Path): PluginDescription? {
+        val name = jar.fileName.toString()
+        val mtime = runCatching { Files.getLastModifiedTime(jar).toMillis() }.getOrDefault(0L)
+        val size = runCatching { Files.size(jar) }.getOrDefault(0L)
+        val hit = descriptorCache[name]
+        if (hit != null && hit.mtime == mtime && hit.size == size) return hit.description
+        val description = parseDescriptor(jar).description
+        descriptorCache[name] = CachedDescriptor(mtime, size, description)
+        return description
+    }
+
+    private fun notifyState(id: String, state: PluginState, version: String?) {
+        for (l in stateListeners) {
+            try {
+                l.onStateChanged(id, state, version)
+            } catch (t: Throwable) {
+                logger.warn("插件状态监听器异常 id={} state={}: {}", id, state, t.message)
+            }
+        }
+    }
+
+    private fun recordFailure(file: String, id: String?, reason: String) {
+        failures[file] = PluginLoadFailure(id = id, file = file, reason = reason, at = clock())
+    }
+
+    /** 插件成功启用：清除该 jar 及同 id 其它 jar 的失败记录。 */
+    private fun clearFailure(file: String, id: String) {
+        failures.remove(file)
+        failures.entries.removeIf { it.value.id == id }
+    }
+
+    private fun describe(t: Throwable): String {
+        val root = generateSequence(t) { it.cause?.takeIf { c -> c !== it } }.last()
+        val head = t.message ?: t::class.simpleName ?: "未知错误"
+        return if (root !== t && root.message != null && root.message != t.message) {
+            "$head（${root::class.simpleName}: ${root.message}）"
+        } else {
+            head
+        }
+    }
+
     public suspend fun loadAll() {
         if (!pluginsDirectory.exists()) {
             pluginsDirectory.createDirectories()
         }
-        val records = scanRecords()
-        val ordered = topologicalSort(records)
+        val records = scanRecords(recordFailures = true)
+        val ordered = try {
+            topologicalSort(records)
+        } catch (e: TopologyException) {
+            // 维持原有行为（启动期依赖缺失 / 成环直接失败），但先把失败记到对应 jar
+            recordFailure(e.record.jar.fileName.toString(), e.record.description.id, e.message ?: "依赖解析失败")
+            notifyState(e.record.description.id, PluginState.FAILED, e.record.description.version)
+            throw e
+        }
         for (record in ordered) {
             try {
                 loadOne(record)
             } catch (t: Throwable) {
                 logger.error("加载插件 {} 失败", record.description.id, t)
+                recordFailure(record.jar.fileName.toString(), record.description.id, "加载失败: ${describe(t)}")
+                notifyState(record.description.id, PluginState.FAILED, record.description.version)
             }
         }
     }
@@ -106,8 +235,17 @@ public class JarPluginManager(
         val snapshot = synchronized(loaded) { loaded.toList() }
         for (entry in snapshot) {
             logger.info("启用插件 {} v{}", entry.description.id, entry.description.version)
+            val file = entry.jar.fileName.toString()
             runCatching { entry.instance.onEnable() }
-                .onFailure { logger.error("启用插件 {} 失败", entry.description.id, it) }
+                .onSuccess {
+                    clearFailure(file, entry.description.id)
+                    notifyState(entry.description.id, PluginState.ENABLED, entry.description.version)
+                }
+                .onFailure {
+                    logger.error("启用插件 {} 失败", entry.description.id, it)
+                    recordFailure(file, entry.description.id, "启用失败: ${describe(it)}")
+                    notifyState(entry.description.id, PluginState.FAILED, entry.description.version)
+                }
         }
     }
 
@@ -127,7 +265,9 @@ public class JarPluginManager(
      * 如果有其他已加载插件硬依赖（`depends`）该插件，拒绝卸载并返回 [PluginUnloadResult.DependedBy]。
      * softDepends 不阻止卸载，但会打 warn 日志。
      */
-    public suspend fun unloadPlugin(id: String): PluginUnloadResult {
+    public suspend fun unloadPlugin(id: String): PluginUnloadResult = unloadInternal(id, notify = true)
+
+    private suspend fun unloadInternal(id: String, notify: Boolean): PluginUnloadResult {
         val entry: Loaded
         synchronized(loaded) {
             entry = loaded.find { it.description.id == id }
@@ -158,6 +298,9 @@ public class JarPluginManager(
         } catch (t: Throwable) {
             logger.error("卸载插件 {} 过程中发生异常", id, t)
             PluginUnloadResult.Failed(t)
+        } finally {
+            // 无论清理是否抛错，插件都已移出 loaded 列表，对外即为「未加载」
+            if (notify) notifyState(id, PluginState.UNLOADED, entry.description.version)
         }
     }
 
@@ -174,14 +317,18 @@ public class JarPluginManager(
             }
         }
 
-        // 扫描 plugins/ 找目标 jar
-        val record = scanRecords().find { it.description.id == id }
+        // 扫描 plugins/ 找目标 jar（顺带刷新描述文件解析失败的记录）
+        val record = scanRecords(recordFailures = true).find { it.description.id == id }
             ?: return PluginLoadResult.NotFound
+        val file = record.jar.fileName.toString()
+        val version = record.description.version
 
         // 依赖检查
         val loadedIds = synchronized(loaded) { loaded.map { it.description.id }.toSet() }
         val missing = record.description.depends.filter { it !in loadedIds }
         if (missing.isNotEmpty()) {
+            recordFailure(file, id, "缺少依赖: ${missing.joinToString(", ")}")
+            notifyState(id, PluginState.FAILED, version)
             return PluginLoadResult.MissingDependency(missing)
         }
 
@@ -193,6 +340,8 @@ public class JarPluginManager(
                 logger.info("启用插件 {} v{}", entry.description.id, entry.description.version)
                 entry.instance.onEnable()
             }
+            clearFailure(file, id)
+            notifyState(id, PluginState.ENABLED, version)
             PluginLoadResult.Success
         } catch (t: Throwable) {
             logger.error("加载插件 {} 失败", id, t)
@@ -201,24 +350,37 @@ public class JarPluginManager(
                 loaded.find { it.description.id == id }?.let { entry ->
                     loaded.remove(entry)
                     runCatching { entry.resourceScope.closeAll() }
+                    closeWebUi(entry.web)
                     entry.configCloseables.forEach { c -> runCatching { c.close() } }
                     runCatching { entry.classLoader.close() }
                 }
             }
+            recordFailure(file, id, "加载失败: ${describe(t)}")
+            notifyState(id, PluginState.FAILED, version)
             PluginLoadResult.Failed(t)
         }
     }
 
     /**
      * 运行时重载指定 id 的插件（卸载 → 重新加载）。
+     *
+     * 状态事件：先 [PluginState.RELOADING]，结束时 [PluginState.ENABLED] / [PluginState.FAILED]；
+     * 卸载被拒（被硬依赖）时恢复 [PluginState.ENABLED]；重新加载时 jar 已不在则为 [PluginState.UNLOADED]。
      */
     public suspend fun reloadPlugin(id: String): PluginReloadResult {
-        val unloadResult = unloadPlugin(id)
+        val version = synchronized(loaded) { loaded.find { it.description.id == id }?.description?.version }
+        if (version == null) return PluginReloadResult.UnloadFailed(PluginUnloadResult.NotFound)
+        notifyState(id, PluginState.RELOADING, version)
+        val unloadResult = unloadInternal(id, notify = false)
         if (unloadResult != PluginUnloadResult.Success) {
+            val back = if (unloadResult is PluginUnloadResult.DependedBy) PluginState.ENABLED else PluginState.UNLOADED
+            notifyState(id, back, version)
             return PluginReloadResult.UnloadFailed(unloadResult)
         }
         val loadResult = loadPlugin(id)
         if (loadResult != PluginLoadResult.Success) {
+            // 其它失败分支已在 loadPlugin 内发过 FAILED；jar 被删掉的情况补一条 UNLOADED
+            if (loadResult == PluginLoadResult.NotFound) notifyState(id, PluginState.UNLOADED, version)
             return PluginReloadResult.LoadFailed(loadResult)
         }
         return PluginReloadResult.Success
@@ -244,6 +406,8 @@ public class JarPluginManager(
         // 框架统一回收: 命令、事件订阅、服务、配置 reload hook 等
         runCatching { entry.resourceScope.closeAll() }
             .onFailure { logger.warn("插件 {} 资源回收失败", entry.description.id, it) }
+        // Web 门面：移除插件绕过 webUi {} 直接注册的残留条目，并释放对 ClassLoader 的引用
+        closeWebUi(entry.web)
         entry.configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
         // 清理权限声明
         entry.permissionNodes.forEach { node -> permissionRegistry.unregister(node) }
@@ -301,39 +465,61 @@ public class JarPluginManager(
         }
     }
 
-    private fun scanRecords(): List<Record> {
+    /**
+     * 扫描 `plugins/` 下的 jar 并读取描述文件。
+     *
+     * @param recordFailures true 时把读不出描述文件的 jar 记入 [loadFailures]（id 为 null）
+     */
+    private fun scanRecords(recordFailures: Boolean = false): List<Record> {
         val records = mutableListOf<Record>()
         Files.list(pluginsDirectory).use { paths ->
             paths.filter { it.extension == "jar" }.forEach { jar ->
-                val descriptor = readDescriptor(jar) ?: return@forEach
+                val parsed = parseDescriptor(jar)
+                val descriptor = parsed.description
+                if (descriptor == null) {
+                    if (recordFailures) recordFailure(jar.fileName.toString(), null, parsed.error ?: "无法读取插件描述文件")
+                    return@forEach
+                }
                 records += Record(jar, descriptor)
             }
         }
         return records
     }
 
-    private fun readDescriptor(jar: Path): PluginDescription? {
-        val cl = PluginClassLoader(
-            name = "xkbot-plugin-prescan",
-            urls = arrayOf(jar.toUri().toURL()),
-            parent = JarPluginManager::class.java.classLoader,
-            apiClassLoader = JarPluginManager::class.java.classLoader,
-        )
-        return try {
-            val descriptorPath = "xkbot-plugin.json"
-            val legacyDescriptorPath = "META-INF/xkbot-plugin.json"
-            val stream = cl.getResourceAsStream(descriptorPath)
-                ?: cl.getResourceAsStream(legacyDescriptorPath)
-            stream?.use {
-                json.decodeFromString(PluginDescription.serializer(), it.reader().readText())
+    /** 描述文件解析结果：成功时 [description] 非空，失败时 [error] 为原因。 */
+    private class ParsedDescriptor(val description: PluginDescription?, val error: String?)
+
+    private class CachedDescriptor(val mtime: Long, val size: Long, val description: PluginDescription?)
+
+    /**
+     * 读取并解析 jar 内的 `xkbot-plugin.json`。
+     *
+     * **刻意用 [ZipFile] 直读，不走 `URLClassLoader.getResourceAsStream`**：后者由
+     * `JarURLConnection` 按 URL 缓存 `JarFile`，任何一个 classloader 关闭过同一个 jar
+     * （插件卸载 / 重载 / 加载失败收尾）都会让缓存里留下已关闭的 handle，
+     * 之后的读取全部抛 `IllegalStateException: zip file closed`（线上 Web 总览页踩过）。
+     * 每次新建 [ZipFile] 只读自己那一份句柄，天然线程安全，也不会被别人的关闭动作波及。
+     */
+    private fun parseDescriptor(jar: Path): ParsedDescriptor = try {
+        ZipFile(jar.toFile()).use { zip ->
+            val entry = zip.getEntry("xkbot-plugin.json")
+                ?: zip.getEntry("META-INF/xkbot-plugin.json")
+            if (entry == null) {
+                ParsedDescriptor(null, "jar 内缺少 xkbot-plugin.json")
+            } else {
+                val text = zip.getInputStream(entry).use {
+                    it.reader(StandardCharsets.UTF_8).readText()
+                }
+                ParsedDescriptor(json.decodeFromString(PluginDescription.serializer(), text), null)
             }
-        } catch (t: Throwable) {
-            logger.warn("解析插件描述失败: jar={}", jar.fileName, t)
-            null
-        } finally {
-            cl.close()
         }
+    } catch (t: Throwable) {
+        logger.warn("解析插件描述失败: jar={}", jar.fileName, t)
+        ParsedDescriptor(null, "解析 xkbot-plugin.json 失败: ${describe(t)}")
     }
+
+    /** 拓扑排序失败（缺硬依赖 / 成环），带上出问题的 jar 以便记录失败。 */
+    private class TopologyException(val record: Record, message: String) : IllegalStateException(message)
 
     private fun topologicalSort(records: List<Record>): List<Record> {
         val byId = records.associateBy { it.description.id }
@@ -343,12 +529,16 @@ public class JarPluginManager(
 
         fun visit(record: Record) {
             if (record.description.id in visited) return
-            check(record.description.id !in visiting) {
-                "插件依赖出现环: ${record.description.id} 路径 ${visiting + record.description.id}"
+            if (record.description.id in visiting) {
+                throw TopologyException(
+                    record,
+                    "插件依赖出现环: ${record.description.id} 路径 ${visiting + record.description.id}",
+                )
             }
             visiting += record.description.id
             for (dep in record.description.depends) {
-                val target = byId[dep] ?: error("插件 ${record.description.id} 缺少硬依赖 $dep")
+                val target = byId[dep]
+                    ?: throw TopologyException(record, "插件 ${record.description.id} 缺少硬依赖 $dep")
                 visit(target)
             }
             for (soft in record.description.softDepends) {
@@ -375,6 +565,7 @@ public class JarPluginManager(
         var registeredPermissionNodes: List<String> = emptyList()
         var configCloseables: List<AutoCloseable> = emptyList()
         var resourceScope: PluginResourceScope? = null
+        var web: WebUi = WebUi.NOOP
         try {
             // 在 instance 创建之前跑插件 migration，确保 onLoad 看到 schema 已 ready
             migrationRunner.migratePlugin(record.description.id, classLoader)
@@ -399,6 +590,7 @@ public class JarPluginManager(
                 configSerializer = configSerializer,
             )
             resourceScope = scope
+            web = createWebUi(record.description, classLoader)
 
             val context = DefaultPluginContext(
                 description = record.description,
@@ -413,37 +605,59 @@ public class JarPluginManager(
                 configSerializer = configSerializer,
                 configStore = configStore,
                 storage = storage,
-                scheduler = scheduler,
+                scheduler = TrackingScheduler(scheduler, scope),
                 services = services,
+                history = chatHistoryService,
                 resourceScope = scope,
+                web = web,
             )
             // 1) 注入 context（之后插件内可读 logger / dataDir 等）
             instance.injectContext(context)
 
-            // 2) 注入 @Config 字段并注册热重载监听
-            configCloseables = ConfigInjector.inject(
+            // 2) 注入 @Config 字段并注册热重载监听（同时记录字段类型与文件名，供 Web 配置表单使用）
+            val injection = ConfigInjector.injectWithBindings(
                 instance = instance,
                 pluginId = record.description.id,
                 dataDirectory = dataDir,
                 configLoader = configLoader,
                 configSerializer = configSerializer,
                 watchService = configWatchService,
+                configStore = configStore,
             )
+            configCloseables = injection.closeables
 
             // 3) 走 onLoad（让插件准备好被其他插件用）
             instance.onLoad()
 
             synchronized(loaded) {
-                loaded += Loaded(record.description, instance, classLoader, scope, configCloseables, permissionNodes)
+                loaded += Loaded(
+                    record.description, instance, classLoader, scope, configCloseables, permissionNodes, record.jar,
+                    web = web, configBindings = injection.bindings,
+                )
             }
             logger.info("已加载插件 {} v{}", record.description.id, record.description.version)
         } catch (t: Throwable) {
             // 回滚已分配资源，避免 classLoader / 监听 / 权限节点泄漏
             configCloseables.asReversed().forEach { c -> runCatching { c.close() } }
             runCatching { resourceScope?.closeAll() }
+            closeWebUi(web)
             registeredPermissionNodes.forEach { node -> runCatching { permissionRegistry.unregister(node) } }
             runCatching { classLoader.close() }
             throw t
+        }
+    }
+
+    /** 调工厂创建门面；工厂失败时退回 no-op，不影响插件加载。 */
+    private fun createWebUi(description: PluginDescription, classLoader: ClassLoader): WebUi = try {
+        webUiFactory.create(description.id, description.name, description.version, classLoader)
+    } catch (t: Throwable) {
+        logger.warn("插件 {} 创建 Web 控制台门面失败，页面功能不可用: {}", description.id, t.message, t)
+        WebUi.NOOP
+    }
+
+    private fun closeWebUi(web: WebUi) {
+        if (web is AutoCloseable) {
+            runCatching { web.close() }.onFailure { logger.warn("关闭插件 Web 门面失败: {}", it.message) }
         }
     }
 
@@ -456,6 +670,12 @@ public class JarPluginManager(
         val resourceScope: PluginResourceScope,
         val configCloseables: List<AutoCloseable>,
         val permissionNodes: List<String>,
+        /** 来源 jar。 */
+        val jar: Path,
+        /** Web 控制台门面（卸载时关闭）。 */
+        val web: WebUi = WebUi.NOOP,
+        /** `@Config` 字段绑定（Tier 0 配置表单）。 */
+        val configBindings: List<PluginConfigBinding> = emptyList(),
     ) {
         /** 该插件注册的顶层命令名（含别名），从 resourceScope 获取。 */
         val commandNames: List<String> get() = resourceScope.commandNames

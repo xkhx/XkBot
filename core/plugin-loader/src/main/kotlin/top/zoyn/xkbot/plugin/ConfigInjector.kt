@@ -5,6 +5,7 @@ import top.zoyn.xkbot.api.config.Config
 import top.zoyn.xkbot.api.config.ConfigLoader
 import top.zoyn.xkbot.api.config.ConfigSerializer
 import top.zoyn.xkbot.api.config.ConfigSource
+import top.zoyn.xkbot.api.config.ConfigStore
 import top.zoyn.xkbot.api.plugin.XkBotPlugin
 import top.zoyn.xkbot.config.ConfigWatchService
 import java.nio.file.Files
@@ -29,6 +30,12 @@ public object ConfigInjector {
 
     private val logger = LoggerFactory.getLogger(ConfigInjector::class.java)
 
+    /** [injectWithBindings] 的结果：卸载时要关闭的句柄 + 每个 `@Config` 字段的绑定。 */
+    public class Injection(
+        public val closeables: List<AutoCloseable>,
+        public val bindings: List<PluginConfigBinding>,
+    )
+
     /**
      * @return 插件被禁用时需要 close 的句柄列表（用于撤销监听）。
      */
@@ -39,8 +46,26 @@ public object ConfigInjector {
         configLoader: ConfigLoader,
         configSerializer: ConfigSerializer,
         watchService: ConfigWatchService,
-    ): List<AutoCloseable> {
+    ): List<AutoCloseable> =
+        injectWithBindings(instance, pluginId, dataDirectory, configLoader, configSerializer, watchService, configStore = null)
+            .closeables
+
+    /**
+     * 与 [inject] 相同，并额外记录每个成功注入的 `@Config` 字段的类型与文件名（Tier 0 配置表单用）。
+     *
+     * @param configStore 写回用的插件配置仓库；为 null 时绑定的 `save` 直接用 [configSerializer] 写文件
+     */
+    public fun injectWithBindings(
+        instance: XkBotPlugin,
+        pluginId: String,
+        dataDirectory: Path,
+        configLoader: ConfigLoader,
+        configSerializer: ConfigSerializer,
+        watchService: ConfigWatchService,
+        configStore: ConfigStore?,
+    ): Injection {
         val closeables = mutableListOf<AutoCloseable>()
+        val bindings = mutableListOf<PluginConfigBinding>()
         Files.createDirectories(dataDirectory)
         val klass = instance::class
         for (prop in klass.memberProperties) {
@@ -92,6 +117,21 @@ public object ConfigInjector {
                     }
                 }
                 logger.debug("插件 {} 字段 {} 已注入并监听 {}", pluginId, prop.name, path)
+                bindings += PluginConfigBinding(
+                    file = fileName,
+                    propertyName = prop.name,
+                    type = targetClass,
+                    reader = { readProperty(instance, typedProp) },
+                    writer = { value ->
+                        if (configStore != null) {
+                            configStore.save(fileName, value)
+                        } else {
+                            Files.writeString(path, configSerializer.render(value))
+                        }
+                        // 立即生效；文件监听随后再注入一次同值并发布 ConfigReloadEvent
+                        writeProperty(instance, typedProp, value)
+                    },
+                )
             } catch (t: Throwable) {
                 logger.warn(
                     "插件 {} 字段 {} @Config 注入失败: {}",
@@ -99,7 +139,19 @@ public object ConfigInjector {
                 )
             }
         }
-        return closeables
+        return Injection(closeables, bindings)
+    }
+
+    /** 读取字段当前值：优先 backing field（private / lateinit 未初始化时返回 null 而不是抛错）。 */
+    private fun readProperty(instance: XkBotPlugin, prop: KMutableProperty1<Any, Any?>): Any? {
+        val field = prop.javaField ?: return runCatching { prop.getter.call(instance) }.getOrNull()
+        val original = field.isAccessible
+        return try {
+            field.isAccessible = true
+            field.get(instance)
+        } finally {
+            field.isAccessible = original
+        }
     }
 
     /**

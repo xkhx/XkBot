@@ -15,6 +15,7 @@ import top.zoyn.xkbot.api.plugin.PluginResourceScope
 import top.zoyn.xkbot.api.plugin.ServiceRegistry
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
+import top.zoyn.xkbot.api.web.WebUi
 import java.nio.file.Path
 
 /** 默认 [PluginContext] 数据类。 */
@@ -34,4 +35,9 @@ public data class DefaultPluginContext(
     override val scheduler: Scheduler,
     override val services: ServiceRegistry,
     override val resourceScope: PluginResourceScope,
+    /** Web 控制台门面；默认 no-op（未启用）。 */
+    override val web: WebUi = WebUi.NOOP,
+    /** 只读聊天历史服务；由框架注入，未启用时为 noop 实现。 */
+    override val history: top.zoyn.xkbot.api.history.ChatHistoryService =
+        top.zoyn.xkbot.api.history.NoopChatHistoryService,
 ) : PluginContext

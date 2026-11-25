@@ -219,6 +219,106 @@ class PluginHotLoadTest {
         assertTrue(manager.loadedDescriptions().any { it.id == "new-plugin" })
     }
 
+    // ======================== 加载失败记录 / 状态事件 ========================
+
+    @Test
+    fun `主类不存在时记录加载失败 修好后成功加载即清除`() = runBlocking {
+        createTestPluginJar("gacha", TestPluginA::class.java, mainName = "no.such.Main", fileName = "gacha-1.0.jar")
+        val r1 = manager.loadPlugin("gacha")
+        assertTrue(r1 is PluginLoadResult.Failed, "r1=$r1")
+        val f = manager.loadFailures().single()
+        assertEquals("gacha", f.id)
+        assertEquals("gacha-1.0.jar", f.file)
+        assertTrue(f.reason.contains("no.such.Main"), f.reason)
+        assertTrue(f.at > 0)
+
+        createTestPluginJar("gacha", TestPluginA::class.java, fileName = "gacha-1.0.jar")
+        assertEquals(PluginLoadResult.Success, manager.loadPlugin("gacha"))
+        assertTrue(manager.loadFailures().isEmpty(), "成功加载后应清除失败记录")
+        assertEquals("gacha-1.0.jar", manager.loadedFile("gacha"))
+    }
+
+    @Test
+    fun `启动期 onEnable 失败与缺少描述文件的 jar 都被记录`() = runBlocking {
+        createTestPluginJar("boom", TestPluginEnableBoom::class.java)
+        JarOutputStream(Files.newOutputStream(pluginsDir.resolve("broken.jar"))).use { jar ->
+            jar.putNextEntry(JarEntry("readme.txt"))
+            jar.write("no descriptor".toByteArray())
+            jar.closeEntry()
+        }
+        manager.loadAll()
+        manager.enableAll()
+
+        val byFile = manager.loadFailures().associateBy { it.file }
+        assertEquals(setOf("boom.jar", "broken.jar"), byFile.keys)
+        assertTrue(byFile.getValue("boom.jar").reason.contains("enable boom"))
+        assertEquals(null, byFile.getValue("broken.jar").id)
+        assertTrue(byFile.getValue("broken.jar").reason.contains("xkbot-plugin.json"))
+    }
+
+    @Test
+    fun `缺少依赖也记录为加载失败`() = runBlocking {
+        createTestPluginJar("dep", TestPluginA::class.java, depends = listOf("base"))
+        manager.loadPlugin("dep")
+        assertTrue(manager.loadFailures().single().reason.contains("base"))
+    }
+
+    @Test
+    fun `状态监听覆盖加载 卸载 重载`() = runBlocking {
+        val events = mutableListOf<String>()
+        manager.addStateListener { id, state, version -> events += "$id:${state.wire}:$version" }
+        createTestPluginJar("p", TestPluginA::class.java)
+        manager.loadPlugin("p")
+        manager.reloadPlugin("p")
+        manager.unloadPlugin("p")
+        assertEquals(
+            listOf("p:enabled:1.0.0", "p:reloading:1.0.0", "p:enabled:1.0.0", "p:unloaded:1.0.0"),
+            events,
+        )
+
+        events.clear()
+        createTestPluginJar("bad", TestPluginA::class.java, mainName = "no.such.Main")
+        manager.loadPlugin("bad")
+        assertEquals(listOf("bad:failed:1.0.0"), events)
+    }
+
+    @Test
+    fun `jar 句柄被关闭后仍能读出插件描述`() = runBlocking {
+        createTestPluginJar("c", TestPluginA::class.java, fileName = "c.jar")
+        val jarPath = pluginsDir.resolve("c.jar")
+
+        // 模拟线上：插件被卸载/重载时关掉过这个 jar 的 classloader。
+        // 旧实现用 URLClassLoader.getResourceAsStream，会被 JarURLConnection 的
+        // 共享 JarFile 缓存污染，之后一律抛 "zip file closed"。
+        java.net.URLClassLoader(arrayOf(jarPath.toUri().toURL()), null).close()
+        java.net.URLClassLoader(arrayOf(jarPath.toUri().toURL()), null).close()
+
+        val jars = manager.availableJars()
+        assertEquals("c", jars.single().description?.id, "关闭过 classloader 后仍应解析出描述")
+        assertEquals(emptyList<Any>(), manager.loadFailures().toList())
+    }
+
+    @Test
+    fun `availableJars 列出未加载的 jar 及其描述`() = runBlocking {
+        createTestPluginJar("a", TestPluginA::class.java)
+        createTestPluginJar("b", TestPluginB::class.java)
+        manager.loadPlugin("a")
+        val jars = manager.availableJars()
+        assertEquals(listOf("a.jar", "b.jar"), jars.map { it.file })
+        assertEquals(listOf(true, false), jars.map { it.loaded })
+        assertEquals("b", jars[1].description?.id)
+    }
+
+    @Test
+    fun `周期任务登记为 task 资源 卸载时随作用域取消`() = runBlocking {
+        createTestPluginJar("t", TestPluginWithTask::class.java)
+        val r = manager.loadPlugin("t")
+        assertEquals(PluginLoadResult.Success, r, "r=$r failures=${manager.loadFailures()}")
+        assertEquals(1, manager.resourceCounts("t")["task"])
+        manager.unloadPlugin("t")
+        assertTrue(manager.resourceCounts("t").isEmpty())
+    }
+
     // ======================== 辅助方法 ========================
 
     private fun createTestPluginJar(
@@ -227,19 +327,21 @@ class PluginHotLoadTest {
         depends: List<String> = emptyList(),
         softDepends: List<String> = emptyList(),
         permissions: List<PermissionDeclaration> = emptyList(),
+        mainName: String = mainClass.name,
+        fileName: String = "$id.jar",
     ) {
         val description = PluginDescription(
             id = id,
             name = id,
             version = "1.0.0",
-            main = mainClass.name,
+            main = mainName,
             depends = depends,
             softDepends = softDepends,
             permissions = permissions,
         )
         val descriptorJson = Json.encodeToString(PluginDescription.serializer(), description)
 
-        val jarPath = pluginsDir.resolve("$id.jar")
+        val jarPath = pluginsDir.resolve(fileName)
         JarOutputStream(Files.newOutputStream(jarPath)).use { jar ->
             // 写入 xkbot-plugin.json
             jar.putNextEntry(JarEntry("xkbot-plugin.json"))
@@ -253,6 +355,22 @@ class PluginHotLoadTest {
                 jar.putNextEntry(JarEntry(classFileName))
                 jar.write(classBytes)
                 jar.closeEntry()
+            }
+            // 同时写入它的内部类（lambda / 协程状态机，如 Main$onEnable$2.class），
+            // 否则会从测试 classpath 加载，跨 ClassLoader 访问时抛 IllegalAccessError
+            val url = mainClass.classLoader.getResource(classFileName)
+            if (url != null && url.protocol == "file") {
+                val dir = java.nio.file.Paths.get(url.toURI()).parent
+                val prefix = mainClass.simpleName + "$"
+                val pkgPath = classFileName.substringBeforeLast('/')
+                Files.list(dir).use { files ->
+                    files.filter { it.fileName.toString().startsWith(prefix) && it.fileName.toString().endsWith(".class") }
+                        .forEach { inner ->
+                            jar.putNextEntry(JarEntry("$pkgPath/${inner.fileName}"))
+                            jar.write(Files.readAllBytes(inner))
+                            jar.closeEntry()
+                        }
+                }
             }
         }
     }
@@ -341,5 +459,19 @@ public class TestPluginA : XkBotPlugin() {
 public class TestPluginB : XkBotPlugin() {
     override suspend fun onEnable() {
         logger.info("TestPluginB enabled")
+    }
+}
+
+/** onEnable 必定抛错，用于验证启用失败的记录。 */
+public class TestPluginEnableBoom : XkBotPlugin() {
+    override suspend fun onEnable() {
+        error("enable boom")
+    }
+}
+
+/** 启用时注册一个周期任务，用于验证 task 资源计数。 */
+public class TestPluginWithTask : XkBotPlugin() {
+    override suspend fun onEnable() {
+        context.scheduler.repeat(Duration.parse("1h"), Duration.parse("1h")) { }
     }
 }
