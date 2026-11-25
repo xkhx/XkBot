@@ -204,4 +204,76 @@ class ConfigDiffReporterTest {
             assertTrue(content.startsWith("#"))
         }
     }
+
+    @Test
+    fun `缺失键会追加到用户文件末尾且原文一字不改`(@TempDir tmp: Path) {
+        val builtin = """
+            xkbot {
+              history {
+                enabled = true
+                retention-days = 30
+              }
+            }
+        """.trimIndent()
+        val original = "xkbot {\n  # 我自己写的注释\n  help { render = \"text\" }\n}\n"
+        val userPath = tmp.resolve("config.conf").also { Files.writeString(it, original) }
+
+        val appended = ConfigDiffReporter.appendMissingKeys(userPath, builtin)
+
+        assertEquals(listOf("xkbot.history.enabled", "xkbot.history.retention-days"), appended)
+        val content = Files.readString(userPath, StandardCharsets.UTF_8)
+        assertTrue(content.startsWith(original), "原有内容（含注释）必须原样保留")
+        assertTrue(content.contains("xkbot.history.enabled = true"))
+        assertTrue(content.contains("xkbot.history.retention-days = 30"))
+        assertTrue(content.contains("自动追加"))
+    }
+
+    @Test
+    fun `追加是幂等的 第二次不再写入`(@TempDir tmp: Path) {
+        val builtin = "xkbot { history { enabled = true } }"
+        val userPath = tmp.resolve("config.conf").also { Files.writeString(it, "xkbot { help { render = \"text\" } }") }
+
+        assertEquals(1, ConfigDiffReporter.appendMissingKeys(userPath, builtin).size)
+        val afterFirst = Files.readString(userPath, StandardCharsets.UTF_8)
+        assertTrue(ConfigDiffReporter.appendMissingKeys(userPath, builtin).isEmpty())
+        assertEquals(afterFirst, Files.readString(userPath, StandardCharsets.UTF_8))
+    }
+
+    @Test
+    fun `用户改过的已有值不会被覆盖`(@TempDir tmp: Path) {
+        val builtin = """
+            xkbot {
+              history { enabled = true }
+              help { render = "text" }
+            }
+        """.trimIndent()
+        val userPath = tmp.resolve("config.conf").also {
+            Files.writeString(it, "xkbot { history { enabled = false } }")
+        }
+
+        val appended = ConfigDiffReporter.appendMissingKeys(userPath, builtin)
+
+        // history.enabled 用户已显式设成 false，不能被追加覆盖；只补 help.render
+        assertEquals(listOf("xkbot.help.render"), appended)
+        val content = Files.readString(userPath, StandardCharsets.UTF_8)
+        assertTrue(content.contains("enabled = false"))
+        assertTrue(!content.contains("xkbot.history.enabled"))
+    }
+
+    @Test
+    fun `未解析的占位值不会被写成字面量`(@TempDir tmp: Path) {
+        val builtin = """
+            xkbot {
+              protocol.onebot { access-token = ${'$'}{?ONEBOT_TOKEN} }
+              help { render = "text" }
+            }
+        """.trimIndent()
+        val userPath = tmp.resolve("config.conf").also { Files.writeString(it, "xkbot { }") }
+
+        val appended = ConfigDiffReporter.appendMissingKeys(userPath, builtin)
+
+        assertEquals(listOf("xkbot.help.render"), appended)
+        val content = Files.readString(userPath, StandardCharsets.UTF_8)
+        assertTrue(!content.contains("access-token"), "无法解析的占位不应写进文件")
+    }
 }

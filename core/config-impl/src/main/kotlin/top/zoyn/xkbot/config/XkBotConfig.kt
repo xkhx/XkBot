@@ -23,6 +23,31 @@ public data class XkBotConfig(
      * 详见 [CooldownOverrideEntry] 的字段说明，以及 PLAN.md §6.5.7 配置覆盖。
      */
     val cooldowns: Map<String, CooldownOverrideEntry> = emptyMap(),
+    /** 聊天记录（历史）服务配置。 */
+    val history: HistoryConfig = HistoryConfig(),
+)
+
+/**
+ * 聊天记录配置。
+ *
+ * 全局默认开启，但会话仍需显式 `/history enable` 才会采集——所以开启全局不会自动记录任何群。
+ */
+public data class HistoryConfig(
+    val enabled: Boolean = true,
+    val retentionDays: Int = 30,
+    val tombstoneRetentionDays: Int = 90,
+    val maxRowsTotal: Long = 2_000_000L,
+    val recordOutgoing: Boolean = true,
+    val queueCapacity: Int = 10_000,
+    val batchSize: Int = 200,
+    val flushIntervalMillis: Long = 250L,
+    val enqueueTimeoutMillis: Long = 200L,
+    val snapshotTimeoutMillis: Long = 5_000L,
+    val shutdownTimeoutMillis: Long = 10_000L,
+    val maxPageSize: Int = 500,
+    val cursorTtlMillis: Long = 600_000L,
+    /** 关键词检索允许的最大回溯天数：超过即拒绝，避免 CLOB 无界扫表。 */
+    val keywordMaxLookbackDays: Int = 30,
 )
 
 public data class DatabaseConfig(
@@ -116,10 +141,16 @@ public data class ReverseWsConfig(
 /**
  * Web 控制台配置。
  *
- * 默认关闭、仅监听本地。生产部署如需开放公网请放在 HTTPS 反向代理后并设置强 token。
+ * 默认关闭、仅监听本地。公网访问推荐「HTTPS 反向代理 + CDN」：Ktor 保持监听 127.0.0.1，
+ * 由同机反向代理终止 TLS，并在 [proxy] 里只信任本机代理地址。
  *
- * [ipAllowList] 暴露公网时强烈建议配置：只放行白名单内来源（精确 IP 或 CIDR 网段），
- * 把扫描器 / 爆破挡在鉴权之前。空列表 = 不启用白名单（放行所有）。
+ * [ipAllowList] 已不再推荐使用（保留兼容，留空 = 不启用白名单，放行所有）。
+ *
+ * @property publicUrl 控制台对外地址（如 `https://bot.example.com`），可选；配置后用于 Origin 校验
+ * @property pluginIsolation 插件自定义页面的隔离方式：`shadow`（默认）/ `iframe`（全局强制）
+ * @property proxy 可信反向代理与真实客户端 IP 头配置
+ * @property entryCode 入口安全码，可选；非空时浏览器需先访问 `/<entryCode>` 解锁（下发入口
+ *   Cookie），未解锁的请求一律 404。只允许 `[A-Za-z0-9_-]{4,64}`，非法时按未启用处理。
  */
 public data class WebConsoleConfig(
     val enabled: Boolean = false,
@@ -129,6 +160,23 @@ public data class WebConsoleConfig(
     val allowRemote: Boolean = false,
     val enableLogStream: Boolean = true,
     val ipAllowList: List<String> = emptyList(),
+    val publicUrl: String = "",
+    val pluginIsolation: String = "shadow",
+    val entryCode: String = "",
+    val proxy: WebConsoleProxyConfig = WebConsoleProxyConfig(),
+)
+
+/**
+ * Web 控制台的反向代理配置。
+ *
+ * @property trustedProxies 可信代理的 IP 或 CIDR；只有 TCP 对端在列表内时才读取转发头。
+ *  为空 = 不采信任何转发头（直接使用 TCP 对端地址）
+ * @property clientIpHeader 承载真实客户端 IP 的请求头，默认 `X-Real-IP`；
+ *  设为 `X-Forwarded-For` 时从右往左跳过可信地址取第一个不可信地址
+ */
+public data class WebConsoleProxyConfig(
+    val trustedProxies: List<String> = emptyList(),
+    val clientIpHeader: String = "X-Real-IP",
 )
 
 /**

@@ -57,6 +57,10 @@ internal class OneBotForwardWsClient(
     private val eventBus: EventBus,
     parentScope: CoroutineScope? = null,
     rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
+    /** 消息发送结果观察者（Web 控制台计数）；null 不统计。 */
+    sendObserver: SendObserver? = null,
+    /** 框架级富字段发送观察者（聊天历史）；null 不记录。 */
+    private val messageObserver: top.zoyn.xkbot.api.bot.MessageSendObserver? = null,
 ) : OneBotConnection, OneBotActionSender {
 
     private val logger = LoggerFactory.getLogger(OneBotForwardWsClient::class.java)
@@ -98,6 +102,9 @@ internal class OneBotForwardWsClient(
         } else {
             this
         },
+        sendObserver = sendObserver,
+        selfIdProvider = { currentBot.value?.id ?: lastBotId ?: 0L },
+        messageObserver = messageObserver,
     )
 
     override val sessionLabel: String = "forward:$url"

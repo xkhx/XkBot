@@ -19,6 +19,18 @@ public data class OneBotConnectionInfo(
     val botId: Long?,
     val lastHeartbeatAtMs: Long,
     val canReconnect: Boolean,
+    /** 管理 profile 的稳定 ID；旧的启动期 builder 连接为 null。 */
+    val profileId: String? = null,
+    /** 控制台显示名称。 */
+    val name: String? = null,
+    /** 正向 URL；反向连接为 null。 */
+    val url: String? = null,
+    /** 反向监听配置；正向连接为 null。 */
+    val host: String? = null,
+    val port: Int? = null,
+    val path: String? = null,
+    /** 仅表示凭据是否已设置，不暴露凭据内容。 */
+    val tokenConfigured: Boolean = false,
 )
 
 /**

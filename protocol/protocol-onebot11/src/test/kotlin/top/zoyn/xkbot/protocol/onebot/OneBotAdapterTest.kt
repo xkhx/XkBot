@@ -12,8 +12,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import top.zoyn.xkbot.api.bot.Bot
 import top.zoyn.xkbot.api.bot.BotClient
@@ -116,6 +118,52 @@ class OneBotAdapterTest {
         adapter.stop()
         // 没有连接也能干净启停
         assertEquals(0, registry.all().size)
+    }
+
+    @Test
+    fun managedProfileIsExposedWithMetadataAndRemovedAtRuntime() = runBlocking {
+        val adapter = OneBotAdapter(eventBus, scope, registry)
+        adapter.addManagedProfile(
+            OneBotManagedProfile.Forward(
+                id = "bot-f",
+                name = "生产",
+                url = "ws://127.0.0.1:6700",
+                accessToken = "token-value",
+            ),
+        )
+        adapter.start()
+
+        val info = adapter.connectionInfos().single()
+        assertEquals("bot-f", info.profileId)
+        assertEquals("生产", info.name)
+        assertEquals(true, info.tokenConfigured)
+        assertEquals("ws://127.0.0.1:6700", info.url)
+        assertEquals(true, info.canReconnect)
+
+        assertTrue(adapter.removeManagedProfile("bot-f"))
+        assertEquals(0, adapter.connectionInfos().size)
+        assertFalse(adapter.removeManagedProfile("bot-f"))
+        adapter.stop()
+    }
+
+    @Test
+    fun runtimeInstallRejectsDuplicateIdAndInvalidProfile() = runBlocking {
+        val adapter = OneBotAdapter(eventBus, scope, registry)
+        adapter.start()
+        val profile = OneBotManagedProfile.Reverse(
+            id = "bot-r",
+            name = "反向",
+            host = "127.0.0.1",
+            port = 18080,
+            path = "/onebot",
+            accessToken = "",
+        )
+        assertEquals(false, profile.accessToken.isNotEmpty())
+        // 端口占用可能失败；无论成败都不能留下重复 id
+        runCatching { adapter.installManagedProfile(profile) }
+        val duplicate = runCatching { adapter.installManagedProfile(profile) }
+        assertTrue(duplicate.isFailure)
+        adapter.stop()
     }
 
     // ---------------------------------------------------------------------

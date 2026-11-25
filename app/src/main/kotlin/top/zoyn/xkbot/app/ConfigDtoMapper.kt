@@ -67,6 +67,13 @@ internal object ConfigDtoMapper {
                 adminToken = mask(cfg.webConsole.adminToken),
                 allowRemote = cfg.webConsole.allowRemote,
                 enableLogStream = cfg.webConsole.enableLogStream,
+                publicUrl = cfg.webConsole.publicUrl,
+                pluginIsolation = cfg.webConsole.pluginIsolation,
+                entryCode = mask(cfg.webConsole.entryCode),
+                proxy = top.zoyn.xkbot.web.service.WebConsoleProxyDto(
+                    trustedProxies = cfg.webConsole.proxy.trustedProxies,
+                    clientIpHeader = cfg.webConsole.proxy.clientIpHeader,
+                ),
             ),
             cooldowns = cfg.cooldowns.mapValues { (_, v) ->
                 top.zoyn.xkbot.web.service.CooldownOverrideDto(

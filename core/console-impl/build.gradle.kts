@@ -7,6 +7,8 @@ dependencies {
     api(project(":api:core-api"))
     implementation(project(":api:permission-api"))
     implementation(project(":api:plugin-api"))
+    // /history 命令需要 ConversationKey 等历史 API 类型
+    implementation(project(":api:history-api"))
     implementation(project(":core:command-brigadier"))
 
     implementation(libs.brigadier)

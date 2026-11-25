@@ -20,9 +20,12 @@ dependencies {
     implementation(project(":core:storage-impl"))
     implementation(project(":core:web-console"))
     implementation(project(":core:image-render"))
+    implementation(project(":core:history-impl"))
     implementation(project(":permission-luckperms"))
     implementation(project(":protocol:protocol-common"))
     implementation(project(":protocol:protocol-onebot11"))
+    implementation(project(":protocol:protocol-qqbot"))
+    implementation(project(":api:qqbot-api"))
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.slf4j)

@@ -1,5 +1,6 @@
 package top.zoyn.xkbot.api.message
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import top.zoyn.xkbot.api.bot.BotClient
 import top.zoyn.xkbot.api.bot.MessageDetail
@@ -196,7 +197,10 @@ public sealed interface MessageSegment {
     /** 自定义 / 未识别的段，原样保留。 */
     @Serializable
     public data class Custom(
-        override val type: String,
+        // `type` 是多态序列化的类型判别键（classDiscriminator），这个字段若仍叫 `type`
+        // 会让 kotlinx.serialization 直接抛 "conflicts with JSON class discriminator"；
+        // 因此换一个序列化名，Kotlin 侧仍是 `segment.type`，源码与二进制都不受影响。
+        @SerialName("custom_type") override val type: String,
         public val data: Map<String, String> = emptyMap(),
     ) : MessageSegment
 }

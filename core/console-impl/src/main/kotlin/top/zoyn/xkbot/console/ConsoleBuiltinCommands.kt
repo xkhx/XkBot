@@ -198,33 +198,38 @@ public object ConsoleBuiltinCommands {
     }
 
     /**
-     * `web` 命令树: Web 控制台 IP 白名单管理。
+     * `web` 命令树: Web 控制台 IP 白名单管理与账号重置。
      *
      * 子命令: 
      * - `/web list` — 列出当前白名单（静态 + 动态）
      * - `/web allow <ip>` — 添加 IP / CIDR 到动态白名单
      * - `/web remove <ip>` — 从动态白名单移除
+     * - `/web reset [confirm]` — 删除全部 Web 账号并回到首次初始化（需 `confirm` 才执行）
      *
      * **来源限制**: 仅允许控制台（`channel=console`）与私聊（`channel=private`）触发；
-     * 群聊里执行直接拒绝——白名单是访问控制，不应在群里公开操作。
+     * 群聊里执行直接拒绝——白名单和账号重置是访问控制，不应在群里公开操作。
      *
      * **权限**: `xkbot.web.admin`。控制台 `hasPermission` 永真天然拥有；私聊需显式授权。
      *
-     * 三个操作通过 lambda 注入（返回人类可读结果），避免 console-impl 依赖 web-console。
+     * 各操作通过 lambda 注入（返回人类可读结果），避免 console-impl 依赖 web-console。
      *
      * @param addAction (ip, addedBy) → 结果消息
      * @param removeAction (ip) → 结果消息
      * @param listAction () → 结果消息
+     * @param resetAction 为 null 时不注册 `/web reset`；(confirm) → 结果消息
      */
     public fun web(
         addAction: suspend (ip: String, addedBy: String?) -> String,
         removeAction: suspend (ip: String) -> String,
         listAction: suspend () -> String,
+        resetAction: (suspend (confirm: Boolean) -> String)? = null,
     ): LiteralCommandNode<CommandSource> {
         CommandDescriptionRegistry.register("web", "Web 控制台 IP 白名单管理")
         CommandDescriptionRegistry.register("web/list", "列出 IP 白名单")
         CommandDescriptionRegistry.register("web/allow", "添加 IP 到白名单")
         CommandDescriptionRegistry.register("web/remove", "从白名单移除 IP")
+        CommandDescriptionRegistry.register("web/reset", "重置 Web 账号（回到首次初始化）")
+        CommandDescriptionRegistry.register("web/reset confirm", "确认重置 Web 账号")
 
         // 群聊拒绝：channel 为 group 时不放行。返回 null 表示允许，非 null 是拒绝原因。
         fun rejectIfGroup(source: CommandSource): String? {
@@ -289,6 +294,35 @@ public object ConsoleBuiltinCommands {
                             }
                     )
             )
+            // /web reset [confirm]
+            .apply {
+                resetAction?.let { reset ->
+                    then(
+                        LiteralArgumentBuilder.literal<CommandSource>("reset")
+                            .executes { ctx ->
+                                rejectIfGroup(ctx.source)?.let { reason ->
+                                    runBlocking { ctx.source.reply(reason) }
+                                    return@executes Command.SINGLE_SUCCESS
+                                }
+                                val text = runBlocking { reset(false) }
+                                runBlocking { ctx.source.reply(text) }
+                                Command.SINGLE_SUCCESS
+                            }
+                            .then(
+                                LiteralArgumentBuilder.literal<CommandSource>("confirm")
+                                    .executes { ctx ->
+                                        rejectIfGroup(ctx.source)?.let { reason ->
+                                            runBlocking { ctx.source.reply(reason) }
+                                            return@executes Command.SINGLE_SUCCESS
+                                        }
+                                        val text = runBlocking { reset(true) }
+                                        runBlocking { ctx.source.reply(text) }
+                                        Command.SINGLE_SUCCESS
+                                    }
+                            )
+                    )
+                }
+            }
             .build()
     }
 }

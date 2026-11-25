@@ -15,6 +15,10 @@ import top.zoyn.xkbot.config.ConfigWatchService
 import top.zoyn.xkbot.config.CooldownOverrideMapper
 import top.zoyn.xkbot.config.HoconConfigSerializer
 import top.zoyn.xkbot.config.HopliteConfigLoader
+import top.zoyn.xkbot.api.event.subscribe
+import top.zoyn.xkbot.app.web.toManagedProfile
+import top.zoyn.xkbot.app.web.toQqProfile
+import top.zoyn.xkbot.api.plugin.registerService
 import top.zoyn.xkbot.config.XkBotConfig
 import top.zoyn.xkbot.config.loadXkBotConfig
 import top.zoyn.xkbot.console.ConsoleBuiltinCommands
@@ -49,7 +53,7 @@ import java.util.concurrent.atomic.AtomicReference
 public object BootstrapMain {
 
     /** 框架版本号。LP / 日志 / 插件 API 等多处引用。 */
-    public const val VERSION: String = "1.2.0"
+    public const val VERSION: String = "1.3.1"
 
     private val logger = LoggerFactory.getLogger(BootstrapMain::class.java)
     private val running = AtomicReference<Runtime?>(null)
@@ -187,6 +191,38 @@ public object BootstrapMain {
         private val auditLogServiceRef = java.util.concurrent.atomic.AtomicReference<top.zoyn.xkbot.web.service.AuditLogService>()
 
         /**
+         * Web 控制台统一事件通道（`/ws/events`）。始终构造（开销只是一个 SharedFlow），
+         * 让 OneBot 适配器等在 webConsole 启用前就能拿到引用；无订阅者时事件直接丢弃。
+         * 后续任务的插件状态 / 申请存储 / WebUiRegistry 也从这里发布。
+         */
+        private val eventHub = top.zoyn.xkbot.web.event.EventHub()
+
+        /**
+         * Web 控制台 P4：插件页面注册表 + 插件门面工厂 + `@Config` 访问。须在插件加载前构造
+         * （插件 onEnable 时注册页面）；Web 控制台未启用时门面为 no-op。
+         */
+        private val pluginWeb = top.zoyn.xkbot.app.web.PluginWebWiring(
+            eventHub = eventHub,
+            enabled = config.webConsole.enabled,
+        )
+
+        /**
+         * Web 控制台 P3 组装：总览数据、消息计数、申请存储、插件状态事件。始终构造，
+         * 让申请 / 计数在 Web 控制台启用前就开始收集（见 [top.zoyn.xkbot.app.web.OverviewWiring]）。
+         */
+        private val overviewWiring = top.zoyn.xkbot.app.web.OverviewWiring(
+            eventHub = eventHub,
+            scope = context.scope,
+            scheduler = context.scheduler,
+            bots = context.bots,
+        )
+
+        init {
+            // PluginDto.pages 取插件已注册的 Web 页面数
+            overviewWiring.pageCounter = pluginWeb::pageCount
+        }
+
+        /**
          * 命令菜单图片渲染器。构造失败（缺字体环境异常 / image-render 依赖未就位等）时为 null，
          * `/help` 自动走纯文字。即便 `help.render=text` 也会尝试创建，以支持运行时热切到 image。
          */
@@ -204,7 +240,11 @@ public object BootstrapMain {
             auditSinkProvider = {
                 val service = auditLogServiceRef.get() ?: return@BrigadierCommandRegistry null
                 top.zoyn.xkbot.api.command.audit.CommandAuditSink { source, type, target, ok, message ->
-                    service.record(source = source, type = type, target = target, ok = ok, message = message)
+                    // actor：Web 执行的命令在请求协程里，AuditActor 已带上 Web 用户名；
+                    // 控制台 stdin / JLine 没有上下文，按 "console" 记；QQ 来源保持 null
+                    val actor = top.zoyn.xkbot.web.service.AuditActor.current()
+                        ?: if (source == "console") top.zoyn.xkbot.web.service.AuditActor.CONSOLE else null
+                    service.record(source = source, type = type, target = target, ok = ok, message = message, actor = actor)
                 }
             },
             menuRenderer = menuRenderer,
@@ -214,6 +254,14 @@ public object BootstrapMain {
         private val configSerializer = HoconConfigSerializer()
         private var configWatchService: ConfigWatchService? = null
         private var oneBotAdapter: OneBotAdapter? = null
+        /** QQ 官方 Bot 适配器；启动后始终存在。 */
+        private var qqBotAdapter: top.zoyn.xkbot.protocol.qqbot.QqBotAdapter? = null
+        /** openid ↔ 数字 ID 映射；`/qqid` 命令使用。 */
+        private var qqIdMapper: top.zoyn.xkbot.protocol.qqbot.QqIdMapper? = null
+        private var qqCommandHandle: AutoCloseable? = null
+        /** 聊天记录运行时；启动后始终存在（禁用时内部为 noop 服务）。 */
+        private val historyRuntimeRef =
+            java.util.concurrent.atomic.AtomicReference<top.zoyn.xkbot.history.HistoryRuntime>()
         private var pluginManager: JarPluginManager? = null
         private var messageDispatcher: MessageDispatcher? = null
         private var consoleReader: ConsoleCommandReader? = null
@@ -225,6 +273,8 @@ public object BootstrapMain {
         private var webConsoleServer: top.zoyn.xkbot.web.WebConsoleServer? = null
         /** Web 控制台 IP 白名单存储；webConsole 启用时构造，供 /web 命令操作。 */
         private var ipAllowStore: top.zoyn.xkbot.web.auth.IpAllowStore? = null
+        /** 部署安全统计（明文访问、缺真实 IP 头）；webConsole 启用时构造，供总览检查规则读取。 */
+        private var webConsoleDeploymentStats: top.zoyn.xkbot.web.service.DeploymentStats? = null
         private val startTime = System.currentTimeMillis()
 
         suspend fun start() {
@@ -250,6 +300,40 @@ public object BootstrapMain {
                 initialDelay = kotlin.time.Duration.parse("5m"),
                 period = kotlin.time.Duration.parse("5m"),
             ) { CommandStats.flush() }
+
+            // 2.65 聊天记录：先于协议启动，保证第一条消息就能入队
+            // 官方 Bot 的覆盖范围要问平台侧的群接收设置（recv_msg_setting），
+            // 但 QQ 适配器在协议启动阶段才建好，所以先留一个占位解析器。
+            var qqCoverageOf: (suspend (top.zoyn.xkbot.api.history.ConversationKey) -> top.zoyn.xkbot.api.history.CoverageKind)? = null
+            val historyRuntime = top.zoyn.xkbot.history.HistoryRuntime(
+                dataSource = storage.dataSource(),
+                settings = config.history.toHistorySettings(),
+                scope = context.scope,
+                driver = config.database.driver,
+                coverageProvider = { scope ->
+                    when (scope.platform) {
+                        // OneBot 普通群消息能看到全部内容
+                        "onebot11" -> top.zoyn.xkbot.api.history.CoverageKind.FULL
+                        else -> qqCoverageOf?.invoke(scope) ?: top.zoyn.xkbot.api.history.CoverageKind.UNKNOWN
+                    }
+                },
+            )
+            historyRuntime.start()
+            historyRuntimeRef.set(historyRuntime)
+            historyRuntime.recorder?.let { recorder ->
+                context.eventBus.subscribe<top.zoyn.xkbot.api.event.GroupMessageEvent>(
+                    top.zoyn.xkbot.api.event.EventPriority.HIGHEST,
+                ) { recorder.onGroupMessage(it) }
+                context.eventBus.subscribe<top.zoyn.xkbot.api.event.GroupMessageRecallEvent>(
+                    top.zoyn.xkbot.api.event.EventPriority.HIGHEST,
+                ) { recorder.onGroupRecall(it) }
+            }
+
+            // 2.7 QQ 官方 Bot: openid → 数字 ID 映射（复用既有数据源，重启后映射稳定）
+            val qqIdStore = top.zoyn.xkbot.storage.ExposedQqIdStore.create(storage.dataSource())
+            val qqIdMapper = top.zoyn.xkbot.protocol.qqbot.QqIdMapper(qqIdStore)
+            this.qqIdMapper = qqIdMapper
+            context.services.registerService<top.zoyn.xkbot.api.qqbot.QqOfficialIds>(qqIdMapper)
 
             // 3. 权限: 注册 LP 占位 + ServiceLoader 发现 + 激活
             permissionManager.register(top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider())
@@ -330,41 +414,174 @@ public object BootstrapMain {
                 insufficientMessage = config.permission.insufficientMessage,
             ).also { it.start() }
 
-            // 5. 协议层: 按配置启动正向 WS / 反向 WS
+            // 4.5 总览 / 申请：订阅消息计数、插件异常、好友 / 加群申请（须早于协议层连接）
+            overviewWiring.start(context.eventBus)
+            overviewWiring.attachAdapter { oneBotAdapter }
+
+            // 5. 协议层: 从持久化连接配置启动正向 WS / 反向 WS；适配器始终存在，供控制台运行期增删
             val onebot = config.protocol.onebot
-            if (onebot.forwardWs.enabled || onebot.reverseWs.enabled) {
-                val adapter = OneBotAdapter(
-                    eventBus = context.eventBus,
-                    parentScope = context.scope,
-                    botRegistry = context.bots,
-                )
-                // 发送限流（按账号独立的令牌桶；仅作用于 send_* 类动作）
-                val rateLimit = SendRateLimitOptions(
-                    enabled = onebot.sendRateLimit.enabled,
-                    perSecond = onebot.sendRateLimit.perSecond,
-                    burst = onebot.sendRateLimit.burst,
-                )
-                if (onebot.forwardWs.enabled) {
-                    adapter.addForwardWs(
-                        url = onebot.forwardWs.url,
-                        accessToken = onebot.forwardWs.accessToken,
-                        rateLimit = rateLimit,
+            val rateLimit = SendRateLimitOptions(
+                enabled = onebot.sendRateLimit.enabled,
+                perSecond = onebot.sendRateLimit.perSecond,
+                burst = onebot.sendRateLimit.burst,
+            )
+            val profileStore = top.zoyn.xkbot.app.web.BotProfileStore(
+                file = configPath.toAbsolutePath().parent
+                    ?.resolve("data/bot-profiles.json")
+                    ?: Paths.get("data/bot-profiles.json"),
+                seedConfig = config,
+            )
+            val adapter = OneBotAdapter(
+                eventBus = context.eventBus,
+                parentScope = context.scope,
+                botRegistry = context.bots,
+                onPresenceChanged = { selfId, connected, label ->
+                    eventHub.publish(
+                        "bot.state",
+                        top.zoyn.xkbot.web.event.BotStateEvent(selfId = selfId, connected = connected, sessionLabel = label),
                     )
-                }
-                if (onebot.reverseWs.enabled) {
-                    adapter.addReverseWs(
-                        host = onebot.reverseWs.host,
-                        port = onebot.reverseWs.port,
-                        path = onebot.reverseWs.path,
-                        accessToken = onebot.reverseWs.accessToken,
-                        rateLimit = rateLimit,
-                    )
-                }
-                adapter.start()
-                oneBotAdapter = adapter
-            } else {
-                logger.warn("OneBot 正向 / 反向 WebSocket 都未启用，框架不会与上游交互")
+                    overviewWiring.onPresenceChanged(selfId, connected, label)
+                },
+                sendObserver = overviewWiring.sendObserver,
+                managedRateLimit = rateLimit,
+                messageObserver = top.zoyn.xkbot.api.bot.MessageSendObserver { sent ->
+                    historyRuntimeRef.get()?.recorder?.onSent(sent)
+                },
+            )
+            for (record in profileStore.load()) {
+                runCatching { adapter.addManagedProfile(record.toManagedProfile()) }
+                    .onFailure { logger.warn("跳过无效的连接配置 {}: {}", record.id, it.message) }
             }
+            adapter.start()
+            oneBotAdapter = adapter
+
+            // 5.5 QQ 官方 Bot: 与 OneBot 并行的第二条协议通道
+            val qqAdapter = top.zoyn.xkbot.protocol.qqbot.QqBotAdapter(
+                eventBus = context.eventBus,
+                parentScope = context.scope,
+                botRegistry = context.bots,
+                mapper = qqIdMapper,
+                onPresenceChanged = { selfId, connected, label ->
+                    eventHub.publish(
+                        "bot.state",
+                        top.zoyn.xkbot.web.event.BotStateEvent(selfId = selfId, connected = connected, sessionLabel = label),
+                    )
+                    overviewWiring.onPresenceChanged(selfId, connected, label)
+                },
+                messageObserver = top.zoyn.xkbot.api.bot.MessageSendObserver { sent ->
+                    historyRuntimeRef.get()?.recorder?.onSent(sent)
+                },
+            )
+            for (record in profileStore.load().filter { it.type == "qq-official" }) {
+                runCatching { qqAdapter.addProfile(record.toQqProfile()) }
+                    .onFailure { logger.warn("跳过无效的 QQ 官方 Bot 配置 {}: {}", record.id, it.message) }
+            }
+            qqAdapter.start()
+            qqBotAdapter = qqAdapter
+            val qqGroupAdmin = top.zoyn.xkbot.protocol.qqbot.QqGroupAdminImpl(qqAdapter, qqIdMapper)
+            context.services.registerService<top.zoyn.xkbot.api.qqbot.QqGroupAdmin>(qqGroupAdmin)
+            // 官方 Bot 覆盖范围：以平台侧 bot_state.recv_msg_setting 为准，
+            // 不靠"收到过非 @ 消息"推断；查不到就老实标 UNKNOWN，不猜 FULL。
+            val qqCoverageCache = java.util.concurrent.ConcurrentHashMap<
+                top.zoyn.xkbot.api.history.ConversationKey,
+                Pair<top.zoyn.xkbot.api.history.CoverageKind, Long>,
+                >()
+            qqCoverageOf = { scope ->
+                val now = System.currentTimeMillis()
+                val cached = qqCoverageCache[scope]
+                if (cached != null && cached.second > now) {
+                    cached.first
+                } else {
+                    val kind = runCatching {
+                        val groupId = scope.conversationId.toLongOrNull()
+                            ?: return@runCatching top.zoyn.xkbot.api.history.CoverageKind.UNKNOWN
+                        val state = qqGroupAdmin.botState(scope.botId, groupId)
+                        top.zoyn.xkbot.app.history.coverageKindOfRecvMsgSetting(state?.recvMsgSetting)
+                    }.getOrElse {
+                        logger.debug("查询官方 Bot 群接收设置失败（{}）：{}", scope, it.message)
+                        top.zoyn.xkbot.api.history.CoverageKind.UNKNOWN
+                    }
+                    // 平台侧设置变动不频繁，缓存 5 分钟避免每次查询都打接口
+                    qqCoverageCache[scope] = kind to (now + 5 * 60 * 1000L)
+                    kind
+                }
+            }
+            logger.info("QQ 官方 Bot 连接数: {}", qqAdapter.connectionInfos().size)
+
+            val profileManager = top.zoyn.xkbot.app.web.BotProfileManager(
+                store = profileStore,
+                runtime = object : top.zoyn.xkbot.app.web.BotProfileManager.BotProfileRuntime {
+                    override suspend fun install(profile: top.zoyn.xkbot.app.web.BotProfileRecord) {
+                        if (profile.type == "qq-official") {
+                            qqAdapter.installProfile(profile.toQqProfile())
+                        } else {
+                            adapter.installManagedProfile(profile.toManagedProfile())
+                        }
+                    }
+
+                    override suspend fun replace(profile: top.zoyn.xkbot.app.web.BotProfileRecord) {
+                        if (profile.type == "qq-official") {
+                            qqAdapter.replaceProfile(profile.toQqProfile())
+                        } else {
+                            adapter.replaceManagedProfile(profile.toManagedProfile())
+                        }
+                    }
+
+                    override suspend fun remove(id: String) {
+                        // 类型可能刚被改动，两边都尝试移除
+                        adapter.removeManagedProfile(id)
+                        qqAdapter.removeProfile(id)
+                    }
+
+                    override fun list(): List<top.zoyn.xkbot.web.service.BotProfileDto> {
+                        val oneBotInfos = adapter.connectionInfos()
+                            .filter { it.profileId != null }
+                            .associateBy { it.profileId }
+                        val qqInfos = qqAdapter.connectionInfos()
+                            .filter { it.profileId != null }
+                            .associateBy { it.profileId }
+                        val now = System.currentTimeMillis()
+                        return profileStore.load().map { record ->
+                            val qq = qqInfos[record.id]
+                            val oneBot = oneBotInfos[record.id]
+                            val isQq = record.type == "qq-official"
+                            top.zoyn.xkbot.web.service.BotProfileDto(
+                                id = record.id,
+                                name = record.name,
+                                type = record.type,
+                                url = record.url,
+                                host = record.host,
+                                port = record.port,
+                                path = record.path,
+                                tokenConfigured = record.accessToken.isNotEmpty(),
+                                connected = if (isQq) (qq?.isConnected ?: false) else (oneBot?.isConnected ?: false),
+                                botId = if (isQq) qq?.botId else oneBot?.botId,
+                                lastHeartbeatAgoMs = (if (isQq) qq?.lastHeartbeatAtMs else oneBot?.lastHeartbeatAtMs)
+                                    ?.takeIf { it > 0L }
+                                    ?.let { now - it },
+                                sessionLabel = (if (isQq) qq?.sessionLabel else oneBot?.sessionLabel).orEmpty(),
+                                canReconnect = if (isQq) {
+                                    qq?.canReconnect ?: (record.receiveMode != "webhook")
+                                } else {
+                                    oneBot?.canReconnect ?: (record.type == "forward")
+                                },
+                                appId = if (isQq) record.appId else "",
+                                receiveMode = if (isQq) record.receiveMode else "",
+                                secretConfigured = isQq && record.clientSecret.isNotEmpty(),
+                                webhookUrl = qq?.webhookUrl,
+                                webhookHost = if (isQq) record.webhookHost else "",
+                                webhookPort = if (isQq) record.webhookPort else 0,
+                                webhookPath = if (isQq) record.webhookPath else "",
+                                memberEvents = isQq && record.memberEvents,
+                                interaction = isQq && record.interaction,
+                                allowActiveMessage = isQq && record.allowActiveMessage,
+                                degradeUnsupported = !isQq || record.degradeUnsupported,
+                                apiBase = if (isQq) record.apiBase else "",
+                            )
+                        }
+                    }
+                },
+            )
 
             // 6. 插件
             val watch = ConfigWatchService(
@@ -388,7 +605,12 @@ public object BootstrapMain {
                 storage = storage,
                 scheduler = context.scheduler,
                 services = context.services,
+                webUiFactory = pluginWeb.webUiFactory,
+                chatHistoryService = historyRuntime.service,
             ).also {
+                // 状态监听须在 loadAll 之前接上，启动期的 enabled / failed 也会发布 plugin.state
+                overviewWiring.attachPluginManager(it)
+                pluginWeb.attachPluginManager(it)
                 it.loadAll()
                 it.enableAll()
             }
@@ -410,6 +632,7 @@ public object BootstrapMain {
                 )
                 val auditLogService = top.zoyn.xkbot.web.service.AuditLogService(
                     persistence = auditPersistence,
+                    eventHub = eventHub,
                 )
                 // 每天清理一次老审计条目；首次延迟 10-60 分钟随机抖动，避免多实例齐刷刷
                 run {
@@ -426,7 +649,7 @@ public object BootstrapMain {
                 // 也能写入审计；进程退出 / Web 关停时会通过 ref.set(null) 清回收
                 auditLogServiceRef.set(auditLogService)
                 val botInfoProvider: () -> List<top.zoyn.xkbot.web.service.BotInfo> = {
-                    buildBotInfos(oneBotAdapter, context.bots.all())
+                    buildBotInfos(oneBotAdapter, qqBotAdapter, context.bots.all())
                 }
                 val statusService = top.zoyn.xkbot.web.service.StatusService(
                     versionProvider = { VERSION },
@@ -437,15 +660,34 @@ public object BootstrapMain {
                 val botConnectionService = top.zoyn.xkbot.web.service.BotConnectionService(
                     listProvider = botInfoProvider,
                     reconnectAction = { label ->
-                        val adapter = oneBotAdapter
-                        val result = if (adapter == null) {
-                            top.zoyn.xkbot.web.service.BotReconnectResult(false, "OneBot 适配器未启用")
+                        val result = if (label.startsWith("qq:")) {
+                            val qq = qqBotAdapter
+                            if (qq == null) {
+                                top.zoyn.xkbot.web.service.BotReconnectResult(false, "QQ 官方 Bot 适配器未启用")
+                            } else {
+                                when (val r = qq.reconnect(label)) {
+                                    top.zoyn.xkbot.protocol.qqbot.QqReconnectResult.Success ->
+                                        top.zoyn.xkbot.web.service.BotReconnectResult(true, "已发出重连指令: $label")
+                                    top.zoyn.xkbot.protocol.qqbot.QqReconnectResult.NotFound ->
+                                        top.zoyn.xkbot.web.service.BotReconnectResult(false, "找不到连接 $label")
+                                    is top.zoyn.xkbot.protocol.qqbot.QqReconnectResult.Failed ->
+                                        top.zoyn.xkbot.web.service.BotReconnectResult(
+                                            false,
+                                            "重连失败: ${r.cause.message ?: r.cause.javaClass.simpleName}",
+                                        )
+                                }
+                            }
                         } else {
-                            val r = adapter.reconnect(label)
-                            top.zoyn.xkbot.web.service.BotReconnectResult(
-                                ok = r is top.zoyn.xkbot.protocol.onebot.ReconnectResult.Success,
-                                message = formatReconnectResult(label, r),
-                            )
+                            val adapter = oneBotAdapter
+                            if (adapter == null) {
+                                top.zoyn.xkbot.web.service.BotReconnectResult(false, "OneBot 适配器未启用")
+                            } else {
+                                val r = adapter.reconnect(label)
+                                top.zoyn.xkbot.web.service.BotReconnectResult(
+                                    ok = r is top.zoyn.xkbot.protocol.onebot.ReconnectResult.Success,
+                                    message = formatReconnectResult(label, r),
+                                )
+                            }
                         }
                         auditLogService.record(
                             source = "web",
@@ -456,22 +698,27 @@ public object BootstrapMain {
                         )
                         result
                     },
+                    profileListProvider = { profileManager.profiles() },
+                    createProfileAction = { request ->
+                        val result = profileManager.create(request)
+                        auditLogService.record("web", "bot.profile.create", request.name, result.ok, result.message)
+                        result
+                    },
+                    updateProfileAction = { id, request ->
+                        val result = profileManager.update(id, request)
+                        auditLogService.record("web", "bot.profile.update", id, result.ok, result.message)
+                        result
+                    },
+                    deleteProfileAction = { id ->
+                        val result = profileManager.delete(id)
+                        auditLogService.record("web", "bot.profile.delete", id, result.ok, result.message)
+                        result
+                    },
                 )
                 val pluginService = top.zoyn.xkbot.web.service.PluginService(
-                    provider = {
-                        pluginManager?.loadedDescriptions()?.map { d ->
-                            top.zoyn.xkbot.web.service.PluginDto(
-                                id = d.id,
-                                name = d.name,
-                                version = d.version,
-                                description = d.description,
-                                authors = d.authors,
-                                depends = d.depends,
-                                softDepends = d.softDepends,
-                                permissions = d.permissions.map { it.node },
-                            )
-                        }.orEmpty()
-                    },
+                    // 已加载 + plugins/ 里未加载的 jar，含 state / file / commands / resources / error（API-CONTRACT §6）
+                    provider = { overviewWiring.pluginDtos() },
+                    failuresProvider = { overviewWiring.pluginFailures() },
                     onLoad = { id ->
                         val pm = pluginManager
                         val result = if (pm == null) {
@@ -541,6 +788,8 @@ public object BootstrapMain {
                 val cooldownService = top.zoyn.xkbot.web.service.CooldownService(
                     provider = {
                         CooldownEngine.inspect().map { rule ->
+                            val spec = CooldownEngine.ruleSpec(rule.name)
+                            val windowMs = spec?.window?.inWholeMilliseconds ?: 0L
                             top.zoyn.xkbot.web.service.CooldownRuleDto(
                                 name = rule.name,
                                 activeEntries = rule.activeEntries.map { e ->
@@ -549,6 +798,14 @@ public object BootstrapMain {
                                         remainMillis = e.remainMillis,
                                     )
                                 },
+                                scope = spec?.scope?.name.orEmpty(),
+                                strategy = spec?.strategy?.name.orEmpty(),
+                                windowMs = windowMs,
+                                window = top.zoyn.xkbot.web.service.formatCooldownWindow(windowMs),
+                                capacity = spec?.capacity ?: 0,
+                                persistent = spec?.persistent ?: false,
+                                // 引擎不记录规则归属的插件
+                                plugin = null,
                             )
                         }
                     },
@@ -695,6 +952,41 @@ public object BootstrapMain {
                     staticRules = config.webConsole.ipAllowList,
                 )
                 ipAllowStore = allowStore
+                // 真实客户端 IP / HTTPS 判断（API-CONTRACT §1.3）与部署安全统计（总览 security 段读取）
+                val addressResolver = top.zoyn.xkbot.web.auth.ClientAddressResolver(
+                    trustedProxies = config.webConsole.proxy.trustedProxies,
+                    clientIpHeader = config.webConsole.proxy.clientIpHeader,
+                )
+                val deploymentStats = top.zoyn.xkbot.web.service.DeploymentStats(
+                    defaultToken = config.webConsole.adminToken == "change-me",
+                    trustedProxiesConfigured = addressResolver.hasTrustedProxies,
+                )
+                webConsoleDeploymentStats = deploymentStats
+                // 总览（GET /api/overview）与申请（/api/requests）
+                val overviewService = overviewWiring.overviewService(
+                    env = top.zoyn.xkbot.app.web.OverviewEnvConfig(
+                        version = VERSION,
+                        startedAt = startTime,
+                        dbDriver = config.database.driver,
+                        publicUrl = config.webConsole.publicUrl,
+                        listen = "${config.webConsole.host}:${config.webConsole.port}",
+                        trustedProxies = config.webConsole.proxy.trustedProxies,
+                        clientIpHeader = config.webConsole.proxy.clientIpHeader,
+                    ),
+                    deploymentStats = deploymentStats,
+                    dataSource = storage.dataSource(),
+                    permission = {
+                        val active = permissionManager.active()
+                        top.zoyn.xkbot.web.overview.PermissionState(
+                            configured = config.permission.provider,
+                            active = active?.id ?: "noop",
+                            // LP 激活且 /lp 命令已注册（runtime attach 成功）才算已连接
+                            available = active is top.zoyn.xkbot.permission.luckperms.LuckPermsPermissionProvider &&
+                                lpCommandHandle != null,
+                        )
+                    },
+                )
+                val requestService = overviewWiring.requestService(auditLogService)
                 webConsoleServer = top.zoyn.xkbot.web.WebConsoleServer(
                     host = config.webConsole.host,
                     port = config.webConsole.port,
@@ -713,6 +1005,16 @@ public object BootstrapMain {
                     luckPermsService = luckPermsService,
                     ipAllowStore = allowStore,
                     auditPersistence = auditPersistence,
+                    addressResolver = addressResolver,
+                    publicUrl = config.webConsole.publicUrl,
+                    pluginIsolation = config.webConsole.pluginIsolation,
+                    entryCode = config.webConsole.entryCode,
+                    deploymentStats = deploymentStats,
+                    eventHub = eventHub,
+                    overviewService = overviewService,
+                    requestService = requestService,
+                    webUiRegistry = pluginWeb.registry,
+                    pluginConfigAccess = pluginWeb.configAccess,
                 ).also { it.start() }
                 // 启动事件本身记一条；让审计页打开就有内容
                 auditLogService.record(
@@ -745,6 +1047,82 @@ public object BootstrapMain {
                         )
                     },
                 )
+            )
+            // /qqid 命令：查询官方 Bot 的 openid ↔ 数字 ID 映射（仅控制台来源可用）
+            qqCommandHandle = commandRegistry.register(
+                top.zoyn.xkbot.console.QqIdConsoleCommands.qqid(
+                    listBots = { buildQqBotListText() },
+                    lookupUser = { appId, input ->
+                        lookupQqMapping(top.zoyn.xkbot.api.qqbot.QqIdKind.USER, appId, input)
+                    },
+                    lookupGroup = { appId, input ->
+                        lookupQqMapping(top.zoyn.xkbot.api.qqbot.QqIdKind.GROUP, appId, input)
+                    },
+                )
+            )
+            // /history 命令：聊天记录服务管理（群内作用于当前群，控制台需显式指定作用域）
+            commandRegistry.register(
+                top.zoyn.xkbot.console.HistoryConsoleCommands.history(
+                    statusText = { key ->
+                        val runtime = historyRuntimeRef.get()
+                        when {
+                            runtime == null -> "聊天记录：未初始化"
+                            key == null -> runtime.statusText()
+                            else -> buildString {
+                                append(runtime.statusText())
+                                append("\n作用域：").append(key.platform).append(" / bot=").append(key.botId)
+                                    .append(" / 群 ").append(key.conversationId)
+                                runCatching { runtime.service.status(key) }
+                                    .onSuccess { st ->
+                                        append("\n采集：").append(if (st.collecting) "开启" else "关闭")
+                                        append("；服务状态：").append(st.state)
+                                        append("；可读：").append(if (st.readable) "是" else "否")
+                                        if (st.message.isNotBlank()) append("；说明：").append(st.message)
+                                    }
+                                    .onFailure { append("\n采集状态读取失败：").append(it.message) }
+                                runCatching {
+                                    runtime.service.query(
+                                        top.zoyn.xkbot.api.history.HistoryQuery(scope = key, limit = 1),
+                                    )
+                                }.onSuccess { page ->
+                                    append("\n覆盖：").append(page.coverage.kind)
+                                    append("；已知缺口：").append(page.coverage.gapCount)
+                                    page.coverage.collectingSince?.let { since ->
+                                        append("；开始采集：").append(
+                                            java.time.Instant.ofEpochMilli(since)
+                                                .atZone(java.time.ZoneId.systemDefault())
+                                                .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")),
+                                        )
+                                    }
+                                }.onFailure { append("\n覆盖范围读取失败：").append(it.message) }
+                            }
+                        }
+                    },
+                    setEnabled = { key, enabled ->
+                        val runtime = historyRuntimeRef.get()
+                        when {
+                            runtime == null -> "聊天记录：未初始化"
+                            enabled -> {
+                                runtime.setScopeEnabled(key, true)
+                                "已开启采集：${key.platform} / bot=${key.botId} / 群 ${key.conversationId}"
+                            }
+                            else -> {
+                                runtime.setScopeEnabled(key, false)
+                                "已关闭采集（已存历史保留）：${key.platform} / bot=${key.botId} / 群 ${key.conversationId}"
+                            }
+                        }
+                    },
+                    enableAll = {
+                        val runtime = historyRuntimeRef.get()
+                        if (runtime == null) {
+                            "聊天记录：未初始化"
+                        } else {
+                            val scopes = collectKnownScopes()
+                            val count = runtime.enableAll(scopes)
+                            "已批量开启 $count 个会话（已知会话 ${scopes.size} 个）"
+                        }
+                    },
+                ),
             )
             // /web 命令：仅在 Web 控制台启用时注册，操作 IP 白名单
             ipAllowStore?.let { allowStore ->
@@ -781,6 +1159,33 @@ public object BootstrapMain {
                                 "已从白名单移除 $ip。$emptied"
                             } else {
                                 "$ip 不在动态白名单中（注意：config 里的静态规则无法用命令删除）。"
+                            }
+                        },
+                        resetAction = { confirm ->
+                            val server = webConsoleServer
+                            when {
+                                server == null -> "Web 控制台未启动，无法重置账号。"
+                                !confirm -> {
+                                    val n = server.accountCount()
+                                    if (n == 0) {
+                                        "当前没有任何 Web 账号（已处于初始化状态）。安装码见启动日志，浏览器打开控制台会进入 /setup。"
+                                    } else {
+                                        "将删除全部 $n 个 Web 账号及其登录会话，并重新生成安装码，控制台回到首次初始化流程。" +
+                                            "确认请执行 /web reset confirm"
+                                    }
+                                }
+                                else -> {
+                                    val n = server.resetAccounts()
+                                    auditLogServiceRef.get()?.record(
+                                        source = "command",
+                                        type = "web.account.reset",
+                                        target = "accounts=$n",
+                                        ok = true,
+                                        message = "已清空 Web 账号并重新生成安装码",
+                                    )
+                                    "已删除 $n 个 Web 账号。安装码已打印到服务器日志；" +
+                                        "浏览器打开控制台会进入 /setup，填写安装码重新设置管理员用户名和密码。"
+                                }
                             }
                         },
                         listAction = {
@@ -839,10 +1244,17 @@ public object BootstrapMain {
             statusCommandHandle?.runCatching { close() }
             lpCommandHandle?.runCatching { close() }
             webCommandHandle?.runCatching { close() }
+            overviewWiring.runCatching { close() }
             pluginManager?.disableAll()
             configWatchService?.runCatching { close() }
             oneBotAdapter?.stop()
+            // QQ 官方 Bot：先停适配器（关闭 WS 连接与 Webhook 监听）再关协程作用域，
+            // 否则网关协程会被作用域取消，表现为未处理的取消异常
+            qqBotAdapter?.runCatching { stop() }
             // 等所有未刷盘的冷却快照写入完成；超时不再等
+            // 历史服务最后停：协议已停、在途事件处理完，再排空写入队列
+            historyRuntimeRef.get()?.runCatching { stop() }
+            historyRuntimeRef.set(null)
             CooldownInstaller.shutdown()
             // 命令统计刷盘
             CommandStats.flush()
@@ -857,8 +1269,11 @@ public object BootstrapMain {
         }
 
         private fun oneBotBotClientOrNoOp(): top.zoyn.xkbot.api.bot.BotClient {
-            val first = context.bots.firstOrNull()?.client
-            if (first != null) return first
+            // 优先返回 OneBot 的 Bot：老插件按 QQ 号编程，官方 Bot 的数字 ID 是映射值，
+            // 拿它做主动发送极易失败。
+            val registered = context.bots.all()
+            registered.firstOrNull { it.platform == "onebot11" }?.client?.let { return it }
+            registered.firstOrNull()?.client?.let { return it }
             return NoopBotClient()
         }
 
@@ -895,6 +1310,90 @@ public object BootstrapMain {
                 "重连 $label 失败: ${result.cause.message}"
         }
 
+        /** `/qqid bots`：列出已配置的官方 Bot。 */
+        private fun buildQqBotListText(): String {
+            val infos = qqBotAdapter?.connectionInfos().orEmpty()
+            if (infos.isEmpty()) {
+                return "尚未配置 QQ 官方 Bot。请在 Web 控制台「Bot 连接」新增类型为 QQ 官方 Bot 的连接。"
+            }
+            return buildString {
+                append("已配置 ").append(infos.size).append(" 个 QQ 官方 Bot：")
+                for (info in infos) {
+                    append("\n- ").append(info.name ?: info.profileId).append(" · AppID ").append(info.appId)
+                        .append(" · ").append(if (info.receiveMode == top.zoyn.xkbot.protocol.qqbot.QqReceiveMode.WEBHOOK) "Webhook" else "WebSocket")
+                        .append(" · ").append(if (info.isConnected) "在线" else "离线")
+                }
+            }
+        }
+
+        /**
+         * `/qqid user|group <数字ID|openid> [AppID]` 的查询实现。
+         *
+         * 输入为纯数字且不超过 14 位时按框架数字 ID 反查，否则按 openid 正查。
+         * 未指定 AppID 时在全部官方 Bot 中查找（openid 按机器人隔离，多 Bot 可能命中多条）。
+         */
+        private fun lookupQqMapping(
+            kind: top.zoyn.xkbot.api.qqbot.QqIdKind,
+            appId: String?,
+            input: String,
+        ): String {
+            val mapper = qqIdMapper ?: return "QQ 官方 Bot 尚未初始化。"
+            val trimmed = input.trim()
+            if (trimmed.isEmpty()) return "请提供数字 ID 或 openid。"
+
+            val candidates = if (!appId.isNullOrEmpty()) {
+                listOf(appId)
+            } else {
+                qqBotAdapter?.profiles()?.map { it.appId }?.distinct().orEmpty().ifEmpty {
+                    return "尚未配置 QQ 官方 Bot，无法解析 openid。可在 Web 控制台新增 QQ 官方 Bot 连接。"
+                }
+            }
+
+            val numeric = trimmed.length < 15 && trimmed.all { it.isDigit() }
+            val records = candidates.mapNotNull { candidateAppId ->
+                kotlinx.coroutines.runBlocking {
+                    if (numeric) {
+                        mapper.recordByMappedId(candidateAppId, kind, trimmed.toLong())
+                    } else {
+                        mapper.record(candidateAppId, kind, trimmed)
+                    }
+                }
+            }
+
+            if (records.isEmpty()) {
+                return if (numeric) {
+                    "未找到数字 ID $trimmed 的${kindLabel(kind)}映射。该 ID 可能来自其它机器人，或用户还没发过消息。"
+                } else {
+                    "未找到 openid $trimmed 的${kindLabel(kind)}映射。请确认 openid 是否正确，或该用户尚未与机器人交互。"
+                }
+            }
+
+            return records.joinToString("\n\n") { record ->
+                buildString {
+                    append("AppID: ").append(record.appId).append('\n')
+                    append("类型: ").append(kindLabel(kind)).append('\n')
+                    append("数字 ID: ").append(record.mappedId).append('\n')
+                    append("openid: ").append(record.openId).append('\n')
+                    record.unionOpenId?.takeIf { it.isNotEmpty() }?.let { append("union openid: ").append(it).append('\n') }
+                    record.nickname?.takeIf { it.isNotEmpty() }?.let { append("昵称: ").append(it).append('\n') }
+                    append("首次出现: ").append(formatEpochMillis(record.firstSeen)).append('\n')
+                    append("最后出现: ").append(formatEpochMillis(record.lastSeen)).append('\n')
+                    append("授权示例: lp user ").append(record.mappedId)
+                        .append(" permission set <权限节点> true")
+                }
+            }
+        }
+
+        private fun kindLabel(kind: top.zoyn.xkbot.api.qqbot.QqIdKind): String =
+            if (kind == top.zoyn.xkbot.api.qqbot.QqIdKind.USER) "用户" else "群"
+
+        private fun formatEpochMillis(value: Long): String {
+            if (value <= 0L) return "-"
+            return java.time.Instant.ofEpochMilli(value)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+        }
+
         /**
          * 把 [top.zoyn.xkbot.protocol.onebot.OneBotAdapter.connectionInfos] 与 [BotRegistry.all]
          * 关联，输出供 Web 控制台使用的 [top.zoyn.xkbot.web.service.BotInfo] 列表。
@@ -902,13 +1401,57 @@ public object BootstrapMain {
          * 关联策略：用 `botId` 做 key 把已注册 [Bot.platform] 拼回去；找不到时 platform 用空字符串
          * （连接尚未握手 / 已断开仍保留时常见）。
          */
+        /** 配置段 → 历史运行时设置。 */
+        private fun top.zoyn.xkbot.config.HistoryConfig.toHistorySettings(): top.zoyn.xkbot.history.HistorySettings =
+            top.zoyn.xkbot.history.HistorySettings(
+                enabled = enabled,
+                retentionDays = retentionDays,
+                tombstoneRetentionDays = tombstoneRetentionDays,
+                maxRowsTotal = maxRowsTotal,
+                recordOutgoing = recordOutgoing,
+                queueCapacity = queueCapacity,
+                batchSize = batchSize,
+                flushIntervalMillis = flushIntervalMillis,
+                enqueueTimeoutMillis = enqueueTimeoutMillis,
+                snapshotTimeoutMillis = snapshotTimeoutMillis,
+                shutdownTimeoutMillis = shutdownTimeoutMillis,
+                maxPageSize = maxPageSize,
+                cursorTtlMillis = cursorTtlMillis,
+                keywordMaxLookbackDays = keywordMaxLookbackDays,
+            )
+
+        /**
+         * 收集"机器人已知的会话"，供 `/history enable all` 使用。
+         *
+         * 逐个 Bot 调 `getGroupList()`；失败（离线、协议不支持）只跳过并记 debug，不影响其它 Bot。
+         */
+        private suspend fun collectKnownScopes(): List<top.zoyn.xkbot.api.history.ConversationKey> {
+            val result = mutableListOf<top.zoyn.xkbot.api.history.ConversationKey>()
+            for (bot in context.bots.all()) {
+                val groups = runCatching { bot.client.getGroupList() }
+                    .onFailure { logger.debug("获取 bot {} 的群列表失败：{}", bot.id, it.message) }
+                    .getOrDefault(emptyList())
+                for (group in groups) {
+                    result += top.zoyn.xkbot.api.history.ConversationKey(
+                        platform = bot.platform,
+                        botId = bot.id,
+                        type = top.zoyn.xkbot.api.history.ConversationType.GROUP,
+                        conversationId = group.groupId.toString(),
+                    )
+                }
+            }
+            return result
+        }
+
         private fun buildBotInfos(
             adapter: top.zoyn.xkbot.protocol.onebot.OneBotAdapter?,
+            qqAdapter: top.zoyn.xkbot.protocol.qqbot.QqBotAdapter?,
             registeredBots: List<top.zoyn.xkbot.api.bot.Bot>,
         ): List<top.zoyn.xkbot.web.service.BotInfo> {
             val infos = adapter?.connectionInfos().orEmpty()
-            if (infos.isEmpty()) {
-                // OneBot 适配器禁用时退回旧行为：仅展示已注册的 bot，不带连接维度
+            val qqInfos = qqAdapter?.connectionInfos().orEmpty()
+            if (infos.isEmpty() && qqInfos.isEmpty()) {
+                // 两个适配器都没有连接时退回旧行为：仅展示已注册的 bot，不带连接维度
                 return registeredBots.map {
                     top.zoyn.xkbot.web.service.BotInfo(
                         id = it.id,
@@ -919,7 +1462,7 @@ public object BootstrapMain {
             }
             val platformById = registeredBots.associate { it.id to it.platform }
             val now = System.currentTimeMillis()
-            return infos.map { info ->
+            val oneBot = infos.map { info ->
                 val botId = info.botId ?: 0L
                 val platform = platformById[botId].orEmpty()
                 val ago = if (info.lastHeartbeatAtMs > 0L) now - info.lastHeartbeatAtMs else null
@@ -933,6 +1476,25 @@ public object BootstrapMain {
                     canReconnect = info.canReconnect,
                 )
             }
+            val qq = qqInfos.map { info ->
+                val botId = info.botId ?: 0L
+                val platform = platformById[botId] ?: top.zoyn.xkbot.api.qqbot.QqPlatform.PLATFORM
+                val ago = if (info.lastHeartbeatAtMs > 0L) now - info.lastHeartbeatAtMs else null
+                top.zoyn.xkbot.web.service.BotInfo(
+                    id = botId,
+                    platform = platform,
+                    sessionLabel = info.sessionLabel,
+                    connectionType = if (info.receiveMode == top.zoyn.xkbot.protocol.qqbot.QqReceiveMode.WEBHOOK) {
+                        "qq-webhook"
+                    } else {
+                        "qq-ws"
+                    },
+                    connected = info.isConnected,
+                    lastHeartbeatAgoMs = ago,
+                    canReconnect = info.canReconnect,
+                )
+            }
+            return oneBot + qq
         }
 
         /**
@@ -1196,6 +1758,10 @@ public object BootstrapMain {
                     )
                     result
                 },
+                getUserPrimaryGroupAction = { qq ->
+                    // provider 内部已兜底：取不到 / 调用失败返回 null 并记 warn
+                    lp.getUserPrimaryGroup(top.zoyn.xkbot.api.permission.UserSubject(qq))
+                },
             )
         }
 
@@ -1203,7 +1769,7 @@ public object BootstrapMain {
             row: top.zoyn.xkbot.permission.luckperms.NodeRow,
         ): top.zoyn.xkbot.web.service.NodeRowDto =
             top.zoyn.xkbot.web.service.NodeRowDto(
-                key = row.key, value = row.value, contexts = row.contexts,
+                key = row.key, value = row.value, contexts = row.contexts, expiry = row.expiry,
             )
 
         private fun inheritanceRowToDto(

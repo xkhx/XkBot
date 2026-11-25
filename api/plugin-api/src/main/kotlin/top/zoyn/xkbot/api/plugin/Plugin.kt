@@ -21,6 +21,8 @@ import top.zoyn.xkbot.api.permission.PermissionRegistry
 import top.zoyn.xkbot.api.permission.PermissionService
 import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.storage.StorageService
+import top.zoyn.xkbot.api.web.WebUi
+import top.zoyn.xkbot.api.web.WebUiBuilder
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.reflect.KClass
@@ -99,12 +101,12 @@ public abstract class XkBotPlugin {
     ): LiteralCommandNode<CommandSource> {
         val node = top.zoyn.xkbot.api.command.dsl.commands(name, block)
         val handle = context.commands.register(node)
-        resourceScope.track(handle)
+        resourceScope.track(handle, PluginResourceScope.KIND_COMMAND)
         resourceScope.trackCommandName(name)
         for (alias in aliases) {
             val aliasNode = top.zoyn.xkbot.api.command.dsl.commands(alias, block)
             val aliasHandle = context.commands.register(aliasNode)
-            resourceScope.track(aliasHandle)
+            resourceScope.track(aliasHandle, PluginResourceScope.KIND_COMMAND)
             resourceScope.trackCommandName(alias)
             top.zoyn.xkbot.api.command.dsl.CommandDescriptionRegistry.registerAlias(alias, name)
         }
@@ -133,7 +135,7 @@ public abstract class XkBotPlugin {
         val plugin = this
         val reg = context.eventBus.subscribe<E>(priority) { event -> handler(plugin, event) }
         val closeable = AutoCloseable { reg.unregister() }
-        resourceScope.track(closeable)
+        resourceScope.track(closeable, PluginResourceScope.KIND_LISTENER)
         return reg
     }
 
@@ -156,7 +158,7 @@ public abstract class XkBotPlugin {
             if (filter(event)) handler(plugin, event)
         }
         val closeable = AutoCloseable { reg.unregister() }
-        resourceScope.track(closeable)
+        resourceScope.track(closeable, PluginResourceScope.KIND_LISTENER)
         return reg
     }
 
@@ -179,12 +181,35 @@ public abstract class XkBotPlugin {
     /** 注册一个跨插件可见的服务，自动登记到资源表。 */
     public fun <T : Any> registerService(klass: KClass<T>, service: T): AutoCloseable {
         val handle = context.services.registerService(klass, service)
-        resourceScope.track(handle)
+        resourceScope.track(handle, PluginResourceScope.KIND_SERVICE)
         return handle
     }
 
     public inline fun <reified T : Any> registerService(service: T): AutoCloseable =
         registerService(T::class, service)
+
+    // ---------- Web 控制台页面 ----------
+
+    /**
+     * 注册插件自有的 Web 页面、总览小组件、数据源与动作（DESIGN §3）。每次注册返回的句柄都自动
+     * 登记到 [resourceScope]（kind = `web`），插件禁用 / 重载时自动注销。Web 控制台未启用时全部为 no-op。
+     *
+     * ```kotlin
+     * webUi {
+     *     dataSource("summary") { SummaryDto(repo.countToday()) }
+     *     action("resetUser") { call -> repo.reset(call.body<ResetRequest>().qq); ActionResult.ok("已清零") }
+     *     page("dashboard", title = "签到看板", icon = "chart") {
+     *         grid(columns = 4) { stat("今日签到", bind = "summary.today", unit = "人") }
+     *     }
+     * }
+     * ```
+     *
+     * 详见 docs/plugin-web-pages.md。
+     */
+    public fun webUi(block: WebUiBuilder.() -> Unit) {
+        val scope = resourceScope
+        WebUiBuilder(context.web) { handle -> scope.track(handle, PluginResourceScope.KIND_WEB) }.apply(block)
+    }
 
     // ---------- 权限便捷 ----------
 
@@ -334,4 +359,22 @@ public interface PluginContext {
      * 高级用例（自管 handle、动态命令）也可以直接 `resourceScope.track(...)` 兜底。
      */
     public val resourceScope: PluginResourceScope
+
+    /**
+     * Web 控制台插件页面入口（DESIGN §3.3）。已绑定当前插件 id；Web 控制台未启用时
+     * `available = false`，所有注册调用为 no-op。通常用 [XkBotPlugin.webUi] 而不是直接调用。
+     */
+    public val web: WebUi get() = WebUi.NOOP
+
+    /**
+     * 只读聊天历史服务（框架内建能力）。
+     *
+     * 由框架创建并通过构造参数注入，**不**经过 [services] 查找，也不随插件重载替换。
+     * 未启用历史功能时是 [top.zoyn.xkbot.api.history.NoopChatHistoryService]：`status()` 返回
+     * `DISABLED`，其余方法抛 [top.zoyn.xkbot.api.history.HistoryException.Disabled]。
+     *
+     * 提供默认 getter 是为了让旧二进制插件与自定义 `PluginContext` 实现无需改动即可继续工作。
+     */
+    public val history: top.zoyn.xkbot.api.history.ChatHistoryService
+        get() = top.zoyn.xkbot.api.history.NoopChatHistoryService
 }

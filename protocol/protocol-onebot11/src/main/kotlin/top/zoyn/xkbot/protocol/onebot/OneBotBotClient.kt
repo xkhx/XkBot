@@ -33,32 +33,119 @@ import top.zoyn.xkbot.api.message.Message
  */
 internal class OneBotBotClient(
     private val sender: OneBotActionSender,
+    /** 发送结果观察者；null 不统计。 */
+    private val sendObserver: SendObserver? = null,
+    /** 当前连接握手得到的 selfId（未握手为 0），用于 [sendObserver] 归属。 */
+    private val selfIdProvider: () -> Long = { 0L },
+    /** 框架级富字段发送观察者（聊天历史用）；null 不记录。 */
+    private val messageObserver: top.zoyn.xkbot.api.bot.MessageSendObserver? = null,
 ) : BotClient {
     private val logger = LoggerFactory.getLogger(OneBotBotClient::class.java)
     private val chatLogger = LoggerFactory.getLogger("Chat")
 
+    /**
+     * 发出一个发送类动作并把结果报告给 [sendObserver]。异常原样抛出（先计为失败）；
+     * 普通协程取消不计数，超时（[kotlinx.coroutines.TimeoutCancellationException]）计为失败。
+     */
+    private suspend fun observedSend(action: OneBotAction<*>): JsonObject? {
+        val resp = try {
+            sender.sendAction(action) as? JsonObject
+        } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
+            reportSend(action.action, false)
+            throw t
+        } catch (t: kotlinx.coroutines.CancellationException) {
+            throw t
+        } catch (t: Throwable) {
+            reportSend(action.action, false)
+            throw t
+        }
+        reportSend(action.action, isOk(resp))
+        return resp
+    }
+
+    private fun reportSend(action: String, ok: Boolean) {
+        val observer = sendObserver ?: return
+        runCatching { observer.onSend(runCatching(selfIdProvider).getOrDefault(0L), action, ok) }
+    }
+
+    /**
+     * 把一次**实际发送**的结果报告给框架级观察者（聊天历史用）。
+     *
+     * 只有拿到上游响应、且业务状态为 ok 时才记为 `CONFIRMED`；明确失败记 `FAILED`；
+     * 没有响应（超时/网络异常）由调用方在 catch 中处理，此处不猜。
+     */
+    private suspend fun notifySent(
+        action: String,
+        conversationType: String,
+        conversationId: Long,
+        message: Message,
+        resp: JsonObject?,
+    ) {
+        val observer = messageObserver ?: return
+        // resp 为空说明调用没拿到响应（超时/连接中断）：既不能算成功也不能算失败
+        val status = when {
+            resp == null -> top.zoyn.xkbot.api.bot.SendResultStatus.UNKNOWN
+            isOk(resp) -> top.zoyn.xkbot.api.bot.SendResultStatus.CONFIRMED
+            else -> top.zoyn.xkbot.api.bot.SendResultStatus.FAILED
+        }
+        top.zoyn.xkbot.api.bot.notifySendObserver(
+            observer,
+            top.zoyn.xkbot.api.bot.SentMessage(
+                platform = "onebot11",
+                botId = runCatching(selfIdProvider).getOrDefault(0L),
+                conversationType = conversationType,
+                conversationId = conversationId.toString(),
+                message = message,
+                messageId = resp?.let { extractMessageId(it) },
+                confirmedAt = System.currentTimeMillis(),
+                status = status,
+                action = action,
+            ),
+        )
+    }
+
     override suspend fun sendPrivateMessage(userId: Long, message: Message): MessageReceipt {
-        val resp = sender.sendAction(SendPrivateMsg(userId, message)) as? JsonObject
+        val resp = try {
+            observedSend(SendPrivateMsg(userId, message))
+        } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
+            // 超时可能已经送达：标记"未知"，不猜成功也不猜失败，更不自动重发
+            notifySent("send_private_msg", "private", userId, message, null)
+            throw t
+        }
         warnIfFailed(resp, "send_private_msg user=$userId")
         chatLogger.info("[OneBot][Private] Bot -> {}: {}", userId, message.toLogString())
+        notifySent("send_private_msg", "private", userId, message, resp)
         return MessageReceipt(extractMessageId(resp))
     }
 
     override suspend fun sendGroupMessage(groupId: Long, message: Message): MessageReceipt {
-        val resp = sender.sendAction(SendGroupMsg(groupId, message)) as? JsonObject
+        val resp = try {
+            observedSend(SendGroupMsg(groupId, message))
+        } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
+            notifySent("send_group_msg", "group", groupId, message, null)
+            throw t
+        }
         warnIfFailed(resp, "send_group_msg group=$groupId")
         chatLogger.info("[OneBot][Group:{}] Bot: {}", groupId, message.toLogString())
+        notifySent("send_group_msg", "group", groupId, message, resp)
         return MessageReceipt(extractMessageId(resp))
     }
 
     override suspend fun sendMessage(messageType: String, targetId: Long, message: Message): MessageReceipt {
-        val resp = sender.sendAction(SendMsg(messageType, targetId, message)) as? JsonObject
+        val conversationType = if (messageType == "group") "group" else "private"
+        val resp = try {
+            observedSend(SendMsg(messageType, targetId, message))
+        } catch (t: kotlinx.coroutines.TimeoutCancellationException) {
+            notifySent("send_msg", conversationType, targetId, message, null)
+            throw t
+        }
         warnIfFailed(resp, "send_msg type=$messageType target=$targetId")
         if (messageType == "group") {
             chatLogger.info("[OneBot][Group:{}] Bot: {}", targetId, message.toLogString())
         } else {
             chatLogger.info("[OneBot][Private] Bot -> {}: {}", targetId, message.toLogString())
         }
+        notifySent("send_msg", conversationType, targetId, message, resp)
         return MessageReceipt(extractMessageId(resp))
     }
 
@@ -122,11 +209,13 @@ internal class OneBotBotClient(
         warnIfFailed(resp, "set_group_anonymous_ban group=$groupId duration=$durationSeconds")
     }
 
+    /** 处理加好友请求。上游返回失败（如 flag 已过期）时抛 [BotActionException]，便于调用方区分成败。 */
     override suspend fun handleFriendRequest(flag: String, approve: Boolean, remark: String?) {
         val resp = sender.sendAction(SetFriendAddRequest(flag, approve, remark)) as? JsonObject
-        warnIfFailed(resp, "set_friend_add_request flag=$flag approve=$approve")
+        requireOk(resp, "set_friend_add_request flag=$flag approve=$approve", "set_friend_add_request")
     }
 
+    /** 处理加群请求 / 邀请。上游返回失败时抛 [BotActionException]。 */
     override suspend fun handleGroupRequest(
         flag: String,
         subType: String,
@@ -134,17 +223,34 @@ internal class OneBotBotClient(
         reason: String?,
     ) {
         val resp = sender.sendAction(SetGroupAddRequest(flag, subType, approve, reason)) as? JsonObject
-        warnIfFailed(resp, "set_group_add_request flag=$flag subType=$subType approve=$approve")
+        requireOk(resp, "set_group_add_request flag=$flag subType=$subType approve=$approve", "set_group_add_request")
     }
 
     override suspend fun sendGroupForwardMsg(groupId: Long, nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>) {
-        val resp = sender.sendAction(SendGroupForwardMsg(groupId, nodes)) as? JsonObject
+        val resp = observedSend(SendGroupForwardMsg(groupId, nodes))
         requireOk(resp, "send_group_forward_msg group=$groupId nodes=${nodes.size}", "send_group_forward_msg")
+        notifyForwardSent("send_group_forward_msg", "group", groupId, nodes, resp)
     }
 
     override suspend fun sendPrivateForwardMsg(userId: Long, nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>) {
-        val resp = sender.sendAction(SendPrivateForwardMsg(userId, nodes)) as? JsonObject
+        val resp = observedSend(SendPrivateForwardMsg(userId, nodes))
         requireOk(resp, "send_private_forward_msg user=$userId nodes=${nodes.size}", "send_private_forward_msg")
+        notifyForwardSent("send_private_forward_msg", "private", userId, nodes, resp)
+    }
+
+    /**
+     * 合并转发是"一条可引用的转发消息"，节点内部的作者与内容属于被引用内容，
+     * 因此只把最外层的转发消息记为一条出站记录，不当作节点作者的新群发言。
+     */
+    private suspend fun notifyForwardSent(
+        action: String,
+        conversationType: String,
+        conversationId: Long,
+        nodes: List<top.zoyn.xkbot.api.bot.ForwardNode>,
+        resp: JsonObject?,
+    ) {
+        val content = top.zoyn.xkbot.api.message.Message.text("[合并转发] ${nodes.size} 条")
+        notifySent(action, conversationType, conversationId, content, resp)
     }
 
     override suspend fun getLoginInfo(): BotLoginInfo {

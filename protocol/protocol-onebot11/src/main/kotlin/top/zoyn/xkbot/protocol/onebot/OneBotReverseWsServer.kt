@@ -65,6 +65,10 @@ internal class OneBotReverseWsServer(
     private val eventBus: EventBus,
     parentScope: CoroutineScope? = null,
     private val rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
+    /** 消息发送结果观察者（Web 控制台计数）；null 不统计。 */
+    private val sendObserver: SendObserver? = null,
+    /** 框架级富字段发送观察者（聊天历史）；null 不记录。 */
+    private val messageObserver: top.zoyn.xkbot.api.bot.MessageSendObserver? = null,
 ) : OneBotConnection {
 
     private val logger = LoggerFactory.getLogger(OneBotReverseWsServer::class.java)
@@ -168,6 +172,8 @@ internal class OneBotReverseWsServer(
             onHeartbeat = { lastHeartbeatMs = System.currentTimeMillis() },
             rateLimit = rateLimit,
             eventDispatcher = eventDispatcher,
+            sendObserver = sendObserver,
+            messageObserver = messageObserver,
         )
         activeInboundCount++
         try {
@@ -217,6 +223,8 @@ private class ReverseConnection(
     private val onHeartbeat: () -> Unit = {},
     private val rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
     private val eventDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
+    private val sendObserver: SendObserver? = null,
+    private val messageObserver: top.zoyn.xkbot.api.bot.MessageSendObserver? = null,
 ) : OneBotActionSender {
 
     private val logger = LoggerFactory.getLogger(ReverseConnection::class.java)
@@ -232,6 +240,9 @@ private class ReverseConnection(
         } else {
             this
         },
+        sendObserver = sendObserver,
+        selfIdProvider = { currentBot.value?.id ?: 0L },
+        messageObserver = messageObserver,
     )
 
     suspend fun run() {

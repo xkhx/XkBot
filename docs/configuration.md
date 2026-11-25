@@ -4,6 +4,39 @@
 
 ---
 
+## 配置自动补齐（1.3.1+）
+
+升级框架后，新版本新增的配置项会自动追加到你的 `config.conf` **末尾**，无需手工对照模板：
+
+- 只追加缺失的键，**绝不重写文件**：原有内容（注释、`${?ENV}` 占位、缩进）按字节保留；
+- 已存在的键一律不动——你改过的值不会被框架改回去；
+- 追加是幂等的，重复启动不会重复写；
+- 无法解析的占位值（如缺环境变量的 `${?TOKEN}`）会被跳过，不会写成字面量；
+- 关闭方式：`-Dxkbot.config.autoAppend=false` 或环境变量 `XKBOT_CONFIG_AUTO_APPEND=false`。
+
+启动日志会提示追加了多少项：
+
+```
+已把 4 项新配置追加到 /path/to/config.conf 末尾（不覆盖任何已有内容，可按需修改）
+```
+
+追加段长这样：
+
+```hocon
+# ============================================================
+# 以下 4 项配置由框架自动追加（此前缺失，运行时一直用代码默认值兜底）。
+# 本段只追加一次，不会覆盖你已写的任何内容；可按需修改或删除。
+# ============================================================
+xkbot.history.cursor-ttl-millis = 600000
+xkbot.history.max-page-size = 500
+xkbot.history.keyword-max-lookback-days = 30
+```
+
+同时每次启动仍会刷新 `data/reference.conf`（内置默认配置快照），需要看全貌时
+`diff config.conf data/reference.conf` 即可。
+
+---
+
 ## 数据库（database）
 
 数据库连接与连接池配置。
@@ -16,6 +49,34 @@
 | `database.password` | String | `""` | 数据库密码 |
 | `database.pool.max-size` | Int | `10` | 连接池最大连接数 |
 | `database.pool.idle-timeout-millis` | Long | `30000` | 空闲连接超时时间（毫秒） |
+
+---
+
+## 聊天记录（history）
+
+框架侧聊天历史采集与查询，插件通过 `PluginContext.history` 使用，详见 [聊天历史](chat-history.md)。
+
+**全局开启不等于会采集**：`enabled=true` 只是允许功能运行，每个会话仍需 `/history enable` 才会入库。
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `history.enabled` | Boolean | `true` | 全局开关；关闭时不采集、查询抛 `HistoryException.Disabled` |
+| `history.retention-days` | Int | `30` | 正文保留天数（1..3650） |
+| `history.tombstone-retention-days` | Int | `90` | 撤回墓碑保留天数，不能小于 `retention-days` |
+| `history.max-rows-total` | Long | `2000000` | 总行数兜底，超限从最旧分批淘汰；`0` 表示不限制 |
+| `history.record-outgoing` | Boolean | `true` | 是否记录通过框架**确认成功**发出的消息 |
+| `history.queue-capacity` | Int | `10000` | 写入队列容量（100..1000000） |
+| `history.batch-size` | Int | `200` | 单批写入条数，不能大于 `queue-capacity` |
+| `history.flush-interval-millis` | Long | `250` | 批次最长等待（1..60000） |
+| `history.enqueue-timeout-millis` | Long | `200` | 队列满时的有界等待 |
+| `history.snapshot-timeout-millis` | Long | `5000` | 查询快照的提交屏障超时（100..60000） |
+| `history.shutdown-timeout-millis` | Long | `10000` | 关闭时排空队列的超时（100..120000） |
+| `history.max-page-size` | Int | `500` | 单页上限（1..500） |
+| `history.cursor-ttl-millis` | Long | `600000` | 分页游标有效期 |
+| `history.keyword-max-lookback-days` | Int | `30` | 关键词检索允许的最大回溯天数；超过即拒绝（关键词查询必须带 `fromInclusive`） |
+
+> 首版只验证 H2。`database.driver` 不是 `h2` 时历史模块会在启动时报错（明确提示"仅支持 H2"），
+> 需要时请用 `history.enabled=false` 关闭；不存在静默降级。
 
 ---
 
@@ -90,12 +151,17 @@ XkBot 作为服务端，等待 OneBot 实现端连接。
 | `web-console.enabled` | Boolean | `false` | 是否启用 Web 控制台 |
 | `web-console.host` | String | `"127.0.0.1"` | 监听地址 |
 | `web-console.port` | Int | `8090` | 监听端口 |
-| `web-console.admin-token` | String | `"change-me"` | 访问令牌（生产务必修改）|
-| `web-console.allow-remote` | Boolean | `false` | 是否允许远程访问；`false` 时若 host 设为 `0.0.0.0` 强制改回 `127.0.0.1` |
+| `web-console.admin-token` | String | `"change-me"` | 仅首次启动（账号表为空）时使用：保持 `change-me` 或留空时，启动日志打印安装码，在 `/setup` 页自行设置管理员；设为其他值则自动创建 `admin` 账号，密码为该值 |
+| `web-console.allow-remote` | Boolean | `false` | 是否允许远程直连；`false` 时若 host 设为 `0.0.0.0` 强制改回 `127.0.0.1` |
+| `web-console.entry-code` | String | `""` | 入口安全码，4–64 位字母、数字、`_`、`-`。非空时浏览器必须先访问 `/<安全码>` 解锁，未解锁的请求一律 404（含接口）；脚本用 `Authorization: Bearer` 调用不受影响。见 [web-console.md](web-console.md#入口安全码) |
 | `web-console.enable-log-stream` | Boolean | `true` | 是否启用 WebSocket 实时日志推送 |
-| `web-console.ip-allow-list` | List\<String\> | `[]` | IP 白名单（静态），精确 IP 或 CIDR 网段（IPv4/IPv6）；留空 = 不限制（放行所有）。也可用 `/web allow` 命令动态追加，详见 [web-console.md](web-console.md) |
+| `web-console.public-url` | String | `""` | 控制台对外地址（如 `"https://bot.example.com"`），用于 Origin 校验；留空则要求 Origin 与 Host 一致 |
+| `web-console.plugin-isolation` | String | `"shadow"` | 插件自定义页面隔离方式：`shadow` 或 `iframe` |
+| `web-console.proxy.trusted-proxies` | List\<String\> | `[]` | 可信反向代理的 IP 或 CIDR；只有对端在列表内时才读取真实 IP 头与 `X-Forwarded-Proto` |
+| `web-console.proxy.client-ip-header` | String | `"X-Real-IP"` | 承载真实客户端 IP 的请求头 |
+| `web-console.ip-allow-list` | List\<String\> | `[]` | IP 白名单，已不再推荐，保持为空即不生效 |
 
-> **白名单语义**：静态（config）与动态（命令）规则合并，全空时放行所有；一旦非空即生效，名单外来源直接 403。loopback（`127.0.0.1` / `::1`）永久放行，避免把自己锁在外面。config 里的静态规则不可通过命令删除，需改配置文件并重启。
+> 公网访问推荐 HTTPS 反向代理 + CDN，不再推荐 IP 白名单。配置示例和白名单的兼容语义见 [web-console.md](web-console.md)。
 
 ---
 
@@ -148,6 +214,23 @@ xkbot {
     binary = "json"
   }
 
+  history {
+    enabled = true                     # 全局开启；会话仍需 /history enable
+    retention-days = 30
+    tombstone-retention-days = 90
+    max-rows-total = 2000000
+    record-outgoing = true
+    queue-capacity = 10000
+    batch-size = 200
+    flush-interval-millis = 250
+    enqueue-timeout-millis = 200
+    snapshot-timeout-millis = 5000
+    shutdown-timeout-millis = 10000
+    max-page-size = 500
+    cursor-ttl-millis = 600000
+    keyword-max-lookback-days = 30     # 关键词检索的最大回溯窗口，超了直接拒绝
+  }
+
   protocol {
     onebot {
       forward-ws {
@@ -172,9 +255,15 @@ xkbot {
     port = 8090
     admin-token = "change-me"
     allow-remote = false
+    entry-code = ""
     enable-log-stream = true
-    # IP 白名单（静态）：精确 IP 或 CIDR 网段，留空 = 不限制。
-    # 也可在控制台 / 授权私聊用 /web allow <ip> 动态追加（持久化，重启不丢）。
+    public-url = ""
+    plugin-isolation = "shadow"
+    proxy {
+      trusted-proxies = []
+      client-ip-header = "X-Real-IP"
+    }
+    # IP 白名单：已不再推荐，保持为空即不生效
     ip-allow-list = []
   }
 

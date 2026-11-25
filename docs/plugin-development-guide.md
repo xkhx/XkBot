@@ -1,7 +1,7 @@
 # XkBot 插件开发指南
 
 > 本文档面向 AI 或开发者，提供编写 XkBot 插件所需的全部 API 参考。
-> 框架版本：1.2.0 | 运行环境：JDK 21+ | 语言：Kotlin
+> 框架版本：1.3.1 | 运行环境：JDK 21+ | 语言：Kotlin
 
 ---
 
@@ -116,7 +116,7 @@ class MyPlugin : XkBotPlugin() {
 
 #### 第一类：`plugin-api` 自动透传（连坐标都不用写）
 
-`compileOnly(project(":api:plugin-api"))`（外部项目 `compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")`）以 `api(...)` 透传，加进 `plugin-api` 一个依赖即全部可用：
+`compileOnly(project(":api:plugin-api"))`（外部项目 `compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")`）以 `api(...)` 透传，加进 `plugin-api` 一个依赖即全部可用：
 
 | 库 | 版本 | 用途 | 透传来源 |
 |----|------|------|----------|
@@ -156,7 +156,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 | H2 | `com.h2database:h2` | 2.4.240 | 内嵌数据库（框架默认库） |
 | Flyway | `org.flywaydb:flyway-core` | 11.20.0 | 数据库迁移 |
 | Hoplite | `com.sksamuel.hoplite:hoplite-core` / `hoplite-hocon` | 2.9.0 | HOCON 配置解析 |
-| Typesafe Config | `com.typesafe:config` | 1.4.3 | HOCON 底层 |
+| Typesafe Config | `com.typesafe:config` | 1.4.5 | HOCON 底层 |
 | commons-text / commons-lang3 | `org.apache.commons:commons-text` / `commons-lang3` | 1.10.0 / 3.12.0 | 字符串 / 通用工具 |
 
 ```kotlin
@@ -166,6 +166,7 @@ dependencies {
     compileOnly("io.ktor:ktor-client-core:3.4.0")      // 例：调外部 HTTP API
     compileOnly("io.ktor:ktor-client-okhttp:3.4.0")
     compileOnly("com.github.ben-manes.caffeine:caffeine:3.2.0")
+    compileOnly("com.typesafe:config:1.4.5")
 }
 ```
 
@@ -240,9 +241,40 @@ public interface PluginContext {
     val storage: StorageService      // KV 存储 + DataSource
     val scheduler: Scheduler         // 定时任务
     val services: ServiceRegistry    // 跨插件服务
+    val history: ChatHistoryService   // 只读聊天历史查询（框架采集，见 chat-history.md）
     val resourceScope: PluginResourceScope
 }
 ```
+
+#### 聊天历史（history）
+
+框架自己采集、持久化并清理群聊记录，插件只负责查——不必自己存消息，插件重载也不丢数据。
+
+```kotlin
+val scope = ConversationKey(
+    platform = "onebot11",          // 与 Bot.platform 一致：onebot11 / qq-official
+    botId = 10001L,                 // OneBot 为 QQ 号，官方 Bot 为 AppID
+    type = ConversationType.GROUP,
+    conversationId = "914085636",
+)
+
+val status = context.history.status(scope)   // 是否采集 / 可读 / 覆盖范围
+val page = context.history.query(HistoryQuery(scope, order = HistoryOrder.DESC, limit = 100))
+val stats = context.history.statistics(HistoryQuery(scope))
+```
+
+要点：
+
+- **默认不采集任何会话**，需要管理员用 `/history enable` 开启；`status().collecting` 就是判断依据。
+- `scope` 必填，服务端不接受"省略作用域即全库查询"；首版只有群聊。
+- 翻页要复用 `page.snapshot` 与 `page.nextCursor`，否则期间新增消息会造成重复或遗漏。
+- 出错抛 `HistoryException` 子类（`Disabled` / `Unavailable` / `InvalidQuery` / `SnapshotExpired` / `AccessDenied`），
+  **不要**把 `Unavailable` 当成"没有数据"。
+- `coverage.kind` 说明这份历史能不能当完整群历史用：OneBot 是 `FULL`；官方 Bot 按平台的群接收设置判定
+  （全量群消息才是 `FULL`，否则是 `MENTION_ONLY` / `OBSERVED_ONLY`，查不到为 `UNKNOWN`）。
+- 媒体不下载、附件地址可能失效；框架清理/撤回后，插件自己复制的数据要自行同步。
+
+完整合同见 [聊天历史](chat-history.md)，按任务组织的用法教程见 [聊天历史 API 教程](chat-history-tutorial.md)。
 
 ---
 
@@ -967,7 +999,7 @@ class MyPlugin : XkBotPlugin() {
 
 ```kotlin
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.2.0")  // 已带 exposed-core / exposed-jdbc
+    compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")  // 已带 exposed-core / exposed-jdbc
 }
 ```
 
@@ -1358,7 +1390,7 @@ public class MyPlugin : XkBotPlugin() {
                     content = MenuCard.keyValue(
                         title = "运行状态",
                         rows = listOf(
-                            "版本" to "1.2.0",
+                            "版本" to "1.3.1",
                             "运行时长" to "3 天",
                         ),
                     ),
@@ -1680,3 +1712,26 @@ literal("info", aliases = listOf("i", "detail")) {
 - **二进制兼容**：用旧版 API（如 1.1.0）编译的插件 jar 可以直接在新版框架（如 1.2.0）上运行，无需重新编译
 - **原因**：插件用 `compileOnly` 依赖 API，运行时由框架提供实际类；新增的方法/字段老插件不调用，不影响
 - **建议**：发布插件时在 `xkbot-plugin.json` 中注明最低框架版本要求，方便用户判断兼容性
+
+---
+
+## 17. Web 控制台页面
+
+插件可以在 Web 控制台注册自己的页面、总览小组件、数据源和动作，生命周期跟随插件（禁用 / 重载时自动回收）：
+
+- **Tier 0 自动页**：不写代码，`/p/{id}/_about` 自动展示插件信息、命令、日志和 `@Config` 配置表单；用 `@WebField(label, help, secret, order)` 补充字段说明与敏感字段打码
+- **Tier 1 声明式页面**：在 `onEnable` 里用 `webUi { dataSource(…); action(…); page(…) { stat(…); table(…) } }` 描述，宿主渲染
+- **Tier 2 自定义页面**：`webUi { customPage(…) { entryAsset("editor") } }` + 插件自带的 ESM 前端（`@xkbot/plugin-sdk`）
+
+```kotlin
+override suspend fun onEnable() {
+    webUi {
+        dataSource("summary") { mapOf("today" to repo.countToday()) }
+        page("dashboard", title = "看板", icon = "chart") {
+            stat("今日", bind = "summary.today", unit = "次")
+        }
+    }
+}
+```
+
+完整说明（三层能力怎么选、DSL 与 Schema 节点参考、Tier 2 前端工程与调试、权限与审计、生命周期）见 [plugin-web-pages.md](plugin-web-pages.md)，示例见 `samples/echo-plugin` 与 `samples/custom-page-plugin`。

@@ -84,4 +84,36 @@ class PluginResourceScopeTest {
 
         assertEquals(emptyList<String>(), scope.commandNames, "closeAll 后命令名列表应清空")
     }
+
+    @Test
+    fun `countsByKind 按 kind 汇总且未指定时归为 other`() {
+        val scope = PluginResourceScope("test")
+        scope.track(AutoCloseable {}, PluginResourceScope.KIND_COMMAND)
+        scope.track(AutoCloseable {}, PluginResourceScope.KIND_COMMAND)
+        scope.track(AutoCloseable {}, PluginResourceScope.KIND_LISTENER)
+        scope.track(AutoCloseable {})
+        scope.track(AutoCloseable {}, "")
+
+        assertEquals(mapOf("command" to 2, "listener" to 1, "other" to 2), scope.countsByKind())
+
+        scope.closeAll()
+        assertEquals(emptyMap<String, Int>(), scope.countsByKind(), "closeAll 后计数清空")
+    }
+
+    @Test
+    fun `DSL helper 登记时带上对应 kind`() = kotlinx.coroutines.runBlocking {
+        val plugin = object : XkBotPlugin() {
+            override suspend fun onEnable() {
+                commands("ping", aliases = listOf("p")) { }
+                on<top.zoyn.xkbot.api.event.Event> { }
+                registerService(String::class, "svc")
+            }
+        }
+        plugin.injectContext(StubPluginContext())
+        plugin.onEnable()
+        assertEquals(
+            mapOf("command" to 2, "listener" to 1, "service" to 1),
+            plugin.resourceScope.countsByKind(),
+        )
+    }
 }

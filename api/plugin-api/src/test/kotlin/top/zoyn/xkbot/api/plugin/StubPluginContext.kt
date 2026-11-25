@@ -27,6 +27,7 @@ import top.zoyn.xkbot.api.scheduler.Scheduler
 import top.zoyn.xkbot.api.scheduler.TaskHandle
 import top.zoyn.xkbot.api.storage.KeyValueStore
 import top.zoyn.xkbot.api.storage.StorageService
+import top.zoyn.xkbot.api.web.WebUi
 import java.nio.file.Path
 import java.nio.file.Paths
 import javax.sql.DataSource
@@ -39,6 +40,8 @@ internal class StubPluginContext(
         id = "stub", name = "Stub", version = "0.0.0",
         main = "stub.Main",
     ),
+    /** Web 控制台未启用时的 no-op（available = false）；测试可换成记录型实现。 */
+    override val web: WebUi = WebUi.NOOP,
 ) : PluginContext {
     override val dataDirectory: Path = Paths.get(".")
     override val logger: Logger = LoggerFactory.getLogger("Plugin.stub")
