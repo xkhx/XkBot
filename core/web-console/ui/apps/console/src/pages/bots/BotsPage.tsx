@@ -6,7 +6,7 @@ import { errorMessage, m, q } from "@/api";
 import type { BotInfo, BotProfile, BotProfileRequest, BotProfileType, OverviewBot, QqReceiveMode } from "@/api/types";
 import { RequireRole } from "@/auth/roles";
 import { BotTabs } from "./BotTabs";
-import { botName, connLabel, useNow, useOverviewBots } from "./botMeta";
+import { accountStats, botName, connLabel, isInbound, isListener, useNow, useOverviewBots } from "./botMeta";
 import s from "./Bots.module.css";
 
 const route = getRouteApi("/_app/bots");
@@ -149,8 +149,44 @@ function ProfileDialog({ profile, onClose }: { profile: BotProfile | null; onClo
 function BotCard({ b, meta, agoBase, selected, reconnecting, onReconnect }: { b: BotInfo; meta?: OverviewBot; agoBase: number; selected: boolean; reconnecting: boolean; onReconnect: () => void }) {
   const now = useNow(1000);
   const hb = b.connected && b.lastHeartbeatAgoMs != null ? b.lastHeartbeatAgoMs + (now - agoBase) : null;
-  const isReverse = b.connectionType === "reverse";
   const isQq = b.connectionType === "qq-ws" || b.connectionType === "qq-webhook";
+  const listener = isListener(b);
+  const inbound = isInbound(b);
+
+  if (listener) {
+    // 端口已监听、还没有协议端连入：弱化的占位卡，不算异常连接
+    return (
+      <Card flush className={cx(s.botCard, s.listenerCard, selected && s.selected)} id={`bot-${encodeURIComponent(b.sessionLabel)}`}>
+        <div className={s.botRow}>
+          <div className={s.ava}><Icon name="bot" size="lg" /><Pulse state="off" /></div>
+          <div className={s.grow}>
+            <div className={s.nameLine}>
+              <span className={s.name}>等待协议端连接</span>
+              <Badge outline>监听中</Badge>
+            </div>
+            <div className={s.label} title={b.sessionLabel}>{b.sessionLabel}</div>
+          </div>
+        </div>
+        <div className={s.kvWrap}>
+          <KV keyWidth="88px" items={[
+            { k: "连接方式", v: connLabel(b.connectionType, b.role) },
+            { k: "监听地址", v: <span className="mono">{b.sessionLabel}</span> },
+          ]} />
+        </div>
+      </Card>
+    );
+  }
+
+  const reconnectPress = () => {
+    if (!inbound) return onReconnect();
+    void confirm({
+      title: "断开入站会话",
+      body: `将断开 ${botName(b.id, meta)} 的这条反向会话，协议端通常会自动重连。`,
+      okText: "断开",
+      onConfirm: async () => onReconnect(),
+    });
+  };
+
   return (
     <Card flush className={cx(s.botCard, selected && s.selected)} id={`bot-${encodeURIComponent(b.sessionLabel)}`}>
       <div className={s.botRow}>
@@ -169,7 +205,9 @@ function BotCard({ b, meta, agoBase, selected, reconnecting, onReconnect }: { b:
         </div>
         {b.canReconnect && (
           <RequireRole min="admin">
-            <Button size="sm" icon="refresh" loading={reconnecting} onPress={onReconnect}>{b.connected ? "重连" : "立即重连"}</Button>
+            <Button size="sm" icon="refresh" loading={reconnecting} onPress={reconnectPress}>
+              {inbound ? "断开（对端会重连）" : b.connected ? "重连" : "立即重连"}
+            </Button>
           </RequireRole>
         )}
       </div>
@@ -178,7 +216,9 @@ function BotCard({ b, meta, agoBase, selected, reconnecting, onReconnect }: { b:
           keyWidth="88px"
           items={[
             { k: "平台", v: <>{isQq ? "QQ 官方 Bot" : b.platform || "OneBot 11"}{meta?.app ? `（${meta.app} ${meta.appVersion}）` : ""}</> },
-            { k: "连接方式", v: <>{isQq ? (b.connectionType === "qq-webhook" ? "Webhook" : "WebSocket") : isReverse ? "反向 WS" : "正向 WS"}<span className={s.kvHint}> · {connLabel(b.connectionType)}</span></> },
+            { k: "连接方式", v: connLabel(b.connectionType, b.role) },
+            ...(inbound && b.listenerLabel ? [{ k: "所属监听器", v: <span className="mono">{b.listenerLabel}</span> }] : []),
+            ...(inbound && b.remoteAddress ? [{ k: "对端地址", v: <span className="mono">{b.remoteAddress}</span> }] : []),
             { k: "会话标签", v: <span className="mono">{b.sessionLabel}</span> },
             ...(meta ? [{ k: "今日消息", v: <>收 {format.number(meta.messagesIn)} · 发 {format.number(meta.messagesOut)} · 失败 {format.number(meta.messagesFailed)}</> }] : []),
             ...(!b.connected && meta?.offlineSince ? [{ k: "断开于", v: <>{format.datetime(meta.offlineSince)} · {format.relative(meta.offlineSince, now)}</> }] : []),
@@ -208,7 +248,11 @@ export function BotsPage() {
   }, [search.selected, bots.data]);
 
   const all = bots.data ?? [];
-  const online = all.filter((b) => b.connected).length;
+  // 监听器占位不是账号：在线率、异常连接都只按账号算
+  const accounts = all.filter((b) => !isListener(b));
+  const stats = accountStats(all, (b) => b.id);
+  const online = stats.online;
+  const offline = accounts.filter((b) => !b.connected);
   const profileList = profiles.data ?? [];
 
   const list = useMemo(() => {
@@ -221,14 +265,14 @@ export function BotsPage() {
     });
   }, [all, keyword, typeFilter, statusFilter]);
 
-  const onlineRate = all.length ? Math.round((online / all.length) * 1000) / 10 : 0;
+  const onlineRate = stats.total ? Math.round((online / stats.total) * 1000) / 10 : 0;
 
   return (
     <>
       <PageHeader
         title="连接与群组"
-        description="OneBot 连接与 QQ 官方 Bot 并行展示；OneBot 正向由 XkBot 连接服务端，反向由协议端接入 XkBot。"
-        meta={<Badge outline>{online} / {all.length} 在线</Badge>}
+        description="OneBot 连接与 QQ 官方 Bot 并行展示；OneBot 正向由 XkBot 连接服务端，反向由协议端接入 XkBot（一个监听器可同时接入多个账号）。"
+        meta={<Badge outline>{online} / {stats.total} 账号在线</Badge>}
       />
       <BotTabs />
 
@@ -236,12 +280,12 @@ export function BotsPage() {
         <Stat
           icon="bot"
           label="连接总数"
-          value={all.length}
-          foot={<>{all.filter((b) => b.connectionType === "forward").length} 正向 · {all.filter((b) => b.connectionType === "reverse").length} 反向 · {all.filter((b) => b.connectionType?.startsWith("qq")).length} 官方</>}
+          value={<>账号 {stats.total} · 监听器 {stats.listeners}</>}
+          foot={<>{accounts.filter((b) => b.connectionType === "forward").length} 正向 · {accounts.filter((b) => b.connectionType === "reverse").length} 反向会话 · {accounts.filter((b) => b.connectionType?.startsWith("qq")).length} 官方</>}
         />
-        <Stat icon="check" label="在线连接" value={online} unit={`/ ${all.length}`} tone={online === all.length && all.length > 0 ? "ok" : undefined} foot={<>在线率 {onlineRate}%</>} />
+        <Stat icon="check" label="在线账号" value={online} unit={`/ ${stats.total}`} tone={online === stats.total && stats.total > 0 ? "ok" : undefined} foot={<>在线率 {onlineRate}%</>} />
         <Stat icon="sliders" label="已保存配置" value={profileList.length} foot={<>{profileList.filter((p) => p.tokenConfigured).length} 个已配置 Token</>} />
-        <Stat icon="alert" label="异常连接" value={all.filter((b) => !b.connected).length} tone={all.some((b) => !b.connected) ? "warn" : undefined} foot={all.some((b) => !b.connected) ? "存在断开连接" : "全部正常"} />
+        <Stat icon="alert" label="异常连接" value={offline.length} tone={offline.length ? "warn" : undefined} foot={offline.length ? "存在断开连接" : stats.listeners ? `全部正常 · ${stats.listeners} 个监听器等待接入` : "全部正常"} />
       </Grid>
 
       <Card flush>
@@ -282,8 +326,12 @@ export function BotsPage() {
               <div className={s.grow}>
                 <div className={s.nameLine}>
                   <span className={s.name}>{p.name}</span>
-                  <Badge outline>{p.type === "forward" ? "正向 WS" : p.type === "qq-official" ? "QQ 官方" : "反向 WS"}</Badge>
-                  {p.connected ? <Badge tone="ok">在线</Badge> : <Badge tone="warn">断开</Badge>}
+                  <Badge outline>{p.type === "qq-official" ? "QQ 官方" : connLabel(p.type)}</Badge>
+                  {p.type === "reverse"
+                    ? (p.sessions ?? 0) > 0
+                      ? <Badge tone="ok">{p.sessions} 个会话在线{p.botIds?.length ? ` · 账号 ${p.botIds.join("、")}` : ""}</Badge>
+                      : <Badge outline>等待协议端连接</Badge>
+                    : p.connected ? <Badge tone="ok">在线</Badge> : <Badge tone="warn">断开</Badge>}
                 </div>
                 <div className={s.label}>
                   {p.type === "forward"

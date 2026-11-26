@@ -36,14 +36,22 @@ export const db = {
   accountSeq: 4,
 
   bots: [
-    { id: 3000100001, platform: "onebot11", sessionLabel: "reverse:127.0.0.1:8080:/onebot", connectionType: "reverse", connected: true, lastHeartbeatAgoMs: 2100, canReconnect: false },
-    { id: 3000100002, platform: "onebot11", sessionLabel: "forward:ws://10.0.0.12:3001", connectionType: "forward", connected: false, lastHeartbeatAgoMs: null, canReconnect: true },
-    { id: 102030405, platform: "qq-official", sessionLabel: "qq:102030405", connectionType: "qq-ws", connected: true, lastHeartbeatAgoMs: 1500, canReconnect: true },
+    // 同一个反向监听器下同时接入两个账号（复现「多 Bot 只显示一个」）
+    { id: 3000100001, platform: "onebot11", sessionLabel: "reverse#1@192.168.1.20:53012", connectionType: "reverse", connected: true, lastHeartbeatAgoMs: 2100, canReconnect: true,
+      role: "inbound", listenerLabel: "reverse:0.0.0.0:8080:/onebot", profileId: "bot-reverse-01", remoteAddress: "192.168.1.20:53012" },
+    { id: 3000100003, platform: "onebot11", sessionLabel: "reverse#2@192.168.1.21:41877", connectionType: "reverse", connected: true, lastHeartbeatAgoMs: 3400, canReconnect: true,
+      role: "inbound", listenerLabel: "reverse:0.0.0.0:8080:/onebot", profileId: "bot-reverse-01", remoteAddress: "192.168.1.21:41877" },
+    { id: 3000100002, platform: "onebot11", sessionLabel: "forward:ws://10.0.0.12:3001", connectionType: "forward", connected: false, lastHeartbeatAgoMs: null, canReconnect: true, role: "connection", profileId: "bot-test-01" },
+    { id: 3000100004, platform: "onebot11", sessionLabel: "forward:ws://127.0.0.1:6700", connectionType: "forward", connected: true, lastHeartbeatAgoMs: 900, canReconnect: true, role: "connection", profileId: "bot-prod-01" },
+    { id: 102030405, platform: "qq-official", sessionLabel: "qq:102030405", connectionType: "qq-ws", connected: true, lastHeartbeatAgoMs: 1500, canReconnect: true, role: "connection", profileId: "bot-qq-01" },
+    // 已监听但还没有协议端连入的监听器
+    { id: 0, platform: "", sessionLabel: "reverse:0.0.0.0:8081:/onebot", connectionType: "reverse", connected: false, lastHeartbeatAgoMs: null, canReconnect: false, role: "listener", profileId: "bot-reverse-02" },
   ] as BotInfo[],
   botProfiles: [
-    { id: "bot-prod-01", name: "生产群机器人", type: "forward", url: "ws://127.0.0.1:6700", host: "", port: 0, path: "", tokenConfigured: true, connected: true, botId: 3000100001, lastHeartbeatAgoMs: 2100, sessionLabel: "reverse:127.0.0.1:8080:/onebot", canReconnect: true },
-    { id: "bot-test-01", name: "测试机器人", type: "forward", url: "ws://10.0.0.12:3001", host: "", port: 0, path: "", tokenConfigured: false, connected: false, botId: 3000100002, lastHeartbeatAgoMs: null, sessionLabel: "forward:ws://10.0.0.12:3001", canReconnect: true },
-    { id: "bot-reverse-01", name: "反向接入", type: "reverse", url: "", host: "0.0.0.0", port: 8080, path: "/onebot", tokenConfigured: true, connected: true, botId: 3000100001, lastHeartbeatAgoMs: 2100, sessionLabel: "reverse:127.0.0.1:8080:/onebot", canReconnect: false },
+    { id: "bot-prod-01", name: "生产群机器人", type: "forward", url: "ws://127.0.0.1:6700", host: "", port: 0, path: "", tokenConfigured: true, connected: true, botId: 3000100004, lastHeartbeatAgoMs: 900, sessionLabel: "forward:ws://127.0.0.1:6700", canReconnect: true, sessions: 1, botIds: [3000100004] },
+    { id: "bot-test-01", name: "测试机器人", type: "forward", url: "ws://10.0.0.12:3001", host: "", port: 0, path: "", tokenConfigured: false, connected: false, botId: 3000100002, lastHeartbeatAgoMs: null, sessionLabel: "forward:ws://10.0.0.12:3001", canReconnect: true, sessions: 0, botIds: [] },
+    { id: "bot-reverse-01", name: "反向接入", type: "reverse", url: "", host: "0.0.0.0", port: 8080, path: "/onebot", tokenConfigured: true, connected: true, botId: 3000100001, lastHeartbeatAgoMs: 2100, sessionLabel: "reverse#1@192.168.1.20:53012", canReconnect: true, sessions: 2, botIds: [3000100001, 3000100003] },
+    { id: "bot-reverse-02", name: "反向备用口", type: "reverse", url: "", host: "0.0.0.0", port: 8081, path: "/onebot", tokenConfigured: true, connected: false, botId: null, lastHeartbeatAgoMs: null, sessionLabel: "reverse:0.0.0.0:8081:/onebot", canReconnect: false, sessions: 0, botIds: [] },
     { id: "bot-qq-01", name: "官方 Bot", type: "qq-official", url: "", host: "", port: 0, path: "", tokenConfigured: false, connected: true, botId: 102030405, lastHeartbeatAgoMs: 1500, sessionLabel: "qq:102030405", canReconnect: true,
       appId: "102030405", receiveMode: "websocket", secretConfigured: true, webhookUrl: null, webhookHost: "0.0.0.0", webhookPort: 0, webhookPath: "/qqbot/callback",
       memberEvents: true, interaction: false, allowActiveMessage: false, degradeUnsupported: true, apiBase: "https://api.bot.qq.com" },
@@ -51,6 +59,8 @@ export const db = {
   botExtra: {
     3000100001: { nickname: "小星", app: "NapCat", appVersion: "4.8.2", protocolVersion: "v11", friendCount: 312, groupCount: 8, messagesIn: 12840, messagesOut: 3962, messagesFailed: 7, offlineSince: null as number | null },
     3000100002: { nickname: "小星·测试号", app: "Lagrange.OneBot", appVersion: "0.9.1", protocolVersion: "v11", friendCount: 26, groupCount: 3, messagesIn: 214, messagesOut: 51, messagesFailed: 0, offlineSince: now - 31 * 60e3 as number | null },
+    3000100003: { nickname: "小月", app: "NapCat", appVersion: "4.8.2", protocolVersion: "v11", friendCount: 148, groupCount: 5, messagesIn: 4210, messagesOut: 1288, messagesFailed: 1, offlineSince: null as number | null },
+    3000100004: { nickname: "小星·生产", app: "LLOneBot", appVersion: "3.31.0", protocolVersion: "v11", friendCount: 87, groupCount: 12, messagesIn: 9620, messagesOut: 2410, messagesFailed: 3, offlineSince: null as number | null },
     102030405: { nickname: "官方小助手", app: "QQ 官方 Bot", appVersion: "API v2", protocolVersion: "v2", friendCount: 0, groupCount: 3, messagesIn: 520, messagesOut: 480, messagesFailed: 2, offlineSince: null as number | null },
   } as Record<number, Omit<OverviewBot, "selfId" | "connected" | "sessionLabel" | "connectionType" | "canReconnect" | "lastHeartbeatAt">>,
 

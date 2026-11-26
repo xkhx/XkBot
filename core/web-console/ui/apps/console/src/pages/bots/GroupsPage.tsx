@@ -68,13 +68,21 @@ export function GroupsPage() {
   }, [all, text]);
   const target = search.group != null ? all.find((g) => g.groupId === search.group) ?? null : null;
 
-  const options = botList.filter((b) => b.id > 0).map((b) => ({
+  // 同一账号可能有多条连接（例如反向监听下重复接入），按 id 去重；任一在线即在线
+  const accountMap = new Map<number, { id: number; connected: boolean; platform: string }>();
+  for (const b of botList) {
+    if (b.id <= 0) continue;
+    const prev = accountMap.get(b.id);
+    accountMap.set(b.id, { id: b.id, platform: prev?.platform || b.platform, connected: (prev?.connected ?? false) || b.connected });
+  }
+  const accounts = [...accountMap.values()];
+  const options = accounts.map((b) => ({
     value: String(b.id),
     label: `${botName(b.id, meta.get(b.id))} · ${b.id}${b.connected ? "" : "（离线）"}`,
     disabled: !b.connected,
   }));
   // QQ 官方 Bot 的能力边界与 OneBot 不同，单独提示，避免误解为「一个群都没有」
-  const selectedBot = botList.find((b) => b.id === botId);
+  const selectedBot = accountMap.get(botId);
   const isQqOfficial = selectedBot?.platform === "qq-official";
 
   const columns: Column<GroupDto>[] = [

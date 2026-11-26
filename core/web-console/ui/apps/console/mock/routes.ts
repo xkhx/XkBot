@@ -48,12 +48,15 @@ function audit(actor: MockAccount | null, type: string, target: string, okv: boo
 
 /* ---------------- 总览聚合（11 条检查规则） ---------------- */
 export function buildOverview(): OverviewDto {
+  const EMPTY_EXTRA = { nickname: "", app: "", appVersion: "", protocolVersion: "", friendCount: 0, groupCount: 0, messagesIn: 0, messagesOut: 0, messagesFailed: 0, offlineSince: null as number | null };
   const bots = db.bots.map((b) => {
-    const x = db.botExtra[b.id];
+    const x = db.botExtra[b.id] ?? EMPTY_EXTRA;
     return { selfId: b.id, connected: b.connected, sessionLabel: b.sessionLabel, connectionType: b.connectionType, canReconnect: b.canReconnect,
+      role: b.role, listenerLabel: b.listenerLabel ?? null, profileId: b.profileId ?? null, remoteAddress: b.remoteAddress ?? null,
       lastHeartbeatAt: b.connected ? Date.now() - (b.lastHeartbeatAgoMs ?? 0) : null, ...x, offlineSince: b.connected ? null : x.offlineSince };
   });
-  const offline = bots.filter((b) => !b.connected);
+  // 监听器占位不是账号，不算断开
+  const offline = bots.filter((b) => !b.connected && b.role !== "listener");
   const heapUsedMb = randi(380, 460), heapMaxMb = 1024;
   const errors1h = db.logs.filter((l) => l.level === "ERROR").length;
   const sec = db.security;

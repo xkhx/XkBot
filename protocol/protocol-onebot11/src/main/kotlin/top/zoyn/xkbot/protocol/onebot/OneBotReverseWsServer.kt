@@ -80,17 +80,13 @@ internal class OneBotReverseWsServer(
     private val running = MutableStateFlow(false)
     private val connectionSeq = AtomicInteger()
 
-    /** 最近一次入站握手得到的 selfId；无入站时为 null。 */
-    @Volatile
-    private var lastBotId: Long? = null
-
-    /** 任意入站连接最近一次收到 heartbeat 的 epochMillis。多入站时取最新一次。 */
-    @Volatile
-    private var lastHeartbeatMs: Long = 0L
-
-    /** 当前活跃入站连接数。 */
-    @Volatile
-    private var activeInboundCount: Int = 0
+    /**
+     * 当前活跃的入站会话，key 为会话标签（`reverse#N@addr`）。
+     *
+     * 一个监听端口可以同时接多个上游账号（每个 NapCat / Lagrange 一条会话），
+     * 上层据此把每个账号展开成一条独立连接，而不是合并成一条。
+     */
+    private val sessions: ConcurrentHashMap<String, ReverseConnection> = ConcurrentHashMap()
 
     // replay=4 让握手早于 OneBotAdapter 订阅时事件不丢；下游 register/unregister 操作是幂等的，
     // 后订阅者拿到陈旧 Connected/Disconnected 没问题
@@ -103,23 +99,34 @@ internal class OneBotReverseWsServer(
     override val botFlow: Flow<BotPresence> = mergedFlow.asSharedFlow()
     override val connectionType: ConnectionType = ConnectionType.REVERSE
 
-    /** 反向 WS：监听端口已就绪即视为 connected，与是否有入站会话无关。 */
+    /** 反向 WS：端口已监听且至少有一条入站会话才算 connected。 */
     override val isConnected: Boolean
-        get() = engine != null && activeInboundCount > 0
+        get() = engine != null && sessions.isNotEmpty()
 
+    /** 最近一次握手的 selfId（来自活跃会话；会话断开会随之消失，不留陈旧值）。 */
     override val botId: Long?
-        get() = lastBotId
+        get() = sessions.values.mapNotNull { it.selfId }.maxOrNull()
 
     override val lastHeartbeatAtMs: Long
-        get() = lastHeartbeatMs
+        get() = sessions.values.maxOfOrNull { it.lastHeartbeatAtMs } ?: 0L
 
     /**
-     * 反向 WS 服务端不支持主动重连：物理连接由对端发起。
+     * 反向 WS 监听器本身不支持重连（物理连接由对端发起）。
      *
-     * 想触发对端重连可以关闭当前所有入站 session，但本实现选择保守：直接返回 false，让 Web
-     * 控制台禁用按钮，避免误操作。
+     * 单条入站会话可以通过 [closeInbound] 断开，由对端自行重连。
      */
     override suspend fun reconnect(): Boolean = false
+
+    /** 活跃入站会话的只读快照（诊断 / Web 控制台用）。 */
+    internal fun inboundSnapshots(): List<InboundSnapshot> = sessions.values.mapNotNull { conn ->
+        conn.snapshot()
+    }
+
+    /** 关闭某一条入站会话；返回是否命中。对端会自动重连。 */
+    internal suspend fun closeInbound(label: String): Boolean {
+        val conn = sessions[label] ?: return false
+        return conn.closeQuietly()
+    }
 
     override suspend fun start() {
         if (!running.compareAndSet(expect = false, update = true)) return
@@ -168,18 +175,16 @@ internal class OneBotReverseWsServer(
             eventBus = eventBus,
             scope = scope,
             mergedFlow = mergedFlow,
-            onSelfIdResolved = { lastBotId = it },
-            onHeartbeat = { lastHeartbeatMs = System.currentTimeMillis() },
             rateLimit = rateLimit,
             eventDispatcher = eventDispatcher,
             sendObserver = sendObserver,
             messageObserver = messageObserver,
         )
-        activeInboundCount++
+        sessions[label] = connection
         try {
             connection.run()
         } finally {
-            activeInboundCount = (activeInboundCount - 1).coerceAtLeast(0)
+            sessions.remove(label)
         }
     }
 
@@ -209,6 +214,15 @@ internal class OneBotReverseWsServer(
     }
 }
 
+/** 单条反向上游会话的只读快照（不含凭据/会话对象本身）。 */
+internal data class InboundSnapshot(
+    val sessionLabel: String,
+    val selfId: Long?,
+    val connectedAt: Long,
+    val remoteAddress: String?,
+    val lastHeartbeatAtMs: Long,
+)
+
 /**
  * 单条反向 WS 入站连接。内部类，不实现 [OneBotConnection] 接口（lifecycle 由父 server 管理），
  * 但负责自己的握手 + 读循环 + 把 Bot presence 上推到父 server 的合并 flow。
@@ -219,8 +233,6 @@ private class ReverseConnection(
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
     private val mergedFlow: MutableSharedFlow<BotPresence>,
-    private val onSelfIdResolved: (Long) -> Unit = {},
-    private val onHeartbeat: () -> Unit = {},
     private val rateLimit: SendRateLimitOptions = SendRateLimitOptions.DISABLED,
     private val eventDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
     private val sendObserver: SendObserver? = null,
@@ -233,6 +245,36 @@ private class ReverseConnection(
     private val seq = AtomicLong()
 
     private val currentBot = MutableStateFlow<Bot?>(null)
+
+    /** 会话建立时刻（epochMillis）。 */
+    val connectedAt: Long = System.currentTimeMillis()
+
+    /** 对端地址 `host:port`。 */
+    val remoteAddress: String? = session.call.request.local.remoteAddress
+
+    /** 本会话最近一次收到 heartbeat 的 epochMillis；每条会话独立记录。 */
+    @Volatile
+    var lastHeartbeatAtMs: Long = 0L
+        private set
+
+    /** 本会话握手得到的 selfId；未握手完成时为 null。 */
+    val selfId: Long?
+        get() = currentBot.value?.id
+
+    /** 只读快照，供上层展开成一条独立连接。 */
+    fun snapshot(): InboundSnapshot = InboundSnapshot(
+        sessionLabel = sessionLabel,
+        selfId = selfId,
+        connectedAt = connectedAt,
+        remoteAddress = remoteAddress,
+        lastHeartbeatAtMs = lastHeartbeatAtMs,
+    )
+
+    /** 关闭本会话（对端通常会自动重连）。 */
+    suspend fun closeQuietly(): Boolean = runCatching {
+        session.close(CloseReason(CloseReason.Codes.NORMAL, "closed by console"))
+        true
+    }.getOrDefault(false)
     // 每条入站连接（= 一个账号）独立限流；启用时 sender 包一层 RateLimitedActionSender（仅节流 send_*）。
     private val client: BotClient = OneBotBotClient(
         if (rateLimit.enabled) {
@@ -251,7 +293,6 @@ private class ReverseConnection(
         if (headerSelfId != null && headerSelfId != 0L) {
             val bot: Bot = OneBotBot(headerSelfId, client)
             currentBot.value = bot
-            onSelfIdResolved(headerSelfId)
             mergedFlow.tryEmit(BotPresence.Connected(bot, sessionLabel))
             logger.info("[{}] 通过 X-Self-ID 完成握手 selfId={}", sessionLabel, headerSelfId)
         }
@@ -273,7 +314,7 @@ private class ReverseConnection(
                 scope = scope,
                 logger = logger,
                 json = json,
-                onHeartbeat = onHeartbeat,
+                onHeartbeat = { lastHeartbeatAtMs = System.currentTimeMillis() },
                 eventDispatcher = eventDispatcher,
             )
         } finally {
@@ -293,7 +334,6 @@ private class ReverseConnection(
             ?: error("get_login_info 响应缺少 user_id")
         val bot: Bot = OneBotBot(selfId, client)
         currentBot.value = bot
-        onSelfIdResolved(selfId)
         mergedFlow.tryEmit(BotPresence.Connected(bot, sessionLabel))
         logger.info("[{}] 通过 get_login_info 完成握手 selfId={}", sessionLabel, selfId)
     }

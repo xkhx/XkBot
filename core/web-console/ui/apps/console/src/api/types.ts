@@ -41,9 +41,18 @@ export interface BotInfo {
   connectionType: string;
   connected: boolean;
   lastHeartbeatAgoMs: number | null;
-  /** 仅正向连接可主动重连 */
+  /** 正向连接可主动重连；反向入站会话可断开（对端会重连） */
   canReconnect: boolean;
+  /** connection（正向）/ listener（反向监听器，无会话）/ inbound（反向上游会话） */
+  role?: BotRole;
+  /** inbound 所属监听器的 sessionLabel */
+  listenerLabel?: string | null;
+  /** 该连接来自哪个管理 profile */
+  profileId?: string | null;
+  /** inbound 的对端地址 */
+  remoteAddress?: string | null;
 }
+export type BotRole = "connection" | "listener" | "inbound";
 export interface StatusDto { running: boolean; uptimeMs: number; version: string; bots: BotInfo[]; pluginsCount: number }
 export type BotReconnectResult = OkResult;
 export type BotProfileType = "forward" | "reverse" | "qq-official";
@@ -56,6 +65,10 @@ export interface BotProfile {
   appId?: string; receiveMode?: QqReceiveMode; secretConfigured?: boolean; webhookUrl?: string | null;
   webhookHost?: string; webhookPort?: number; webhookPath?: string;
   memberEvents?: boolean; interaction?: boolean; allowActiveMessage?: boolean; degradeUnsupported?: boolean; apiBase?: string;
+  /** 当前在线会话数（反向监听可同时接多个上游账号） */
+  sessions?: number;
+  /** 在线会话对应的 botId；旧字段 botId 只给第一个 */
+  botIds?: number[];
 }
 export interface BotProfileRequest {
   name: string; type: BotProfileType; url?: string; host?: string; port?: number; path?: string;
@@ -215,6 +228,8 @@ export interface OverviewBot {
   selfId: number; nickname: string; connected: boolean; sessionLabel: string; connectionType: string; canReconnect: boolean;
   app: string; appVersion: string; protocolVersion: string; friendCount: number; groupCount: number;
   lastHeartbeatAt: number | null; offlineSince: number | null; messagesIn: number; messagesOut: number; messagesFailed: number;
+  /** 与 /api/bots 一致：connection / listener / inbound */
+  role?: BotRole; listenerLabel?: string | null; profileId?: string | null; remoteAddress?: string | null;
 }
 export interface OverviewDto {
   generatedAt: number;

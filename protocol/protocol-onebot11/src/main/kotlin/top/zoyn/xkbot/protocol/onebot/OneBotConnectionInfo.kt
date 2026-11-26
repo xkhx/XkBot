@@ -10,7 +10,11 @@ package top.zoyn.xkbot.protocol.onebot
  * @property isConnected 当前是否已建立物理连接（不一定握手完成）
  * @property botId 最近一次握手成功的 selfId；从未握手为 null
  * @property lastHeartbeatAtMs 最近一次收到 OneBot heartbeat 元事件的 epochMillis；从未收到为 0
- * @property canReconnect 是否支持主动重连（仅正向 WS）
+ * @property canReconnect 是否支持主动重连（正向 WS / 反向入站会话）
+ * @property role 这条记录代表什么：`connection`（正向连接）、`listener`（反向监听器本身，
+ *   没有任何入站会话）或 `inbound`（某一条反向上游会话）
+ * @property listenerLabel 入站会话所属的监听器 sessionLabel；非 inbound 为 null
+ * @property remoteAddress 对端地址（仅入站会话）
  */
 public data class OneBotConnectionInfo(
     val sessionLabel: String,
@@ -31,7 +35,19 @@ public data class OneBotConnectionInfo(
     val path: String? = null,
     /** 仅表示凭据是否已设置，不暴露凭据内容。 */
     val tokenConfigured: Boolean = false,
-)
+    /** `connection` / `listener` / `inbound`，见类注释。 */
+    val role: String = ROLE_CONNECTION,
+    /** 入站会话所属监听器的 sessionLabel。 */
+    val listenerLabel: String? = null,
+    /** 入站会话的对端地址（`host:port`）。 */
+    val remoteAddress: String? = null,
+) {
+    public companion object {
+        public const val ROLE_CONNECTION: String = "connection"
+        public const val ROLE_LISTENER: String = "listener"
+        public const val ROLE_INBOUND: String = "inbound"
+    }
+}
 
 /**
  * [OneBotAdapter.reconnect] 的结果。

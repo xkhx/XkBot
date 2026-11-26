@@ -34,6 +34,14 @@ public data class BotInfo(
     val connected: Boolean = false,
     val lastHeartbeatAgoMs: Long? = null,
     val canReconnect: Boolean = false,
+    /** `connection`（正向）/ `listener`（反向监听器占位）/ `inbound`（反向上游会话）。 */
+    val role: String = "connection",
+    /** inbound 所属监听器的 sessionLabel。 */
+    val listenerLabel: String? = null,
+    /** 该连接来自哪个管理 profile。 */
+    val profileId: String? = null,
+    /** inbound 的对端地址。 */
+    val remoteAddress: String? = null,
 )
 
 /**

@@ -292,9 +292,9 @@ public class OneBotAdapter(
      * 主要给 Web 控制台用：通过 [OneBotConnectionInfo] 暴露 sessionLabel / connectionType /
      * isConnected / botId / lastHeartbeatAtMs / canReconnect 等只读信息。
      */
-    public fun connectionInfos(): List<OneBotConnectionInfo> = connections.map { conn ->
+    public fun connectionInfos(): List<OneBotConnectionInfo> = connections.flatMap { conn ->
         val profile = managedConnections.values.firstOrNull { it.connection === conn }?.profile
-        OneBotConnectionInfo(
+        val base = OneBotConnectionInfo(
             sessionLabel = conn.sessionLabel,
             connectionType = conn.connectionType,
             isConnected = conn.isConnected,
@@ -309,16 +309,50 @@ public class OneBotAdapter(
             path = (profile as? OneBotManagedProfile.Reverse)?.path,
             tokenConfigured = profile?.accessToken?.isNotEmpty() == true,
         )
+        if (conn !is OneBotReverseWsServer) return@flatMap listOf(base)
+
+        // 反向监听器：一个端口可能同时接多个上游账号，按会话展开成多条连接。
+        val inbound = conn.inboundSnapshots()
+        if (inbound.isEmpty()) {
+            // 端口已监听但还没有任何会话：给一条占位记录，前端显示「等待协议端接入」。
+            return@flatMap listOf(
+                base.copy(
+                    role = OneBotConnectionInfo.ROLE_LISTENER,
+                    isConnected = false,
+                    botId = null,
+                    canReconnect = false,
+                ),
+            )
+        }
+        inbound.map { session ->
+            base.copy(
+                sessionLabel = session.sessionLabel,
+                role = OneBotConnectionInfo.ROLE_INBOUND,
+                listenerLabel = conn.sessionLabel,
+                remoteAddress = session.remoteAddress,
+                botId = session.selfId,
+                isConnected = true,
+                canReconnect = true,
+                lastHeartbeatAtMs = session.lastHeartbeatAtMs,
+            )
+        }
     }
 
     /**
      * 根据 sessionLabel 主动重连。
      *
-     * 反向 WS 服务端不支持重连（物理连接由对端发起），返回 [ReconnectResult.NotSupported]。
+     * - 正向连接：关闭当前 session 并立刻重连；
+     * - 反向入站会话（`reverse#N@addr`）：关闭该条会话，由对端自动重连；
+     * - 反向监听器本身：不支持（物理连接由对端发起）。
      */
     public suspend fun reconnect(sessionLabel: String): ReconnectResult = lifecycleMutex.withLock {
         val conn = connections.find { it.sessionLabel == sessionLabel }
-            ?: return@withLock ReconnectResult.NotFound
+        if (conn == null) {
+            for (server in connections.filterIsInstance<OneBotReverseWsServer>()) {
+                if (server.closeInbound(sessionLabel)) return@withLock ReconnectResult.Success
+            }
+            return@withLock ReconnectResult.NotFound
+        }
         if (conn.connectionType != ConnectionType.FORWARD) {
             return@withLock ReconnectResult.NotSupported
         }

@@ -22,6 +22,8 @@
 .listPad { padding: var(--pad-card); }
 .botCard { min-width: 0; }
 .botCard:hover { border-color: var(--border-strong); }
+/* 反向监听器占位：端口已监听、还没有协议端连入 */
+.listenerCard { border-style: dashed; opacity: 0.72; background: transparent; }
 
 /* 连接配置行 */
 .profileRow { display: flex; gap: 10px; align-items: center; padding: 12px var(--pad-card); border-bottom: 1px solid var(--border); }

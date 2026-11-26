@@ -220,7 +220,19 @@ public object BootstrapMain {
         init {
             // PluginDto.pages 取插件已注册的 Web 页面数
             overviewWiring.pageCounter = pluginWeb::pageCount
+            // 总览与 /api/bots 共用同一份连接聚合（含 OneBot 反向多会话与 QQ 官方 Bot）
+            overviewWiring.attachBotInfos { botInfoAggregator.infos() }
         }
+
+        /**
+         * Bot 连接信息聚合：`/api/status`、`/api/bots`、总览共用，避免两套规则不一致。
+         * provider 是懒的，构造顺序无所谓。
+         */
+        private val botInfoAggregator = top.zoyn.xkbot.app.web.BotInfoAggregator.fromAdapters(
+            oneBotProvider = { oneBotAdapter },
+            qqProvider = { qqBotAdapter },
+            registeredBots = { context.bots.all() },
+        )
 
         /**
          * 命令菜单图片渲染器。构造失败（缺字体环境异常 / image-render 依赖未就位等）时为 null，
@@ -523,17 +535,39 @@ public object BootstrapMain {
                     }
 
                     override fun list(): List<top.zoyn.xkbot.web.service.BotProfileDto> {
-                        val oneBotInfos = adapter.connectionInfos()
+                        // 反向监听可以同时接多个上游账号，同一个 profile 对应多条入站会话。
+                        // OneBot / QQ 的连接信息类型不同，先统一成本地视图再按 profile 分组。
+                        data class Session(
+                            val isConnected: Boolean,
+                            val botId: Long?,
+                            val lastHeartbeatAtMs: Long,
+                            val sessionLabel: String,
+                            val canReconnect: Boolean,
+                            val webhookUrl: String?,
+                        )
+                        val oneBotInfos: Map<String, List<Session>> = adapter.connectionInfos()
                             .filter { it.profileId != null }
-                            .associateBy { it.profileId }
-                        val qqInfos = qqAdapter.connectionInfos()
+                            .groupBy(
+                                keySelector = { it.profileId!! },
+                                valueTransform = {
+                                    Session(it.isConnected, it.botId, it.lastHeartbeatAtMs, it.sessionLabel, it.canReconnect, null)
+                                },
+                            )
+                        val qqInfos: Map<String, List<Session>> = qqAdapter.connectionInfos()
                             .filter { it.profileId != null }
-                            .associateBy { it.profileId }
+                            .groupBy(
+                                keySelector = { it.profileId!! },
+                                valueTransform = {
+                                    Session(it.isConnected, it.botId, it.lastHeartbeatAtMs, it.sessionLabel, it.canReconnect, it.webhookUrl)
+                                },
+                            )
                         val now = System.currentTimeMillis()
                         return profileStore.load().map { record ->
-                            val qq = qqInfos[record.id]
-                            val oneBot = oneBotInfos[record.id]
                             val isQq = record.type == "qq-official"
+                            val sessions: List<Session> = (if (isQq) qqInfos[record.id] else oneBotInfos[record.id]).orEmpty()
+                            val online = sessions.filter { it.isConnected }
+                            val primary = online.firstOrNull() ?: sessions.firstOrNull()
+                            val botIds = online.mapNotNull { it.botId }.distinct()
                             top.zoyn.xkbot.web.service.BotProfileDto(
                                 id = record.id,
                                 name = record.name,
@@ -543,21 +577,22 @@ public object BootstrapMain {
                                 port = record.port,
                                 path = record.path,
                                 tokenConfigured = record.accessToken.isNotEmpty(),
-                                connected = if (isQq) (qq?.isConnected ?: false) else (oneBot?.isConnected ?: false),
-                                botId = if (isQq) qq?.botId else oneBot?.botId,
-                                lastHeartbeatAgoMs = (if (isQq) qq?.lastHeartbeatAtMs else oneBot?.lastHeartbeatAtMs)
-                                    ?.takeIf { it > 0L }
+                                connected = online.isNotEmpty(),
+                                botId = primary?.botId,
+                                lastHeartbeatAgoMs = sessions.mapNotNull { it.lastHeartbeatAtMs }
+                                    .filter { it > 0L }
+                                    .maxOrNull()
                                     ?.let { now - it },
-                                sessionLabel = (if (isQq) qq?.sessionLabel else oneBot?.sessionLabel).orEmpty(),
+                                sessionLabel = primary?.sessionLabel.orEmpty(),
                                 canReconnect = if (isQq) {
-                                    qq?.canReconnect ?: (record.receiveMode != "webhook")
+                                    primary?.canReconnect ?: (record.receiveMode != "webhook")
                                 } else {
-                                    oneBot?.canReconnect ?: (record.type == "forward")
+                                    primary?.canReconnect ?: (record.type == "forward")
                                 },
                                 appId = if (isQq) record.appId else "",
                                 receiveMode = if (isQq) record.receiveMode else "",
                                 secretConfigured = isQq && record.clientSecret.isNotEmpty(),
-                                webhookUrl = qq?.webhookUrl,
+                                webhookUrl = primary?.webhookUrl,
                                 webhookHost = if (isQq) record.webhookHost else "",
                                 webhookPort = if (isQq) record.webhookPort else 0,
                                 webhookPath = if (isQq) record.webhookPath else "",
@@ -566,6 +601,8 @@ public object BootstrapMain {
                                 allowActiveMessage = isQq && record.allowActiveMessage,
                                 degradeUnsupported = !isQq || record.degradeUnsupported,
                                 apiBase = if (isQq) record.apiBase else "",
+                                sessions = online.size,
+                                botIds = botIds,
                             )
                         }
                     }
@@ -638,7 +675,7 @@ public object BootstrapMain {
                 // 也能写入审计；进程退出 / Web 关停时会通过 ref.set(null) 清回收
                 auditLogServiceRef.set(auditLogService)
                 val botInfoProvider: () -> List<top.zoyn.xkbot.web.service.BotInfo> = {
-                    buildBotInfos(oneBotAdapter, qqBotAdapter, context.bots.all())
+                    botInfoAggregator.infos()
                 }
                 val statusService = top.zoyn.xkbot.web.service.StatusService(
                     versionProvider = { VERSION },
@@ -1429,60 +1466,6 @@ public object BootstrapMain {
                 }
             }
             return result
-        }
-
-        private fun buildBotInfos(
-            adapter: top.zoyn.xkbot.protocol.onebot.OneBotAdapter?,
-            qqAdapter: top.zoyn.xkbot.protocol.qqbot.QqBotAdapter?,
-            registeredBots: List<top.zoyn.xkbot.api.bot.Bot>,
-        ): List<top.zoyn.xkbot.web.service.BotInfo> {
-            val infos = adapter?.connectionInfos().orEmpty()
-            val qqInfos = qqAdapter?.connectionInfos().orEmpty()
-            if (infos.isEmpty() && qqInfos.isEmpty()) {
-                // 两个适配器都没有连接时退回旧行为：仅展示已注册的 bot，不带连接维度
-                return registeredBots.map {
-                    top.zoyn.xkbot.web.service.BotInfo(
-                        id = it.id,
-                        platform = it.platform,
-                        connected = true,
-                    )
-                }
-            }
-            val platformById = registeredBots.associate { it.id to it.platform }
-            val now = System.currentTimeMillis()
-            val oneBot = infos.map { info ->
-                val botId = info.botId ?: 0L
-                val platform = platformById[botId].orEmpty()
-                val ago = if (info.lastHeartbeatAtMs > 0L) now - info.lastHeartbeatAtMs else null
-                top.zoyn.xkbot.web.service.BotInfo(
-                    id = botId,
-                    platform = platform,
-                    sessionLabel = info.sessionLabel,
-                    connectionType = info.connectionType.name.lowercase(),
-                    connected = info.isConnected,
-                    lastHeartbeatAgoMs = ago,
-                    canReconnect = info.canReconnect,
-                )
-            }
-            val qq = qqInfos.map { info ->
-                val botId = info.botId ?: 0L
-                val platform = platformById[botId] ?: top.zoyn.xkbot.api.qqbot.QqPlatform.PLATFORM
-                val ago = if (info.lastHeartbeatAtMs > 0L) now - info.lastHeartbeatAtMs else null
-                top.zoyn.xkbot.web.service.BotInfo(
-                    id = botId,
-                    platform = platform,
-                    sessionLabel = info.sessionLabel,
-                    connectionType = if (info.receiveMode == top.zoyn.xkbot.protocol.qqbot.QqReceiveMode.WEBHOOK) {
-                        "qq-webhook"
-                    } else {
-                        "qq-ws"
-                    },
-                    connected = info.isConnected,
-                    lastHeartbeatAgoMs = ago,
-                    canReconnect = info.canReconnect,
-                )
-            }
-            return oneBot + qq
         }
 
         /**

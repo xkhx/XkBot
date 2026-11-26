@@ -80,6 +80,14 @@ public data class OverviewBot(
     val messagesIn: Long = 0,
     val messagesOut: Long = 0,
     val messagesFailed: Long = 0,
+    /** `connection` / `listener` / `inbound`，与 `/api/bots` 一致。 */
+    val role: String = "connection",
+    /** inbound 所属监听器。 */
+    val listenerLabel: String? = null,
+    /** 该连接来自哪个管理 profile。 */
+    val profileId: String? = null,
+    /** inbound 的对端地址。 */
+    val remoteAddress: String? = null,
 )
 
 /** 加载失败条目；`GET /api/plugins/failures` 返回同结构列表。 */

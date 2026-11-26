@@ -6,6 +6,7 @@ import type { OverviewBot, OverviewDto } from "@/api/types";
 import { actorLabel, sourceLabel } from "@/pages/audit/auditModel";
 import { isAlert, type LogRow } from "@/pages/logs/logModel";
 import { useLogStream } from "@/pages/logs/useLogStream";
+import { accountStats, connLabel, isListener } from "@/pages/bots/botMeta";
 import s from "./Overview.module.css";
 
 const sum = (bots: OverviewBot[], k: "messagesIn" | "messagesOut" | "messagesFailed") => bots.reduce((a, b) => a + (b[k] || 0), 0);
@@ -14,7 +15,10 @@ const sum = (bots: OverviewBot[], k: "messagesIn" | "messagesOut" | "messagesFai
 export function HealthCards({ d }: { d: OverviewDto | undefined }) {
   const loading = !d;
   const bots = d?.bots ?? [];
-  const on = bots.filter((b) => b.connected).length, off = bots.length - on;
+  // 按账号统计（selfId 去重），监听器占位单独计数，不算断开
+  const acc = accountStats(bots, (b) => b.selfId);
+  const on = acc.online, off = acc.total - acc.online;
+  const idle = acc.listeners;
   const mIn = sum(bots, "messagesIn"), mOut = sum(bots, "messagesOut"), mFail = sum(bots, "messagesFailed");
   const lf = d?.plugins.loadFailed.length ?? 0;
   const R = d?.resources;
@@ -22,8 +26,11 @@ export function HealthCards({ d }: { d: OverviewDto | undefined }) {
   const sec = d?.security;
   return (
     <div className={s.health}>
-      <Stat icon="bot" label="Bot 连接" loading={loading} value={on} unit={`/ ${bots.length} 在线`}
-        foot={off ? <span className={s.warnText}>● {off} 个断开</span> : bots.length ? <span className={s.okText}>● 全部正常</span> : "没有配置连接"} />
+      <Stat icon="bot" label="Bot 连接" loading={loading} value={on} unit={`/ ${acc.total} 在线`}
+        foot={<>
+          {off ? <span className={s.warnText}>● {off} 个断开</span> : acc.total ? <span className={s.okText}>● 全部正常</span> : idle ? null : "没有配置连接"}
+          {idle > 0 && <span>{idle} 个监听器等待接入</span>}
+        </>} />
       <Stat icon="message" label="今日消息" loading={loading} value={format.number(mIn)} unit="收"
         foot={<>发 {format.number(mOut)} · 失败 {format.number(mFail)}（{mOut ? ((mFail / mOut) * 100).toFixed(2) : "0"}%）</>} />
       <Stat icon="plugin" label="插件" loading={loading} value={d?.plugins.enabled ?? 0} unit={`/ ${d?.plugins.total ?? 0} 已启用`}
@@ -54,7 +61,7 @@ function BotAccount({ b, now }: { b: OverviewBot; now: number }) {
             : <Badge tone="warn" icon="alert">断开{b.offlineSince ? ` ${format.duration(now - b.offlineSince)}` : ""}</Badge>}
         </div>
         <div className={s.sub}>
-          {[b.app && `${b.app} ${b.appVersion}`.trim(), b.protocolVersion && `OneBot ${b.protocolVersion}`, b.connectionType === "reverse" ? "反向 WS" : "正向 WS", hb != null && `心跳 ${format.duration(Math.max(0, hb))}前`].filter(Boolean).join(" · ")}
+          {[b.app && `${b.app} ${b.appVersion}`.trim(), b.protocolVersion && `OneBot ${b.protocolVersion}`, connLabel(b.connectionType, b.role), b.remoteAddress && `来自 ${b.remoteAddress}`, hb != null && `心跳 ${format.duration(Math.max(0, hb))}前`].filter(Boolean).join(" · ")}
         </div>
       </div>
       <div className={s.numsWrap} title={b.connected ? undefined : noSnapshot ? "离线且没有快照" : "离线前最后一次快照"}>
@@ -70,11 +77,19 @@ function BotAccount({ b, now }: { b: OverviewBot; now: number }) {
 
 export function BotAccounts({ d }: { d: OverviewDto | undefined }) {
   const now = d?.generatedAt || Date.now();
+  const all = d?.bots ?? [];
+  const accounts = all.filter((b) => !isListener(b));
+  const listeners = all.filter(isListener);
   return (
     <Card title="Bot 账号" icon="bot" sub="昵称、协议端版本、好友与群数量由后端缓存" flush
       actions={<Link to="/bots" className={buttonClass({ size: "sm", variant: "ghost" })}>连接与群组<Icon name="chev-r" size="sm" /></Link>}>
-      {d?.bots.length ? d.bots.map((b) => <BotAccount key={`${b.selfId}|${b.sessionLabel}`} b={b} now={now} />)
-        : <div className={s.emptyLine}>{d ? "没有 Bot 连接" : "加载中…"}</div>}
+      {accounts.map((b) => <BotAccount key={`${b.selfId}|${b.sessionLabel}`} b={b} now={now} />)}
+      {listeners.length > 0 && (
+        <div className={s.emptyLine} title={listeners.map((b) => b.sessionLabel).join("\n")}>
+          {listeners.length} 个反向监听器等待协议端接入
+        </div>
+      )}
+      {!all.length && <div className={s.emptyLine}>{d ? "没有 Bot 连接" : "加载中…"}</div>}
     </Card>
   );
 }

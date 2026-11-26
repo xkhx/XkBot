@@ -93,6 +93,9 @@ public class OverviewWiring(
     @Volatile public var pageCounter: (pluginId: String) -> Int = { 0 }
 
     @Volatile private var adapterProvider: () -> OneBotAdapter? = { null }
+
+    /** 统一的 Bot 连接来源（含 OneBot 反向多会话与 QQ 官方 Bot）；null 时退回只看 OneBot。 */
+    @Volatile private var botInfosProvider: (() -> List<top.zoyn.xkbot.web.service.BotInfo>)? = null
     @Volatile private var pluginManager: JarPluginManager? = null
     @Volatile private var overview: OverviewService? = null
 
@@ -121,6 +124,16 @@ public class OverviewWiring(
 
     public fun attachAdapter(provider: () -> OneBotAdapter?) {
         adapterProvider = provider
+    }
+
+    /**
+     * 绑定统一的 Bot 连接聚合器（[top.zoyn.xkbot.app.web.BotInfoAggregator]）。
+     *
+     * 总览与 `/api/bots` 用同一份数据，避免出现「/bots 有 QQ 官方 Bot、总览没有」这种偏差。
+     * 未绑定时退回只看 OneBot 适配器的旧行为（测试与旧装配仍可用）。
+     */
+    public fun attachBotInfos(provider: () -> List<top.zoyn.xkbot.web.service.BotInfo>) {
+        botInfosProvider = provider
     }
 
     /** 绑定插件管理器并把状态变化接到 `plugin.state`。应在 `loadAll()` 之前调用。 */
@@ -164,20 +177,20 @@ public class OverviewWiring(
 
     /** 按连接快照维护 sessionLabel → 断开起始时间。 */
     private fun updateOffline() {
-        val infos = adapterProvider()?.connectionInfos().orEmpty()
+        // 优先用统一聚合源（含 QQ 官方 Bot），否则退回只看 OneBot 适配器
+        val states: List<Pair<String, Boolean>> = botInfosProvider?.invoke()
+            ?.map { it.sessionLabel to it.connected }
+            ?: adapterProvider()?.connectionInfos().orEmpty().map { it.sessionLabel to it.isConnected }
         val now = clock()
-        for (info in infos) {
-            if (info.isConnected) {
-                everConnected += info.sessionLabel
-                offlineSince.remove(info.sessionLabel)
+        for ((label, connected) in states) {
+            if (connected) {
+                everConnected += label
+                offlineSince.remove(label)
             } else {
-                offlineSince.putIfAbsent(
-                    info.sessionLabel,
-                    if (info.sessionLabel in everConnected) now else processStartedAt,
-                )
+                offlineSince.putIfAbsent(label, if (label in everConnected) now else processStartedAt)
             }
         }
-        offlineSince.keys.retainAll(infos.map { it.sessionLabel }.toSet())
+        offlineSince.keys.retainAll(states.map { it.first }.toSet())
     }
 
     private suspend fun refreshEnvCaches() {
@@ -208,13 +221,31 @@ public class OverviewWiring(
 
     @Volatile private var dataSource: DataSource? = null
 
-    /** 总览 Bot 列表：每个物理连接一条，合并资料缓存、当日计数、心跳与断开时间。 */
+    /** 总览 Bot 列表：每个物理连接（反向按会话展开）一条，合并资料缓存、当日计数、心跳与断开时间。 */
     public fun overviewBots(): List<OverviewBot> {
+        updateOffline()
+        val unified = botInfosProvider?.invoke().orEmpty()
+        if (unified.isNotEmpty()) {
+            return unified.map { i ->
+                botDto(
+                    id = i.id,
+                    connected = i.connected,
+                    label = i.sessionLabel,
+                    type = i.connectionType,
+                    canReconnect = i.canReconnect,
+                    heartbeat = i.lastHeartbeatAgoMs?.let { clock() - it } ?: 0,
+                    role = i.role,
+                    listenerLabel = i.listenerLabel,
+                    profileId = i.profileId,
+                    remoteAddress = i.remoteAddress,
+                )
+            }
+        }
+
         val infos = adapterProvider()?.connectionInfos().orEmpty()
         if (infos.isEmpty()) {
             return bots.all().map { b -> botDto(b.id, connected = true, label = "", type = "", canReconnect = false, heartbeat = 0) }
         }
-        updateOffline()
         return infos.map { i ->
             botDto(
                 id = i.botId ?: 0L,
@@ -223,11 +254,26 @@ public class OverviewWiring(
                 type = i.connectionType.name.lowercase(),
                 canReconnect = i.canReconnect,
                 heartbeat = i.lastHeartbeatAtMs,
+                role = i.role,
+                listenerLabel = i.listenerLabel,
+                profileId = i.profileId,
+                remoteAddress = i.remoteAddress,
             )
         }
     }
 
-    private fun botDto(id: Long, connected: Boolean, label: String, type: String, canReconnect: Boolean, heartbeat: Long): OverviewBot {
+    private fun botDto(
+        id: Long,
+        connected: Boolean,
+        label: String,
+        type: String,
+        canReconnect: Boolean,
+        heartbeat: Long,
+        role: String = "connection",
+        listenerLabel: String? = null,
+        profileId: String? = null,
+        remoteAddress: String? = null,
+    ): OverviewBot {
         val p = if (id != 0L) profiles.get(id) else null
         val c = if (id != 0L) messageCounters.snapshot(id) else MessageCounters.Counts()
         return OverviewBot(
@@ -247,6 +293,10 @@ public class OverviewWiring(
             messagesIn = c.messagesIn,
             messagesOut = c.messagesOut,
             messagesFailed = c.messagesFailed,
+            role = role,
+            listenerLabel = listenerLabel,
+            profileId = profileId,
+            remoteAddress = remoteAddress,
         )
     }
 

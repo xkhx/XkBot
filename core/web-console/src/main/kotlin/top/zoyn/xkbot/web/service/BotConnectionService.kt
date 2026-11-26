@@ -43,6 +43,10 @@ public data class BotProfileDto(
     val allowActiveMessage: Boolean = false,
     val degradeUnsupported: Boolean = true,
     val apiBase: String = "",
+    /** 该 profile 当前在线的会话数（反向监听可同时接多个上游账号）。 */
+    val sessions: Int = 0,
+    /** 这些会话对应的 botId（可能不止一个）；旧前端可继续只看 [botId]。 */
+    val botIds: List<Long> = emptyList(),
 )
 
 @Serializable
