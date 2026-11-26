@@ -3,14 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Icon, LogLevelText, Pulse, format } from "@xkbot/ui";
 import { q } from "@/api/queries";
 import type { AuditEntry, EventFrame } from "@/api/types";
+import { useNow } from "@/lib/now";
 import { eventStream, useEventStreamState, useLastEvent } from "@/realtime/events";
 import s from "./Shell.module.css";
-
-function useNow(intervalMs: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), intervalMs); return () => clearInterval(id); }, [intervalMs]);
-  return now;
-}
 
 /** 状态栏里一条事件的摘要 */
 function describe(f: EventFrame): ReactNode {

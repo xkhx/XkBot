@@ -1,17 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { q } from "@/api";
 import type { OverviewBot } from "@/api/types";
 
-/** 每 intervalMs 刷新一次的当前时间（心跳、相对时间） */
-export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
-}
+/** 共享 ticker（所有卡片共用一个定时器），保留从这里导出以兼容旧引用 */
+export { useNow } from "@/lib/now";
 
 /**
  * Bot 昵称、协议端等来自总览缓存（/api/bots 只有连接信息）。
@@ -38,6 +31,18 @@ const CONN_LABELS: Record<string, string> = {
 export const connLabel = (type: string, role?: string | null): string => {
   if (role === "listener") return "反向 WS · 等待接入";
   return CONN_LABELS[type] ?? (type || "未知");
+};
+
+/** 连接方向副文案：说明谁连谁，配合 [connLabel] 使用。 */
+export const connDirection = (type: string, role?: string | null): string => {
+  if (role === "listener") return "端口已监听，等待协议端连接";
+  switch (type) {
+    case "forward": return "XkBot 主动连接协议端";
+    case "reverse": return "协议端接入 XkBot";
+    case "qq-ws": return "XkBot 连接 QQ 官方网关";
+    case "qq-webhook": return "QQ 平台回调 XkBot";
+    default: return "";
+  }
 };
 
 /** 只是监听器占位（端口已监听、没有任何协议端连入），不是一个账号。 */

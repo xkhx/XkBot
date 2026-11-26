@@ -1,20 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Badge, Button, Callout, Card, Grid, Icon, IconButton, PageHeader, Progress, Search, Skeleton, confirm, cx, format } from "@xkbot/ui";
 import { api, q, qk } from "@/api";
 import { RequireRole } from "@/auth/roles";
 import { describeKey, remainAt, remainRatio, ruleView, SCOPE_LABEL, STRATEGY_LABEL, type CooldownRuleView } from "./model";
+import { useNow } from "@/lib/now";
 import s from "./Cooldowns.module.css";
 
 const route = getRouteApi("/_app/cooldowns");
 const MAX_ROWS = 50;
-
-function useNow(ms = 1000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
-  return now;
-}
 
 const invalidates = [qk.cooldowns.all];
 

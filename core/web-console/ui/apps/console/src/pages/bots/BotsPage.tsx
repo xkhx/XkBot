@@ -6,17 +6,14 @@ import { errorMessage, m, q } from "@/api";
 import type { BotInfo, BotProfile, BotProfileRequest, BotProfileType, OverviewBot, QqReceiveMode } from "@/api/types";
 import { RequireRole } from "@/auth/roles";
 import { BotTabs } from "./BotTabs";
-import { accountStats, botName, connLabel, isInbound, isListener, useNow, useOverviewBots } from "./botMeta";
+import { accountStats, botName, connDirection, connLabel, isInbound, isListener, useNow, useOverviewBots } from "./botMeta";
 import s from "./Bots.module.css";
 
 const route = getRouteApi("/_app/bots");
 
 const TYPE_OPTIONS = [
   { value: "all", label: "全部连接方式" },
-  { value: "forward", label: "正向 WS" },
-  { value: "reverse", label: "反向 WS" },
-  { value: "qq-ws", label: "QQ 官方 · WebSocket" },
-  { value: "qq-webhook", label: "QQ 官方 · Webhook" },
+  ...["forward", "reverse", "qq-ws", "qq-webhook"].map((t) => ({ value: t, label: connLabel(t) })),
 ];
 const STATUS_OPTIONS = [
   { value: "all", label: "全部状态" },
@@ -146,8 +143,7 @@ function ProfileDialog({ profile, onClose }: { profile: BotProfile | null; onClo
   </div>;
 }
 
-function BotCard({ b, meta, agoBase, selected, reconnecting, onReconnect }: { b: BotInfo; meta?: OverviewBot; agoBase: number; selected: boolean; reconnecting: boolean; onReconnect: () => void }) {
-  const now = useNow(1000);
+function BotCard({ b, meta, now, agoBase, selected, reconnecting, onReconnect }: { b: BotInfo; meta?: OverviewBot; now: number; agoBase: number; selected: boolean; reconnecting: boolean; onReconnect: () => void }) {
   const hb = b.connected && b.lastHeartbeatAgoMs != null ? b.lastHeartbeatAgoMs + (now - agoBase) : null;
   const isQq = b.connectionType === "qq-ws" || b.connectionType === "qq-webhook";
   const listener = isListener(b);
@@ -169,7 +165,7 @@ function BotCard({ b, meta, agoBase, selected, reconnecting, onReconnect }: { b:
         </div>
         <div className={s.kvWrap}>
           <KV keyWidth="88px" items={[
-            { k: "连接方式", v: connLabel(b.connectionType, b.role) },
+            { k: "连接方式", v: <>{connLabel(b.connectionType, b.role)}<span className={s.kvHint}> · {connDirection(b.connectionType, b.role)}</span></> },
             { k: "监听地址", v: <span className="mono">{b.sessionLabel}</span> },
           ]} />
         </div>
@@ -216,7 +212,7 @@ function BotCard({ b, meta, agoBase, selected, reconnecting, onReconnect }: { b:
           keyWidth="88px"
           items={[
             { k: "平台", v: <>{isQq ? "QQ 官方 Bot" : b.platform || "OneBot 11"}{meta?.app ? `（${meta.app} ${meta.appVersion}）` : ""}</> },
-            { k: "连接方式", v: connLabel(b.connectionType, b.role) },
+            { k: "连接方式", v: <>{connLabel(b.connectionType, b.role)}<span className={s.kvHint}> · {connDirection(b.connectionType, b.role)}</span></> },
             ...(inbound && b.listenerLabel ? [{ k: "所属监听器", v: <span className="mono">{b.listenerLabel}</span> }] : []),
             ...(inbound && b.remoteAddress ? [{ k: "对端地址", v: <span className="mono">{b.remoteAddress}</span> }] : []),
             { k: "会话标签", v: <span className="mono">{b.sessionLabel}</span> },
@@ -234,6 +230,8 @@ export function BotsPage() {
   const bots = useQuery(q.bots());
   const profiles = useQuery(q.botProfiles());
   const meta = useOverviewBots();
+  // 整页共用一个 1 秒 ticker，传给每张卡片（不再每张卡各开一个定时器）
+  const now = useNow(1000);
   const reconnect = useMutation({ ...m.botReconnect() });
   const removeProfile = useMutation({ ...m.botProfileDelete() });
   const [editing, setEditing] = useState<BotProfile | null>(null);
@@ -284,7 +282,7 @@ export function BotsPage() {
           foot={<>{accounts.filter((b) => b.connectionType === "forward").length} 正向 · {accounts.filter((b) => b.connectionType === "reverse").length} 反向会话 · {accounts.filter((b) => b.connectionType?.startsWith("qq")).length} 官方</>}
         />
         <Stat icon="check" label="在线账号" value={online} unit={`/ ${stats.total}`} tone={online === stats.total && stats.total > 0 ? "ok" : undefined} foot={<>在线率 {onlineRate}%</>} />
-        <Stat icon="sliders" label="已保存配置" value={profileList.length} foot={<>{profileList.filter((p) => p.tokenConfigured).length} 个已配置 Token</>} />
+        <Stat icon="sliders" label="已保存配置" value={profileList.length} foot={<>{profileList.filter((p) => (p.type === "qq-official" ? p.secretConfigured : p.tokenConfigured)).length} 个已配置凭据</>} />
         <Stat icon="alert" label="异常连接" value={offline.length} tone={offline.length ? "warn" : undefined} foot={offline.length ? "存在断开连接" : stats.listeners ? `全部正常 · ${stats.listeners} 个监听器等待接入` : "全部正常"} />
       </Grid>
 
@@ -306,6 +304,7 @@ export function BotsPage() {
                 key={b.sessionLabel}
                 b={b}
                 meta={meta.get(b.id)}
+                now={now}
                 agoBase={bots.dataUpdatedAt}
                 selected={search.selected === b.sessionLabel}
                 reconnecting={reconnect.isPending && reconnect.variables === b.sessionLabel}
