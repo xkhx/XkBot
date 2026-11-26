@@ -6,7 +6,7 @@
  *
  *   const now = useNow(1000);
  */
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 interface Ticker {
   now: number;
@@ -37,18 +37,18 @@ function subscribe(intervalMs: number, fn: () => void): () => void {
     if (!t.subs.size && t.timer) {
       clearInterval(t.timer);
       t.timer = null;
-      tickers.delete(intervalMs);
+      // 不删除 tickers 条目：保留最后一次 now，避免重新订阅时快照立刻变化引发额外渲染
     }
   };
 }
 
 /** 每 intervalMs 刷新一次的当前时间（心跳、相对时间、倒计时） */
 export function useNow(intervalMs = 1000): number {
-  return useSyncExternalStore(
-    (fn) => subscribe(intervalMs, fn),
-    () => tickerFor(intervalMs).now,
-    () => Date.now(),
-  );
+  // subscribe 必须引用稳定：否则 useSyncExternalStore 每次渲染都会退订再订阅，
+  // 唯一订阅者退订时清掉 ticker、重订阅又写入新的 Date.now()，快照变化 → 再渲染 → 无限循环
+  const sub = useCallback((fn: () => void) => subscribe(intervalMs, fn), [intervalMs]);
+  const snap = useCallback(() => tickerFor(intervalMs).now, [intervalMs]);
+  return useSyncExternalStore(sub, snap, snap);
 }
 
 /** 测试用：当前活跃的定时器数 */
