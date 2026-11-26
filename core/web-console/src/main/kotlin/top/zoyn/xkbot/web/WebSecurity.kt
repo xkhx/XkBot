@@ -131,9 +131,32 @@ internal fun Application.installEntryGate(gate: EntryGate, resolver: ClientAddre
         if (call.request.headers[HttpHeaders.Authorization]?.startsWith("Bearer ", ignoreCase = true) == true) {
             return@intercept
         }
+        if ((method == HttpMethod.Get || method == HttpMethod.Head) && isSandboxStaticPath(call.request.path())) {
+            return@intercept
+        }
         call.respondText(EntryGate.NOT_FOUND_HTML, ContentType.Text.Html, HttpStatusCode.NotFound)
         finish()
     }
+}
+
+/**
+ * 入口闸门对沙箱 iframe 用到的公开静态资源放行（仅 GET/HEAD）。
+ *
+ * IFRAME 插件页跑在 `sandbox`（不含 `allow-same-origin`）里，origin 是 `null`：
+ * - `import()` 动态导入 `/plugin-assets/` 下的文件是 CORS 请求，null origin 下 `credentials: same-origin` 不带 Cookie；
+ * - `<script src="/plugin-frame.js">` 由不透明 origin 发起，浏览器按跨站处理，入口 Cookie 是 `SameSite=Lax`，
+ *   子资源跨站请求不会携带。
+ *
+ * 两者都会被闸门挡成 404，插件页白屏。它们只是插件 jar 里的公开前端代码与宿主桥接脚本，
+ * 不含任何数据；敏感数据一律经 postMessage 由宿主代发（宿主页本身仍受闸门保护）。
+ * `/plugin-frame.html` 由父页面导航加载、能带 Cookie，**不**放行。
+ */
+internal fun isSandboxStaticPath(path: String): Boolean {
+    if (path == "/plugin-frame.js") return true
+    if (!path.startsWith("/plugin-assets/")) return false
+    // 防御：带 `..` / 编码分隔符的路径一律不放行，避免借前缀绕过闸门
+    val lower = path.lowercase()
+    return ".." !in path && "%2e" !in lower && "%2f" !in lower && "%5c" !in lower && '\\' !in path
 }
 
 /**

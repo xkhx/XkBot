@@ -223,6 +223,27 @@ class WebConsoleRoutesTest {
     }
 
     @Test
+    fun `启用入口安全码时沙箱 iframe 的公开静态资源不带 Cookie 也放行`() = testApplication {
+        setup(entryCode = "s3cret-path")
+        val gatePage = top.zoyn.xkbot.web.auth.EntryGate.NOT_FOUND_HTML
+
+        // 放行后交给真实路由：插件不存在可以是路由自己的 404，但不能是闸门的 404 页
+        val asset = client.get("/plugin-assets/nope/1.0.0/x.js")
+        assertTrue(asset.bodyAsText() != gatePage, "plugin-assets 被入口闸门拦截: ${asset.status}")
+        val frameJs = client.get("/plugin-frame.js")
+        assertTrue(frameJs.bodyAsText() != gatePage, "plugin-frame.js 被入口闸门拦截: ${frameJs.status}")
+
+        // 写方法、路径穿越、宿主页仍被闸门挡住
+        assertEquals(gatePage, client.get("/").bodyAsText())
+        assertEquals(HttpStatusCode.NotFound, client.get("/").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/status").status)
+        assertEquals(gatePage, client.get("/api/status").bodyAsText())
+        assertEquals(gatePage, client.get("/plugin-frame.html").bodyAsText())
+        assertEquals(gatePage, client.post("/plugin-assets/nope/1.0.0/x.js").bodyAsText())
+        assertEquals(gatePage, client.get("/plugin-assets/%2e%2e/api/status").bodyAsText())
+    }
+
+    @Test
     fun `经可信代理 HTTPS 解锁时下发 __Host- 入口 Cookie`() = testApplication {
         setup(entryCode = "s3cret-path")
         val r = createClient { followRedirects = false }.get("/s3cret-path") {
