@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Badge, Button, Callout, Card, Chip, Dialog, Empty, Field, Icon, PageHeader, Skeleton, Textarea, confirm, format, type IconName } from "@xkbot/ui";
+import { Badge, Button, Callout, Card, Chip, Dialog, Empty, Field, Icon, PageHeader, Skeleton, Stack, Textarea, confirm, format, type IconName } from "@xkbot/ui";
 import { api, errorMessage, q, qk } from "@/api";
 import type { RequestDto, RequestKind } from "@/api/types";
 import { useRole } from "@/auth/roles";
@@ -90,7 +90,7 @@ export function RequestsPage() {
       >
         {list.error && <div style={{ padding: "0 var(--pad-card) 12px" }}><Callout tone="danger" title="加载失败">{errorMessage(list.error)}</Callout></div>}
         {list.isPending ? (
-          [0, 1, 2].map((i) => <div key={i} className={s.req}><Skeleton width={30} height={30} radius={9} /><div className={s.reqTxt}><Skeleton width="40%" /><div style={{ height: 6 }} /><Skeleton width="70%" /></div></div>)
+          [0, 1, 2].map((i) => <div key={i} className={s.req}><Skeleton width={30} height={30} radius={9} /><Stack gap={6} className={s.reqTxt}><Skeleton width="40%" /><Skeleton width="70%" /></Stack></div>)
         ) : rows.length ? (
           <div role="list">
             {rows.map((r) => {

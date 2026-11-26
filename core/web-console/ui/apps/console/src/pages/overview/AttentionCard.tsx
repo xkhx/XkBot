@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
-import { Button, Card, Icon, Skeleton, cx, format } from "@xkbot/ui";
+import { Button, Card, Icon, Skeleton, Stack, cx, format } from "@xkbot/ui";
 import { api, m, qk } from "@/api";
 import { useRole } from "@/auth/roles";
 import type { OverviewCheck } from "@/api/types";
@@ -67,7 +67,7 @@ export function AttentionCard({ items: raw, checks, loading, onOpenChecks }: { i
       flush
     >
       {loading ? (
-        <div className={s.attn}><Skeleton width={30} height={30} radius={9} /><div className={s.attnTxt}><Skeleton width="45%" /><div style={{ height: 6 }} /><Skeleton width="70%" /></div></div>
+        <div className={s.attn}><Skeleton width={30} height={30} radius={9} /><Stack gap={6} className={s.attnTxt}><Skeleton width="45%" /><Skeleton width="70%" /></Stack></div>
       ) : items.length ? (
         <div role="list" aria-label="待处理项">
           {items.map((it) => (

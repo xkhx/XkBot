@@ -11,7 +11,7 @@ export function PagePending() {
       <Skeleton width={220} height={30} />
       <Skeleton width="min(520px, 80%)" />
       <Grid cols={4} style={{ marginTop: 12 }}>
-        {[0, 1, 2, 3].map((i) => <Card key={i}><Skeleton width={90} /><div style={{ height: 10 }} /><Skeleton width={60} height={26} /></Card>)}
+        {[0, 1, 2, 3].map((i) => <Card key={i}><Stack gap={10}><Skeleton width={90} /><Skeleton width={60} height={26} /></Stack></Card>)}
       </Grid>
       <Card><Skeleton width="100%" height={160} /></Card>
     </Stack>

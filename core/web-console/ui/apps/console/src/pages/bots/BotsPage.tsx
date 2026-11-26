@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Badge, Button, Callout, Card, Checkbox, Dialog, Empty, Field, Grid, Icon, Input, KV, PageHeader, Pulse, Search, Select, Skeleton, Stat, cx, format, confirm } from "@xkbot/ui";
+import { Badge, Button, Callout, Card, Checkbox, Dialog, Empty, Field, Grid, Icon, Input, KV, PageHeader, Pulse, Search, Select, Skeleton, Stack, Stat, cx, format, confirm } from "@xkbot/ui";
 import { errorMessage, m, q } from "@/api";
 import type { BotInfo, BotProfile, BotProfileRequest, BotProfileType, OverviewBot, QqReceiveMode } from "@/api/types";
 import { RequireRole } from "@/auth/roles";
@@ -296,7 +296,7 @@ export function BotsPage() {
 
         {bots.error && <Callout tone="danger" title="加载失败">{errorMessage(bots.error)}</Callout>}
         {bots.isPending ? (
-          <Grid cols={2} className={s.listPad}>{[0, 1].map((i) => <Card key={i}><Skeleton width="60%" height={20} /><div style={{ height: 10 }} /><Skeleton width="90%" /></Card>)}</Grid>
+          <Grid cols={2} className={s.listPad}>{[0, 1].map((i) => <Card key={i}><Stack gap={10}><Skeleton width="60%" height={20} /><Skeleton width="90%" /></Stack></Card>)}</Grid>
         ) : list.length ? (
           <Grid cols={2} className={s.listPad}>
             {list.map((b) => (

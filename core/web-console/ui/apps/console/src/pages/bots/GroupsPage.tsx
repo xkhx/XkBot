@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, Callout, Card, Drawer, Empty, Field, PageHeader, Progress, Search, Select, Table, Textarea, format, type Column } from "@xkbot/ui";
+import { Badge, Button, Callout, Card, Drawer, Empty, Field, PageHeader, Progress, Search, Select, Stack, Table, Textarea, format, type Column } from "@xkbot/ui";
 import { api, errorMessage, q, qk } from "@/api";
 import type { GroupDto } from "@/api/types";
 import { RequireRole, useRole } from "@/auth/roles";
@@ -34,11 +34,12 @@ function SendDrawer({ group, botLabel, onClose }: { group: GroupDto | null; botL
         <Button variant="primary" icon="send" loading={send.isPending} isDisabled={empty || !group} onPress={() => group && send.mutate(group)}>发送</Button>
       </>}
     >
-      <Callout tone="info">消息会以 Bot <b>{botLabel}</b> 的身份真实发送到群内，并记录审计 <code>group.send</code>。当前仅支持纯文本。</Callout>
-      <div style={{ height: 14 }} />
-      <Field label="消息内容" help={`${text.length} / ${MAX_LEN} 字`} error={empty ? "消息不能为空" : undefined}>
-        <Textarea value={text} maxLength={MAX_LEN} rows={5} onChange={(e) => setText(e.target.value)} />
-      </Field>
+      <Stack gap={14}>
+        <Callout tone="info">消息会以 Bot <b>{botLabel}</b> 的身份真实发送到群内，并记录审计 <code>group.send</code>。当前仅支持纯文本。</Callout>
+        <Field label="消息内容" help={`${text.length} / ${MAX_LEN} 字`} error={empty ? "消息不能为空" : undefined}>
+          <Textarea value={text} maxLength={MAX_LEN} rows={5} onChange={(e) => setText(e.target.value)} />
+        </Field>
+      </Stack>
     </Drawer>
   );
 }

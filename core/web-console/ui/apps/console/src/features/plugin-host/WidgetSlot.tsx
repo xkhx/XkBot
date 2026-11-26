@@ -9,7 +9,7 @@
  */
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Callout, Card, Icon, OwnerTag, Skeleton, cx } from "@xkbot/ui";
+import { Callout, Card, Icon, OwnerTag, Skeleton, Stack, cx } from "@xkbot/ui";
 import type { PageSchema } from "@xkbot/plugin-sdk";
 import { errorMessage } from "@/api/client";
 import { q } from "@/api/queries";
@@ -29,7 +29,7 @@ class WidgetBoundary extends Component<{ id: string; children: ReactNode }, { er
 
 function WidgetBody({ pluginId, widget, role }: { pluginId: string; widget: ManifestWidget; role: Role | null }) {
   const schema = useQuery(q.widgetSchema(pluginId, widget.id));
-  if (schema.isPending) return <><Skeleton width={90} /><div style={{ height: 10 }} /><Skeleton width={120} height={28} /></>;
+  if (schema.isPending) return <Stack gap={10}><Skeleton width={90} /><Skeleton width={120} height={28} /></Stack>;
   if (schema.isError) return <Callout tone="warn" title="小组件加载失败">{errorMessage(schema.error)}</Callout>;
   return <SchemaView pluginId={pluginId} schema={schema.data as unknown as PageSchema} role={role} compact />;
 }

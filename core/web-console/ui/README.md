@@ -37,7 +37,7 @@ ui/
       ├─ auth/            会话（登录 / 登出 / 401 回跳）、角色守卫
       ├─ app/             路由表 router.tsx、导航与路由元信息 nav.ts、界面偏好 prefs.ts、RootLayout
       ├─ shell/           外壳：侧栏、顶栏、状态栏、命令面板、修改密码、RouteGate、shellStore
-      ├─ components/      控制台内共享组件：PagePlaceholder、RouteTabs
+      ├─ components/      控制台内共享组件：RouteTabs
       ├─ lib/             小工具（搜索参数解析）
       └─ pages/<page>/    每个页面一个目录（见下）
 ```
@@ -67,7 +67,7 @@ ui/
 | `/p/$pluginId/$` | `plugin-host/PluginHostPage`（P5 宿主占位） | `validateSearch` |
 | `/login` | `login/LoginPage`（已实现） | `validateSearch`（`next`） |
 
-**填充一个已有页面只改该页面目录**：替换 `<Name>Page.tsx` 的内容（删掉 `PagePlaceholder`），需要新的搜索参数就改同目录的 `search.ts`（函数名与返回类型保持不变的前提下随意加字段）。不需要改 `router.tsx`、`nav.ts` 或任何共享文件。
+**填充一个已有页面只改该页面目录**：替换 `<Name>Page.tsx` 的内容，需要新的搜索参数就改同目录的 `search.ts`（函数名与返回类型保持不变的前提下随意加字段）。不需要改 `router.tsx`、`nav.ts` 或任何共享文件。
 
 **新增一个页面**（少见）才需要改共享文件：在 `app/nav.ts` 的 `AppPath` / `ROUTE_META`（及 `NAV`，如要进侧栏）加一项，在 `app/router.tsx` 加一条 `createRoute` 并放进 `routeTree`。
 

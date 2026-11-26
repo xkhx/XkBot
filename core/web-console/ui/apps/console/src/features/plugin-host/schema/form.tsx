@@ -166,7 +166,7 @@ export function FormView({ node }: { node: FormNode }) {
         return (
           <div key={field.key}>
             <Switch checked={value === true} onChange={(checked) => set(field.key, checked)}>{field.label}</Switch>
-            {field.help && <div className={s.statHint} style={{ fontSize: "var(--fs-xs)", marginTop: 4 }}>{field.help}</div>}
+            {field.help && <div className={s.fieldHelp}>{field.help}</div>}
           </div>
         );
       case "select":
@@ -182,14 +182,14 @@ export function FormView({ node }: { node: FormNode }) {
       case "multiselect": {
         const selected = Array.isArray(value) ? (value as string[]) : [];
         return (
-          <fieldset key={field.key} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <legend style={{ fontSize: "var(--fs-sm)", fontWeight: 500, marginBottom: 6, padding: 0 }}>{field.label}{field.required && " *"}</legend>
+          <fieldset key={field.key} className={s.fieldset}>
+            <legend className={s.legend}>{field.label}{field.required && " *"}</legend>
             <div className={s.chips}>
               {opts.map((option) => <Chip key={option.value} selected={selected.includes(option.value)} onClick={() => set(field.key, selected.includes(option.value) ? selected.filter((item) => item !== option.value) : [...selected, option.value])}>{option.label}</Chip>)}
             </div>
             {sourceState?.error && <Callout tone="danger">选项加载失败：{sourceState.error.message}</Callout>}
             {error && <div className={s.formErr} role="alert">{error}</div>}
-            {field.help && <div className={s.statHint} style={{ fontSize: "var(--fs-xs)", marginTop: 4 }}>{field.help}</div>}
+            {field.help && <div className={s.fieldHelp}>{field.help}</div>}
           </fieldset>
         );
       }

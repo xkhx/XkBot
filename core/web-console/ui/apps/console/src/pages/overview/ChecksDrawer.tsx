@@ -1,4 +1,4 @@
-import { Badge, Callout, Drawer, Table, type Column, type Tone } from "@xkbot/ui";
+import { Badge, Callout, Drawer, Stack, Table, type Column, type Tone } from "@xkbot/ui";
 import type { OverviewCheck } from "@/api/types";
 import type { Attention } from "./attention";
 
@@ -17,11 +17,12 @@ export function ChecksDrawer({ isOpen, onClose, checks, attention }: { isOpen: b
   const n = checks.filter((c) => c.triggered).length;
   return (
     <Drawer isOpen={isOpen} onClose={onClose} title="总览检查规则" sub={`${checks.length} 条 · ${n} 条已触发`} wide>
-      <Callout tone="info">
-        规则和阈值是<b>后端内置的默认值</b>：<code>GET /api/overview</code> 计算后直接返回待处理项，前端不做判断。以后要调整阈值，只需在后端加配置项，前端不用改。
-      </Callout>
-      <div style={{ height: 14 }} />
-      <Table aria-label="检查规则" rows={checks} columns={columns} rowKey={(c) => c.id} virtual={false} maxHeight={2000} />
+      <Stack gap={14}>
+        <Callout tone="info">
+          规则和阈值是<b>后端内置的默认值</b>：<code>GET /api/overview</code> 计算后直接返回待处理项，前端不做判断。以后要调整阈值，只需在后端加配置项，前端不用改。
+        </Callout>
+        <Table aria-label="检查规则" rows={checks} columns={columns} rowKey={(c) => c.id} virtual={false} maxHeight={2000} />
+      </Stack>
     </Drawer>
   );
 }
