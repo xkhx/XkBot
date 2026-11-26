@@ -986,6 +986,7 @@ public object BootstrapMain {
                 val deploymentStats = top.zoyn.xkbot.web.service.DeploymentStats(
                     defaultToken = config.webConsole.adminToken == "change-me",
                     trustedProxiesConfigured = addressResolver.hasTrustedProxies,
+                    publicUrlConfigured = config.webConsole.publicUrl.isNotBlank(),
                 )
                 webConsoleDeploymentStats = deploymentStats
                 // 总览（GET /api/overview）与申请（/api/requests）

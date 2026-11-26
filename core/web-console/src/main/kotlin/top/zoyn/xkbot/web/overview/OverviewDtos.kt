@@ -128,6 +128,8 @@ public data class OverviewSecurity(
     val defaultToken: Boolean = false,
     /** 最近一次鉴权失败的来源 IP；未知为 null。 */
     val lastSourceIp: String? = null,
+    /** 收到过带 `X-Forwarded-For` 的请求，但 `web-console.public-url` 未配置（Origin 退回与 Host 比对）。 */
+    val proxiedWithoutPublicUrl: Boolean = false,
 )
 
 @Serializable

@@ -164,7 +164,7 @@ internal fun isSandboxStaticPath(path: String): Boolean {
  *
  * 1. 预解析当前账号（不计失败，结果缓存，后续 `auth.verify` 不重复查库）
  * 2. Origin 校验（API-CONTRACT §1.2）：`/ws/` 下全部握手；Cookie 鉴权的非 GET/HEAD/OPTIONS `/api/` 请求。
- *    失败 403 `{"error":"Forbidden","message":"Origin 不匹配"}` + 审计 `auth.origin`（降噪）
+ *    失败 403 `{"error":"Forbidden","message":"Origin 不匹配：期望 …，实际 …"}` + 审计 `auth.origin`（降噪）
  * 3. 用 [AuditActor] 把用户名放进协程上下文包住后续处理，审计 `actor` 自动取值
  */
 internal fun Application.installRequestGuard(auth: TokenAuth, originPolicy: OriginPolicy) {
@@ -177,10 +177,11 @@ internal fun Application.installRequestGuard(auth: TokenAuth, originPolicy: Orig
         val account = auth.peekAccount(call)
         val needOriginCheck = isWs || (account != null && auth.isCookieAuth(call) && call.request.httpMethod !in SAFE_METHODS)
         if (needOriginCheck) {
-            val ok = originPolicy.isAllowed(call.request.headers[HttpHeaders.Origin], call.request.headers[HttpHeaders.Host])
-            if (!ok) {
+            val origin = call.request.headers[HttpHeaders.Origin]
+            val host = call.request.headers[HttpHeaders.Host]
+            if (!originPolicy.isAllowed(origin, host)) {
                 auth.reportOriginMismatch(call)
-                call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Forbidden", "message" to "Origin 不匹配"))
+                call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Forbidden", "message" to originPolicy.mismatchMessage(origin, host)))
                 finish()
                 return@intercept
             }

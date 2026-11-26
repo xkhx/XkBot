@@ -268,6 +268,16 @@ class OverviewRulesTest {
     }
 
     @Test
+    fun `经反代访问但未配置 public-url 触发部署提示`() {
+        val item = assertTriggered(
+            healthy.copy(security = OverviewSecurity(proxiedWithoutPublicUrl = true)),
+            OverviewRules.DEPLOYMENT,
+        ).single()
+        assertEquals("danger", item.severity)
+        assertTrue(item.detail.contains("web-console.public-url"), item.detail)
+    }
+
+    @Test
     fun `admin-token 保持默认值不再算部署隐患`() {
         // 默认值会走安装码初始化，是推荐做法
         assertRecovered(healthy.copy(security = OverviewSecurity(defaultToken = true)), OverviewRules.DEPLOYMENT)

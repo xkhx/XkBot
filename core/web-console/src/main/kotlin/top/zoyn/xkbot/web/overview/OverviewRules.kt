@@ -370,6 +370,9 @@ public object OverviewRules {
         val problems = buildList {
             if (s.plainHttp24h > 0) add("24 小时内有 ${s.plainHttp24h} 次非本机明文 HTTP 访问")
             if (s.missingRealIp24h > 0) add("可信代理转发的请求有 ${s.missingRealIp24h} 次缺少真实 IP 头")
+            if (s.proxiedWithoutPublicUrl) {
+                add("检测到反向代理（X-Forwarded-For）但未配置 web-console.public-url，反代不透传 Host 时写操作与 WebSocket 会被 403 拒绝")
+            }
         }
         val items = if (problems.isNotEmpty()) {
             listOf(
@@ -387,7 +390,7 @@ public object OverviewRules {
         val value = if (problems.isEmpty()) "正常" else "${problems.size} 项问题"
         return check(
             DEPLOYMENT, "部署安全",
-            "24 小时内有非本机明文 HTTP 请求；或可信代理请求缺少真实 IP 头",
+            "24 小时内有非本机明文 HTTP 请求；或可信代理请求缺少真实 IP 头；或经反代访问但未配置 public-url",
             value, items,
         )
     }

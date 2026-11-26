@@ -87,8 +87,8 @@ export function buildOverview(): OverviewDto {
   checks.push({ id: "sec", rule: "安全事件", threshold: "24 小时鉴权失败 ≥ 5 次或有 IP 被封", value: `失败 ${sec.authFail24h} 次 · 封禁 ${sec.bans24h} 个`, triggered: secOpen });
   if (secOpen) attention.push({ id: "sec", rule: "sec", severity: "warn", title: `24 小时内 ${sec.authFail24h} 次鉴权失败，${sec.bans24h} 个 IP 被封禁`, detail: "来源 203.0.113.77（经 CDN 解析的真实 IP）",
     actions: [{ label: "审计", kind: "navigate", to: "/audit?filter=security" }, { label: "知道了", kind: "security.ack" }] });
-  const deploy = sec.plainHttp24h > 0 || sec.missingRealIp24h > 0;
-  checks.push({ id: "deploy", rule: "部署安全", threshold: "24 小时内有非本机明文 HTTP 请求；或可信代理转发缺少真实 IP 头", value: `明文请求 ${sec.plainHttp24h} 次 · 缺真实 IP 头 ${sec.missingRealIp24h} 次`, triggered: deploy });
+  const deploy = sec.plainHttp24h > 0 || sec.missingRealIp24h > 0 || !!sec.proxiedWithoutPublicUrl;
+  checks.push({ id: "deploy", rule: "部署安全", threshold: "24 小时内有非本机明文 HTTP 请求；或可信代理转发缺少真实 IP 头；或经反代访问但未配置 public-url", value: `明文请求 ${sec.plainHttp24h} 次 · 缺真实 IP 头 ${sec.missingRealIp24h} 次${sec.proxiedWithoutPublicUrl ? " · 未配置 public-url" : ""}`, triggered: deploy });
   const order = { danger: 0, warn: 1, info: 2 } as const;
   attention.sort((a, b) => order[a.severity] - order[b.severity]);
 

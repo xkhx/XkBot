@@ -240,7 +240,9 @@ export interface OverviewDto {
   resources: { heapUsedMb: number; heapMaxMb: number; cpuPercent: number; threads: number; diskFreeGb: number };
   security: { authFail24h: number; bans24h: number; lastEventAt: number | null; ackAt: number; plainHttp24h: number; missingRealIp24h: number; defaultToken: boolean;
     /** ★ 最近一次鉴权失败的来源 IP */
-    lastSourceIp?: string | null };
+    lastSourceIp?: string | null;
+    /** 收到过带 X-Forwarded-For 的请求但未配置 web-console.public-url（Origin 退回与 Host 比对） */
+    proxiedWithoutPublicUrl?: boolean };
   env: {
     version: string; kotlin: string; jdk: string; os: string; cpuCores: number; startedAt: number; db: string; poolActive: number; poolMax: number;
     dataDirMb: number; logsDirMb: number; publicUrl: string; listen: string; trustedProxies: string[]; clientIpHeader: string;

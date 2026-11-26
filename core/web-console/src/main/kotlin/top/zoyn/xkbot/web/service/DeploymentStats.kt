@@ -19,17 +19,27 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param defaultToken admin-token 是否仍为 `change-me`
  * @param trustedProxiesConfigured 是否配置了可信代理；为 false 时收到带 `X-Forwarded-For`
  *  的请求会打一次 warn（启动自检）
+ * @param publicUrlConfigured 是否配置了 `web-console.public-url`；为 false 时收到带
+ *  `X-Forwarded-For` 的请求会打一次 warn，并在总览提示（见 [proxiedWithoutPublicUrl]）
  * @param clock 毫秒时钟，测试可注入
  */
 public class DeploymentStats(
     public val defaultToken: Boolean = false,
     private val trustedProxiesConfigured: Boolean = false,
+    private val publicUrlConfigured: Boolean = false,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val logger = LoggerFactory.getLogger(DeploymentStats::class.java)
     private val plainHttp = SlidingCounter(clock)
     private val missingRealIp = SlidingCounter(clock)
     private val xffWarned = AtomicBoolean(false)
+    private val publicUrlWarned = AtomicBoolean(false)
+
+    /**
+     * 是否见过带 `X-Forwarded-For` 的请求、而 `web-console.public-url` 为空。
+     * 此时 Origin 校验退回与 `Host` 头比对，反代不透传 Host 会导致写操作 / WebSocket 全部 403。
+     */
+    public val proxiedWithoutPublicUrl: Boolean get() = publicUrlWarned.get()
 
     /** 最近 24 小时明文 HTTP（非回环来源）请求数。 */
     public val plainHttp24h: Long get() = plainHttp.sum()
@@ -42,6 +52,7 @@ public class DeploymentStats(
         plainHttp24h = plainHttp24h,
         missingRealIp24h = missingRealIp24h,
         defaultToken = defaultToken,
+        proxiedWithoutPublicUrl = proxiedWithoutPublicUrl,
     )
 
     /**
@@ -61,6 +72,14 @@ public class DeploymentStats(
                 address.ip,
             )
         }
+        if (hasForwardedFor && !publicUrlConfigured && publicUrlWarned.compareAndSet(false, true)) {
+            logger.warn(
+                "Web 控制台收到带 X-Forwarded-For 的请求（来源 {}），但 web-console.public-url 为空：" +
+                    "Origin 校验将与请求的 Host 头比对，反向代理未透传 Host 时写操作与 WebSocket 会全部 403。" +
+                    "请配置 web-console.public-url（如 https://bot.example.com），或在反代中设置 proxy_set_header Host \$host",
+                address.ip,
+            )
+        }
     }
 
     @kotlinx.serialization.Serializable
@@ -68,6 +87,7 @@ public class DeploymentStats(
         val plainHttp24h: Long,
         val missingRealIp24h: Long,
         val defaultToken: Boolean,
+        val proxiedWithoutPublicUrl: Boolean = false,
     )
 
     /** 按分钟分桶的 24 小时滑动计数器。 */

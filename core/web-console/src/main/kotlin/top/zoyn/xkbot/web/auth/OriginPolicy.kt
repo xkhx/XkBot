@@ -36,7 +36,31 @@ public class OriginPolicy(publicUrl: String = "") {
         return originHostPort == h || originHostPort == stripDefaultPort(h, normalized.substringBefore("://"))
     }
 
+    /**
+     * 校验失败时给前端的说明：「Origin 不匹配：期望 X，实际 Y」。
+     *
+     * 只回显配置的 `public-url`（规范化后）和请求自己带来的 `Origin` / `Host`，不泄露其他信息；
+     * 实际值截断到 [MAX_ECHO] 个字符，避免把超长头原样回显。
+     */
+    public fun mismatchMessage(origin: String?, host: String?): String {
+        val o = origin?.trim()
+        val actual = when {
+            o.isNullOrEmpty() -> "（缺少 Origin 头）"
+            o.equals("null", ignoreCase = true) -> "null"
+            else -> (normalizeOrigin(o) ?: o).take(MAX_ECHO)
+        }
+        val expected = expectedOrigin ?: run {
+            val h = host?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.take(MAX_ECHO)
+            val scheme = o?.let { normalizeOrigin(it) }?.substringBefore("://") ?: "http(s)"
+            if (h == null) "（缺少 Host 头）" else "$scheme://$h"
+        }
+        val hint = if (expectedOrigin == null) "（未配置 web-console.public-url，按 Host 头比对）" else ""
+        return "Origin 不匹配：期望 $expected，实际 $actual$hint"
+    }
+
     public companion object {
+        private const val MAX_ECHO = 200
+
         /** `scheme://host[:port]`（小写，去掉默认端口和路径）；非法返回 null。 */
         internal fun normalizeOrigin(raw: String): String? {
             val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return null

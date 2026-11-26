@@ -140,6 +140,7 @@ public class OverviewService(
             missingRealIp24h = deploy?.missingRealIp24h ?: 0,
             defaultToken = deploy?.defaultToken ?: false,
             lastSourceIp = securityStats.lastSourceIp,
+            proxiedWithoutPublicUrl = deploy?.proxiedWithoutPublicUrl ?: false,
         )
         val errorsByPlugin = pluginErrors?.byPlugin1h().orEmpty()
         val requests = requestStore?.counts() ?: RequestCounts()

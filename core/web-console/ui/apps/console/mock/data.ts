@@ -149,7 +149,7 @@ export const db = {
     "qq.owner": [{ groupName: "qq.admin", value: true, contexts: {} }],
   } as Record<string, InheritanceRowDto[]>,
 
-  security: { authFail24h: 7, bans24h: 1, lastEventAt: now - 95e3, ackAt: 0, plainHttp24h: 0, missingRealIp24h: 0, defaultToken: false },
+  security: { authFail24h: 7, bans24h: 1, lastEventAt: now - 95e3, ackAt: 0, plainHttp24h: 0, missingRealIp24h: 0, defaultToken: false, proxiedWithoutPublicUrl: false },
   audit: [] as AuditEntry[],
   auditSeq: 900,
   logs: [] as LogEvent[],
