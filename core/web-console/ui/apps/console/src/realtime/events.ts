@@ -54,6 +54,8 @@ class EventStream {
 
   retryNow() { this.socket?.retryNow(); }
   get nextRetryAt() { return this.socket?.nextRetryAt ?? null; }
+  /** 被服务端以 1008 拒绝后停下，不会自动重连 */
+  get rejected() { return !!this.socket?.policyClosed; }
 
   on(pattern: string, fn: Handler): () => void {
     let set = this.handlers.get(pattern);

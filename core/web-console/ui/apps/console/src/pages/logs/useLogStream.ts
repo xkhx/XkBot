@@ -54,7 +54,7 @@ export function useLogStream({ paused = false, recentLimit = 500, max = BUFFER_M
     if (recent.data) append(recent.data);
   }, [recent.data, append]);
 
-  const { state } = useSocket({
+  const { state, rejected, retry } = useSocket({
     path: "/ws/logs",
     enabled: recent.isFetched,
     onMessage: (d) => {
@@ -72,5 +72,5 @@ export function useLogStream({ paused = false, recentLimit = 500, max = BUFFER_M
     if (seen.current.size > max * 3) seen.current = new Set();
   }, [max]);
 
-  return { rows, state, queued, clear, loading: recent.isPending, error: recent.error };
+  return { rows, state, rejected: !!rejected, retry, queued, clear, loading: recent.isPending, error: recent.error };
 }

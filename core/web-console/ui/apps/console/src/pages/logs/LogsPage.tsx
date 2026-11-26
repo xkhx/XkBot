@@ -26,7 +26,7 @@ export function LogsPage() {
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const [paused, setPaused] = useState(false);
-  const { rows, state, queued, clear, loading, error } = useLogStream({ paused });
+  const { rows, state, rejected, retry, queued, clear, loading, error } = useLogStream({ paused });
   const [selected, setSelected] = useState<LogRow | null>(null);
   // 首屏回放不做高亮，只有之后到达的行才淡出
   const freshAfter = useRef<number | null>(null);
@@ -70,7 +70,9 @@ export function LogsPage() {
     ? <span className={cx(s.live, s.paused)}><Pulse state="warn" />已暂停{queued ? ` · 缓冲 ${queued} 条` : ""}</span>
     : state === "open"
       ? <span className={s.live}><Pulse />实时接收中</span>
-      : <span className={cx(s.live, s.down)}><Pulse state="off" />{state === "reconnecting" ? "连接中断，正在重连…" : "正在连接…"}</span>;
+      : rejected
+        ? <span className={cx(s.live, s.down)}><Pulse state="off" />连接被拒绝<Button size="sm" variant="ghost" icon="refresh" onPress={retry}>重试</Button></span>
+        : <span className={cx(s.live, s.down)}><Pulse state="off" />{state === "reconnecting" ? "连接中断，正在重连…" : "正在连接…"}</span>;
 
   const filtered = levels.size < LOG_LEVELS.length || !!logger || !!qText;
 

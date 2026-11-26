@@ -8,6 +8,7 @@ import { usePrefs, setPrefs } from "@/app/prefs";
 import { eventStream, useEvent } from "@/realtime/events";
 import { useEventInvalidation } from "@/realtime/invalidation";
 import { api } from "@/api/endpoints";
+import { handleUnauthorized } from "@/auth/session";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { Palette } from "./Palette";
 import { RouteGate } from "./RouteStates";
@@ -48,7 +49,12 @@ export function AppShell() {
   // 事件流：登录后连接，离开外壳（登出）断开
   useEffect(() => {
     eventStream.start();
-    const off = eventStream.onPolicyClose(() => { void api.auth.me().catch(() => {}); });
+    // 1008：先探测会话。已失效 → 走 401 流程跳登录；会话还在（多半是 Origin 不匹配）→ 停在断开状态，由状态栏手动重试
+    const off = eventStream.onPolicyClose(() => {
+      void api.auth.me().catch((e: unknown) => {
+        if ((e as { status?: number } | null)?.status === 401) handleUnauthorized();
+      });
+    });
     return () => { off(); eventStream.stop(); shell.reset(); };
   }, []);
   useEventInvalidation();

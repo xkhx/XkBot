@@ -38,6 +38,11 @@ export interface SocketOptions {
   onOpen?: (info: { reconnected: boolean }) => void;
   /** 服务端以 1008（策略违规，通常是未登录 / Origin 不匹配）关闭时调用 */
   onPolicyClose?: (reason: string) => void;
+  /**
+   * 收到 1008 后是否继续按退避重连。默认 false：1008 说明鉴权或 Origin 不通过，重连只会一直被拒，
+   * 此时停在 `closed`（[ReconnectingSocket.policyClosed] 为 true），等调用方处理后再 `retryNow()`。
+   */
+  retryOnPolicyClose?: boolean;
   backoff?: BackoffOptions;
   /** 测试注入 */
   createSocket?: (url: string) => WebSocket;
@@ -54,6 +59,8 @@ export class ReconnectingSocket {
   /** 下次重连的时间戳（reconnecting 时） */
   nextRetryAt: number | null = null;
   lastError: string | null = null;
+  /** 最近一次是被服务端以 1008 拒绝而停下（未主动 close）；重新连接后清除 */
+  policyClosed = false;
 
   constructor(private readonly opts: SocketOptions) {}
 
@@ -63,11 +70,13 @@ export class ReconnectingSocket {
   connect() {
     if (!this.stopped) return;
     this.stopped = false;
+    this.policyClosed = false;
     this.open();
   }
 
-  /** 立即重连（跳过等待） */
+  /** 立即重连（跳过等待）；被 1008 拒绝停下后也可用它重新连接 */
   retryNow() {
+    if (this.policyClosed) { this.policyClosed = false; this.attempt = 0; this.stopped = false; }
     if (this.stopped) return;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (this.state !== "open" && this.state !== "connecting") this.open();
@@ -75,6 +84,7 @@ export class ReconnectingSocket {
 
   close() {
     this.stopped = true;
+    this.policyClosed = false;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const ws = this.ws;
     this.ws = null;
@@ -119,8 +129,17 @@ export class ReconnectingSocket {
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
-      if (ev.code === 1008) this.opts.onPolicyClose?.(ev.reason);
       this.lastError = ev.reason || (ev.code !== 1000 ? `连接关闭（${ev.code}）` : null);
+      if (ev.code === 1008 && !this.opts.retryOnPolicyClose && !this.stopped) {
+        // 鉴权 / Origin 不通过：继续重连只会一直被拒，停下等调用方处理
+        this.stopped = true;
+        this.policyClosed = true;
+        this.nextRetryAt = null;
+        this.set("closed");
+        this.opts.onPolicyClose?.(ev.reason);
+        return;
+      }
+      if (ev.code === 1008) this.opts.onPolicyClose?.(ev.reason);
       if (!this.stopped) this.schedule();
     };
     ws.onerror = () => { /* onclose 随后触发 */ };
@@ -168,5 +187,7 @@ export function useSocket(opts: Omit<SocketOptions, "createSocket"> & { enabled?
     return () => s.close();
   }, [key, enabled]);
   const state = useSocketState(socket);
-  return { state, socket };
+  /** 被服务端以 1008 拒绝后停下（不会自动重连） */
+  const rejected = state === "closed" && !!socket?.policyClosed;
+  return { state, socket, rejected, retry: () => socket?.retryNow() };
 }

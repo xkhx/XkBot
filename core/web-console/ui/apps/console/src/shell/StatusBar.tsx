@@ -53,8 +53,10 @@ export function StatusBar() {
         {down && (
           <>
             <Pulse state="warn" size={6} />
-            <span className={s.warnText}>事件流已断开{retryIn != null ? `，${retryIn} 秒后重连` : ""}</span>
-            <button type="button" className={s.segBtn} onClick={() => eventStream.retryNow()}>立即重连</button>
+            <span className={s.warnText}>
+              {eventStream.rejected ? "事件流连接被拒绝" : `事件流已断开${retryIn != null ? `，${retryIn} 秒后重连` : ""}`}
+            </span>
+            <button type="button" className={s.segBtn} onClick={() => eventStream.retryNow()}>{eventStream.rejected ? "重试" : "立即重连"}</button>
           </>
         )}
       </span>
