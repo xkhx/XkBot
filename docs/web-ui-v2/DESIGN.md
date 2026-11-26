@@ -332,9 +332,13 @@ export function definePage(m: PageModule): PageModule;
 
 安全取舍：安装插件本身就是在服务端运行它的代码，因此默认使用体验更好的 SHADOW。同源脚本的风险主要在于读取凭证，所以 P2 会把会话 token 从 `localStorage` 改为 `HttpOnly; SameSite=Strict` Cookie（经 HTTPS 访问时再加 `Secure`，见 §5.3），插件脚本拿不到 token；同时启用 CSP，禁止内联脚本。
 
+**SHADOW 模式不做接口隔离**：`ctx.api` 只限定本插件命名空间，但插件脚本与控制台同源，可以直接 `fetch` 任意 `/api`，拥有当前登录者的全部前端权限。不完全可信的插件请用 IFRAME，或全局设置 `plugin-isolation = "iframe"`。IFRAME 宿主页 `/plugin-frame.html` 的 CSP 为 `default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'`，插件只能经 postMessage 通信。
+
+> 待办（未排期）：后端识别插件脚本发起的请求（例如宿主代发时附带插件标识），从而对 SHADOW 插件做接口级限制。
+
 共享依赖：宿主通过 import map 暴露 `react`、`react-dom/client`、`@xkbot/ui`。插件构建时把它们标为 external，就能复用宿主的组件且不重复打包。这一点需要 P5 先做技术验证；不用 React 的插件不受影响。
 
-插件工程：`web-src/` 用 Vite library 模式构建，产物输出到 `src/main/resources/web/`，由 Gradle 任务串进 `jar`（与现在 web-console 的前端构建方式相同）。SDK 附带 mock 宿主，插件前端可以脱离 Bot 独立开发；开发期可配置 `web-console.dev-overrides.{pluginId} = "http://localhost:5174"`，让控制台从本地 dev server 加载该插件的入口。
+插件工程：`web-src/` 用 Vite library 模式构建，产物输出到 `src/main/resources/web/`，由 Gradle 任务串进 `jar`（与现在 web-console 的前端构建方式相同）。SDK 附带 mock 宿主，插件前端可以脱离 Bot 独立开发；开发期可配置 `web-console.dev-overrides.{pluginId} = "http://localhost:5174"`，让控制台从本地 dev server 加载该插件的入口（规划中，后端尚未实现；实现时需在 `/plugin-frame.html` 的 CSP `script-src` 中追加对应 origin）。
 
 错误边界：`mount` 抛错或 10 秒内未完成，显示错误卡片（插件 id、版本、错误信息、「查看插件日志」「重试」），外壳与其他页面不受影响。
 

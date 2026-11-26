@@ -456,7 +456,10 @@ class WebConsoleRoutesTest {
         assertEquals("public, max-age=3600", client.get("/xk-test.txt").headers[HttpHeaders.CacheControl])
 
         val frame = client.get("/plugin-frame.html")
-        assertEquals("frame-ancestors 'self'", frame.headers["Content-Security-Policy"])
+        val frameCsp = frame.headers["Content-Security-Policy"]!!
+        for (d in listOf("frame-ancestors 'self'", "script-src 'self'", "connect-src 'none'", "object-src 'none'", "base-uri 'none'")) {
+            assertTrue(frameCsp.contains(d), "plugin-frame.html CSP 缺少 $d：$frameCsp")
+        }
 
         val api = client.get("/api/status")
         assertEquals(HttpStatusCode.Unauthorized, api.status)

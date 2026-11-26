@@ -1,7 +1,11 @@
 /**
  * Tier 2 宿主能力（DESIGN §3.9 PageContext）。SHADOW 模式直接把它包成 ctx 交给插件；
  * IFRAME 模式由 IframeHost 收到 postMessage 后调用 dispatchFrameOp 代发。
- * 所有请求都限定在本插件的 /api/plugins/{id}/ui/** 与事件命名空间 plugin.{id}.*。
+ * 经由 ctx 发出的请求限定在本插件的 /api/plugins/{id}/ui/** 与事件命名空间 plugin.{id}.*。
+ *
+ * 注意：这只约束 ctx.api，**不是**安全边界。SHADOW 模式下插件脚本与控制台同源，
+ * 可以直接 fetch 任意 /api 并以当前登录者身份执行；不完全可信的插件请用 IFRAME，
+ * 或全局设置 plugin-isolation = "iframe"。
  */
 import { confirm as uiConfirm, toast as uiToast } from "@xkbot/ui";
 import { assertName, normalizeTopic, type ConfirmOptions, type Density, type PageContext, type ThemeMode, type ToastKind } from "@xkbot/plugin-sdk";

@@ -32,6 +32,16 @@ internal object ResponseHeaderPolicy {
         "img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; " +
         "base-uri 'self'; object-src 'none'"
     const val FRAME_SELF_CSP = "frame-ancestors 'self'"
+
+    /**
+     * `/plugin-frame.html`（IFRAME 隔离宿主）的 CSP：插件只经 postMessage 与宿主通信，
+     * 因此 `connect-src 'none'`；脚本只能来自本站（`/plugin-frame.js` 与 `/plugin-assets/`）。
+     * 页面自带内联 `<style>`，插件也可能注入样式，故保留 `style-src 'unsafe-inline'`。
+     * `web-console.dev-overrides` 尚未实现；实现后需在 `script-src` 追加 dev server origin。
+     */
+    const val PLUGIN_FRAME_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; " +
+        "base-uri 'none'; frame-ancestors 'self'"
     const val HSTS = "max-age=31536000"
 
     /**
@@ -48,7 +58,8 @@ internal object ResponseHeaderPolicy {
     }
 
     fun csp(path: String): String = when {
-        path == "/plugin-frame.html" || path.startsWith("/plugin-assets/") -> FRAME_SELF_CSP
+        path == "/plugin-frame.html" -> PLUGIN_FRAME_CSP
+        path.startsWith("/plugin-assets/") -> FRAME_SELF_CSP
         else -> SPA_CSP
     }
 

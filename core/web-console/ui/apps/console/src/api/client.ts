@@ -45,7 +45,7 @@ interface ApiConfig {
   onUnauthorized: () => void;
 }
 const config: ApiConfig = { onUnauthorized: () => {} };
-/** 由应用启动时注入（见 app/AppProviders.tsx） */
+/** 由应用启动时注入（见 main.tsx 的 configureApi 调用） */
 export function configureApi(c: Partial<ApiConfig>) { Object.assign(config, c); }
 
 export function buildUrl(path: string, query?: RequestOptions["query"]): string {

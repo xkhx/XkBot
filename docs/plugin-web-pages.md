@@ -314,6 +314,8 @@ export default definePage({
 - **SHADOW（默认）**：宿主 `import()` 入口并挂进 Shadow Root，已注入 SDK 的 `base.css`（Shadow DOM 不继承宿主的全局 reset）。样式不外泄，设计令牌能穿透。
 - **IFRAME**：`sandbox="allow-scripts"` 的 `/plugin-frame.html?entry=…`，`ctx` 经 postMessage 桥接，宿主代发全部请求。
 
+> **SHADOW 模式不做接口隔离。** `ctx.api` 只能访问本插件的 `/api/plugins/{id}/ui/**`，但插件脚本与控制台同源，可以直接 `fetch` 任意 `/api`，拥有当前登录者的全部前端权限。不完全可信的插件请用 IFRAME，或全局设置 `web-console.plugin-isolation = "iframe"`。IFRAME 宿主页的 CSP 为 `connect-src 'none'`，插件只能经 postMessage 由宿主代发请求。
+
 错误边界：`mount` 抛错或 10 秒内未完成，显示带插件 id / 版本 / 错误信息的错误卡片和「重试」，不影响外壳与其他页面。
 
 ### 4.3 Gradle 接线
