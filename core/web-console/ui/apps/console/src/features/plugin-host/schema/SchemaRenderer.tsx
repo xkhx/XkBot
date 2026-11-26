@@ -202,12 +202,17 @@ function OverlayInstance({ overlay, params, close }: { overlay: OverlayNode; par
       params,
       refresh,
     }}>
-      <div className={`${s.stack} ${s["gap-md"]}`}><Children nodes={kids(overlay)} /></div>
+      <div className={`${s.stack} ${s["gap-md"]} ${s.overlayBody}`}><Children nodes={kids(overlay)} /></div>
     </SchemaCtx.Provider>
   );
+  // 含表格或字段较多的表单时用宽版对话框，避免字段挤压
+  const wide = kids(overlay).some((c) => {
+    const n = c as AnyNode;
+    return n?.type === "table" || (n?.type === "form" && Array.isArray(n.fields) && n.fields.length > 4);
+  });
   return overlay.type === "drawer"
     ? <Drawer isOpen onClose={close} title={overlay.title} sub={overlay.subtitle}>{content}</Drawer>
-    : <Dialog isOpen onClose={close} title={overlay.title}>{overlay.subtitle && <p>{overlay.subtitle}</p>}{content}</Dialog>;
+    : <Dialog isOpen onClose={close} title={overlay.title} sub={overlay.subtitle} closable wide={wide}>{content}</Dialog>;
 }
 
 export interface SchemaViewProps {

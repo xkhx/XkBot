@@ -64,6 +64,10 @@
 .fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .legend { font-size: var(--fs-sm); font-weight: 500; margin-bottom: 6px; padding: 0; }
 
+/* 弹窗 / 抽屉内：表单占满宽度，提交区作为底部操作栏（分隔线 + 右对齐） */
+.overlayBody .form { max-width: none; }
+.overlayBody .formFoot { justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
+
 .logFoot { display: flex; justify-content: flex-end; margin-top: 8px; font-size: var(--fs-xs); }
 .logFoot a { color: var(--accent); }
 

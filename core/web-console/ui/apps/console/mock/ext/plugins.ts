@@ -122,13 +122,14 @@ db.manifest = [
       { id: "sandbox", title: "iframe 隔离探针", icon: "lock", kind: "custom", minRole: "user", navOrder: 0, keywords: ["iframe", "沙箱", "sandbox"], entry: "/plugin-assets/echo/1.0.0/sandbox-probe.js", isolation: "iframe" },
       { id: "broken", title: "挂载失败示例", icon: "alert", kind: "custom", minRole: "user", navOrder: 1, keywords: ["错误", "error"], entry: "/plugin-assets/echo/1.0.0/broken.js", isolation: "shadow" },
       { id: "future", title: "新版 schema 示例", icon: "zap", kind: "schema", minRole: "user", navOrder: 2, keywords: ["schema", "升级"] },
+      { id: "overlays", title: "弹窗示例", icon: "settings", kind: "schema", minRole: "admin", navOrder: 3, keywords: ["dialog", "drawer", "弹窗", "抽屉"] },
     ],
     widgets: [] },
 ] as ManifestPlugin[];
 const wb = db.plugins.find((p) => p.id === "wordbank");
 if (wb) wb.pages = 2;
 const echo = db.plugins.find((p) => p.id === "echo");
-if (echo) echo.pages = 3;
+if (echo) echo.pages = 4;
 
 function manifestFor(me: { role: Role }) {
   const entryFile = sampleEntryFile();
@@ -160,6 +161,13 @@ let wordbank: WbEntry[] = [
   { id: 4, pattern: "抽卡概率", match: "contains", replies: ["SSR 2%，90 抽保底"], hits: 233, enabled: true, updatedAt: now() - 9 * 864e5 },
   { id: 5, pattern: "加群", match: "contains", replies: ["入群需回答验证问题，管理员会尽快审核"], hits: 87, enabled: false, updatedAt: now() - 12 * 864e5 },
   { id: 6, pattern: "^/?bot状态$", match: "regex", replies: ["运行中，详情请看 Web 控制台"], hits: 41, enabled: true, updatedAt: now() - 20 * 864e5 },
+];
+
+interface Provider { id: string; name: string; baseUrl: string; apiKey: string; model: string; timeout: number; enabled: boolean; note: string }
+const providers: Provider[] = [
+  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", apiKey: "sk-mock-1", model: "gpt-4o", timeout: 30, enabled: true, note: "主力供应商" },
+  { id: "qwen", name: "通义千问", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", apiKey: "sk-mock-2", model: "qwen-max", timeout: 45, enabled: true, note: "" },
+  { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", apiKey: "sk-mock-3", model: "deepseek-chat", timeout: 60, enabled: false, note: "备用" },
 ];
 
 /* ---------------- Schema（契约 §7.3） ---------------- */
@@ -194,6 +202,34 @@ const SCHEMAS: Record<string, unknown> = {
     ] },
   ] }),
   "echo/future": { schema: 2, title: "新版 schema 示例", sources: [], layout: { type: "stack", children: [{ type: "hologram" }] } },
+  /** 弹窗示例：dialog 内编辑表单（initial 回填 + password）、drawer 内详情 + 表单，供 ui-check 截图 */
+  "echo/overlays": { schema: 2, title: "弹窗示例", sources: [{ name: "providers" }], layout: { type: "stack", children: [
+    { type: "dialog", id: "edit", title: "编辑供应商", subtitle: "修改后立即生效；API Key 留空表示不修改",
+      sources: [{ name: "provider", query: { id: "{param.id}" } }], children: [
+        { type: "form", initial: "provider", submit: { action: "saveProvider", label: "保存", icon: "check", body: { id: "{param.id}" }, refresh: ["providers"] }, fields: [
+          { key: "name", label: "名称", kind: "text", required: true },
+          { key: "baseUrl", label: "接口地址", kind: "text", required: true, placeholder: "https://…" },
+          { key: "apiKey", label: "API Key", kind: "password", help: "出于安全考虑不回填" },
+          { key: "model", label: "默认模型", kind: "select", options: [{ value: "gpt-4o", label: "gpt-4o" }, { value: "qwen-max", label: "qwen-max" }, { value: "deepseek-chat", label: "deepseek-chat" }] },
+          { key: "timeout", label: "超时（秒）", kind: "number", default: 30 },
+          { key: "enabled", label: "启用", kind: "switch", default: true },
+          { key: "note", label: "备注", kind: "textarea", placeholder: "可选" },
+        ] },
+      ] },
+    { type: "drawer", id: "detail", title: "供应商详情", subtitle: "只读信息 + 可编辑备注",
+      sources: [{ name: "provider", query: { id: "{param.id}" } }], children: [
+        { type: "kv", items: [{ label: "名称", bind: "provider.name" }, { label: "接口地址", bind: "provider.baseUrl" }, { label: "默认模型", bind: "provider.model" }, { label: "超时", bind: "provider.timeout" }] },
+        { type: "form", initial: "provider", submit: { action: "saveProvider", label: "保存备注", body: { id: "{param.id}" }, refresh: ["providers"] }, fields: [
+          { key: "note", label: "备注", kind: "textarea" },
+        ] },
+      ] },
+    { type: "card", title: "模型供应商", subtitle: "行操作打开 dialog / drawer", children: [
+      { type: "table", bind: "providers", rowKey: "id", columns: [{ key: "name", label: "名称" }, { key: "baseUrl", label: "接口地址" }, { key: "model", label: "默认模型" }], rowActions: [
+        { kind: "openOverlay", target: "edit", label: "编辑", params: { id: "{row.id}" } },
+        { kind: "openOverlay", target: "detail", label: "详情", params: { id: "{row.id}" } },
+      ] },
+    ] },
+  ] } },
 };
 /** 运营台：覆盖 Schema v1 全部节点类型（含一个未知节点，演示降级） */
 SCHEMAS["signin/ops"] = S("运营台", [SUMMARY, { name: "history" }, { name: "ranking" }, { name: "status", refreshSec: 10 }], { type: "stack", gap: "lg", children: [
@@ -276,6 +312,8 @@ const DATA: Record<string, { minRole?: Role; get: (c: MockCtx) => unknown }> = {
   "signin/ranking": { get: (c) => signin.ranking.slice(0, Number(c.req.query.get("limit")) || 200) },
   "signin/status": { get: () => ({ rate: 0.62, rateHint: `${signin.summary.today} / 503 名活跃成员`, avgMs: 1840 + randi(0, 300), dbBytes: 18_874_368, lastRecalc: now() - 42 * 60e3,
     lastSignin: now() - randi(5, 90) * 1000, ownerQq: 10001, mainGroup: 700100001, mode: "运行中", version: "signin 2.3.1 · schema v1" }) },
+  "echo/providers": { minRole: "admin", get: () => providers.map(({ apiKey: _k, ...p }) => p) },
+  "echo/provider": { minRole: "admin", get: (c) => { const p = providers.find((x) => x.id === c.req.query.get("id")); if (!p) return null; const { apiKey: _k, ...rest } = p; return rest; } },
   "wordbank/entries": { minRole: "admin", get: () => wordbank },
   "wordbank/stats": { get: () => {
     const top = [...wordbank].sort((a, b) => b.hits - a.hits);
@@ -306,6 +344,15 @@ const ACTIONS: Record<string, { minRole?: Role; run: (b: Record<string, unknown>
     return [true, `已向 ${r.name}（${qq}）发放 ${pts} 分${b.notify ? "，并私聊通知" : ""}`];
   } },
   "signin/wipeAll": { minRole: "superadmin", run: () => { signin.ranking.forEach((r) => { r.points = 0; r.streak = 0; }); return [true, "已清空全部积分"]; } },
+  "echo/saveProvider": { run: (b) => {
+    const p = providers.find((x) => x.id === b.id);
+    if (!p) return [false, `供应商 ${String(b.id)} 不存在`];
+    for (const k of ["name", "baseUrl", "model", "note"] as const) if (typeof b[k] === "string") p[k] = b[k] as string;
+    if (b.timeout != null && Number.isFinite(Number(b.timeout))) p.timeout = Number(b.timeout);
+    if (typeof b.enabled === "boolean") p.enabled = b.enabled;
+    if (typeof b.apiKey === "string" && b.apiKey) p.apiKey = b.apiKey;
+    return [true, `已保存 ${p.name}`];
+  } },
   "wordbank/save": { run: (b) => {
     const pattern = String(b.pattern ?? "").trim();
     const replies = (Array.isArray(b.replies) ? b.replies : []).map(String).map((x) => x.trim()).filter(Boolean);

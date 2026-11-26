@@ -72,17 +72,26 @@ export interface DialogProps {
   wide?: boolean;
   /** 点击遮罩是否关闭（默认 true；alertdialog 默认 false） */
   dismissable?: boolean;
+  /** 标题下方的说明文字 */
+  sub?: ReactNode;
+  /** 标题区右侧显示关闭按钮（默认 false） */
+  closable?: boolean;
 }
 
-export function Dialog({ isOpen, onClose, title, icon, children, foot, role = "dialog", wide, dismissable }: DialogProps) {
+/** 标题区固定，正文超出视口高度时在框内滚动，底部操作栏始终可见 */
+export function Dialog({ isOpen, onClose, title, icon, children, foot, role = "dialog", wide, dismissable, sub, closable }: DialogProps) {
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={(o) => !o && onClose()} isDismissable={dismissable ?? role !== "alertdialog"} className={cx(s.scrim, s.dialogScrim)}>
       <Modal className={cx(s.dialog, wide && s.wideDialog)}>
         <AriaDialog role={role} className={s.dialogInner}>
-          <div className={s.dialogBody}>
-            <Heading slot="title" level={3}>{icon}{title}</Heading>
-            {children}
+          <div className={s.dialogHead}>
+            <div className={s.dialogTitle}>
+              <Heading slot="title" level={3}>{icon}{title}</Heading>
+              {sub != null && <div className={s.dialogSub}>{sub}</div>}
+            </div>
+            {closable && <IconButton icon="x" label="关闭" onPress={onClose} />}
           </div>
+          <div className={s.dialogBody}>{children}</div>
           {foot != null && <div className={s.dialogFoot}>{foot}</div>}
         </AriaDialog>
       </Modal>
