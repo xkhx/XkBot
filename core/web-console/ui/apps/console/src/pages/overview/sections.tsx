@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Card, Icon, KV, LogLine, LogView, Progress, Pulse, Stat, Timeline, buttonClass, format } from "@xkbot/ui";
+import { Badge, Button, Card, Empty, Icon, KV, LogLine, LogView, Progress, Pulse, Stat, Timeline, buttonClass, format } from "@xkbot/ui";
 import { q } from "@/api";
+import { useRole } from "@/auth/roles";
 import type { OverviewBot, OverviewDto } from "@/api/types";
 import { actorLabel, sourceLabel } from "@/pages/audit/auditModel";
 import { isAlert, type LogRow } from "@/pages/logs/logModel";
@@ -75,21 +77,43 @@ function BotAccount({ b, now }: { b: OverviewBot; now: number }) {
   );
 }
 
+/** 总览里默认最多展示的账号数，超出折叠并提供「查看全部」 */
+export const BOT_ACCOUNTS_FOLD = 6;
+
+/** 排序：在线 > 断开（监听器占位单独放在末尾，不参与这里的排序）；同状态内保持后端顺序 */
+export function sortBotAccounts(bots: OverviewBot[]): OverviewBot[] {
+  return bots.map((b, i) => ({ b, i })).sort((x, y) => Number(y.b.connected) - Number(x.b.connected) || x.i - y.i).map((x) => x.b);
+}
+
 export function BotAccounts({ d }: { d: OverviewDto | undefined }) {
+  const { isAdmin } = useRole();
+  const [expanded, setExpanded] = useState(false);
   const now = d?.generatedAt || Date.now();
   const all = d?.bots ?? [];
-  const accounts = all.filter((b) => !isListener(b));
+  const accounts = sortBotAccounts(all.filter((b) => !isListener(b)));
   const listeners = all.filter(isListener);
+  const folded = !expanded && accounts.length > BOT_ACCOUNTS_FOLD;
+  const shown = folded ? accounts.slice(0, BOT_ACCOUNTS_FOLD) : accounts;
   return (
     <Card title="Bot 账号" icon="bot" sub="昵称、协议端版本、好友与群数量由后端缓存" flush
       actions={<Link to="/bots" className={buttonClass({ size: "sm", variant: "ghost" })}>连接与群组<Icon name="chev-r" size="sm" /></Link>}>
-      {accounts.map((b) => <BotAccount key={`${b.selfId}|${b.sessionLabel}`} b={b} now={now} />)}
+      {shown.map((b) => <BotAccount key={`${b.selfId}|${b.sessionLabel}`} b={b} now={now} />)}
+      {accounts.length > BOT_ACCOUNTS_FOLD && (
+        <div className={s.emptyLine}>
+          <Button size="sm" variant="ghost" onPress={() => setExpanded((v) => !v)}>
+            {folded ? `查看全部 ${accounts.length} 个账号` : "收起"}
+          </Button>
+        </div>
+      )}
       {listeners.length > 0 && (
         <div className={s.emptyLine} title={listeners.map((b) => b.sessionLabel).join("\n")}>
           {listeners.length} 个反向监听器等待协议端接入
         </div>
       )}
-      {!all.length && <div className={s.emptyLine}>{d ? "没有 Bot 连接" : "加载中…"}</div>}
+      {!all.length && (d
+        ? <Empty icon="bot" title="没有 Bot 连接" description="在「连接与群组」中新建 OneBot 连接，或检查 config.conf 的 protocol.onebot"
+            action={isAdmin ? <Link to="/bots" className={buttonClass({ size: "sm", variant: "primary" })}>去添加连接</Link> : undefined} />
+        : <div className={s.emptyLine}>加载中…</div>)}
     </Card>
   );
 }
