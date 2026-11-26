@@ -158,4 +158,25 @@ class UiBuilderTest {
         assertFalse(t.selectable, "旧重载不应开启多选")
         assertEquals(null, t.server)
     }
+
+    @Test
+    fun `form initial 回填与 password 字段`() {
+        val node = UiBuilder().form("provider.save", submitLabel = "保存", initial = "provider.data") {
+            text("name", "名称", required = true)
+            password("apiKey", "API Key")
+            password("token", "令牌", required = true, help = "必填")
+        } as UiNode.Form
+        assertEquals("provider.data", node.initial)
+        val (_, key, token) = node.fields
+        assertEquals(FieldKind.PASSWORD, key.kind)
+        assertEquals("password", key.kind.wire)
+        assertEquals("留空则不修改", key.help)
+        assertEquals("必填", token.help)
+        assertEquals(listOf("provider"), node.boundSources())
+
+        val plain = UiBuilder().form("save") { text("a", "A") } as UiNode.Form
+        assertEquals(null, plain.initial)
+        assertEquals(emptyList<String>(), plain.boundSources())
+        assertThrows<IllegalArgumentException> { UiBuilder().form("x", initial = " ") { text("a", "A") } }
+    }
 }

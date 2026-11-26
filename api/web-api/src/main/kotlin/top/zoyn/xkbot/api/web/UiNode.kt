@@ -36,6 +36,12 @@ public enum class ChartKind(public val wire: String) { BAR("bar"), LINE("line") 
 public enum class FieldKind(public val wire: String) {
     TEXT("text"), TEXTAREA("textarea"), NUMBER("number"), SWITCH("switch"),
     SELECT("select"), MULTISELECT("multiselect"), QQ("qq"), GROUP("group"),
+
+    /**
+     * 密码 / 密钥：输入遮挡，**不会**从 `form(initial = …)` 回填（避免把密钥下发到浏览器）。
+     * 非必填时留空提交 `null`，插件可按「不修改」处理。老版本控制台不认识时按普通文本框显示。
+     */
+    PASSWORD("password"),
 }
 
 /** Tier 1 筛选字段类型。 */
@@ -317,10 +323,26 @@ public sealed interface UiNode {
     // ---------- 交互 ----------
 
     /** 表单；提交时 body 为表单值对象（与 `submit.body` 合并，表单值优先）。 */
+    /**
+     * 表单。[initial] 为 bind 路径（`"provider"` 或 `"provider.data"`）：数据到达后用它的同名字段覆盖
+     * 各字段 [FormField.default]，用于「编辑」场景回填原值；`password` 字段不回填。
+     */
     public data class Form(
         val fields: List<FormField>, val submit: ActionRef,
         override val id: String? = null, override val visibleFor: WebRole? = null,
-    ) : UiNode { override val type: String get() = "form" }
+        val initial: String? = null,
+    ) : UiNode {
+        override val type: String get() = "form"
+
+        /**
+         * 兼容旧插件直接构造 `Form` 的二进制签名：四参构造本身，以及省略 id / visibleFor 时调用的
+         * 合成构造 `Form(List, ActionRef, String, WebRole, int, DefaultConstructorMarker)`。
+         * HIDDEN 让它不参与源码重载解析，新代码只会走主构造。
+         */
+        @Deprecated("旧版 Form 构造，仅为二进制兼容保留", level = DeprecationLevel.HIDDEN)
+        public constructor(fields: List<FormField>, submit: ActionRef, id: String? = null, visibleFor: WebRole? = null) :
+            this(fields, submit, id, visibleFor, initial = null)
+    }
 
     public data class Actions(
         val items: List<UiActionRef>,
@@ -376,6 +398,7 @@ public fun UiNode.boundSources(includeOverlayChildren: Boolean = false): List<St
             is UiNode.Chart -> add(n.bind)
             is UiNode.Badge -> add(n.bind)
             is UiNode.Text -> add(n.bind)
+            is UiNode.Form -> add(n.initial)
             else -> Unit
         }
     }

@@ -1,26 +1,38 @@
-/** form 节点：text / textarea / number / switch / select / multiselect / qq / group；提交时 body 为表单值对象 */
-import { useEffect, useMemo, useState } from "react";
+/**
+ * form 节点：text / textarea / number / switch / select / multiselect / qq / group / password；提交时 body 为表单值对象。
+ * initial 指向的数据就绪后回填各字段（password 除外）；用户改动后不再被数据刷新覆盖。
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Chip, Callout, Field, Input, Select, Switch, Textarea } from "@xkbot/ui";
 import type { FormField, FormNode } from "@xkbot/plugin-sdk";
 import { api } from "@/api/endpoints";
 import { qk } from "@/api/queries";
 import { ActionButton } from "./actions";
-import { fillTemplate, getPath } from "./bind";
+import { fillTemplate, getPath, resolveBind, sourceOf } from "./bind";
 import { useSchemaCtx } from "./context";
 import s from "./schema.module.css";
 
 export type FormValues = Record<string, unknown>;
 
-export function initialValues(fields: FormField[]): FormValues {
+function coerce(f: FormField, d: unknown): unknown {
+  switch (f.kind) {
+    case "switch": return d === true || d === "true";
+    case "multiselect": return Array.isArray(d) ? d.map(String) : [];
+    default: return d == null ? "" : typeof d === "object" ? JSON.stringify(d) : String(d);
+  }
+}
+
+/**
+ * 表单初值：先取字段 default；传入 seed（form.initial 解析出的对象）时，seed 中存在的键覆盖 default。
+ * password 字段永不回填，始终从空开始（留空提交 null = 不修改）。
+ */
+export function initialValues(fields: FormField[], seed?: unknown): FormValues {
   const out: FormValues = {};
+  const src = seed && typeof seed === "object" && !Array.isArray(seed) ? seed as Record<string, unknown> : null;
   for (const f of fields) {
-    const d = f.default;
-    switch (f.kind) {
-      case "switch": out[f.key] = d === true || d === "true"; break;
-      case "multiselect": out[f.key] = Array.isArray(d) ? d.map(String) : []; break;
-      default: out[f.key] = d == null ? "" : String(d);
-    }
+    const fromSeed = src != null && f.kind !== "password" && Object.prototype.hasOwnProperty.call(src, f.key);
+    out[f.key] = coerce(f, fromSeed ? src[f.key] : f.default);
   }
   return out;
 }
@@ -41,8 +53,9 @@ export function validateForm(fields: FormField[], v: FormValues): Record<string,
       else if (f.min != null && n < f.min) errs[f.key] = `不能小于 ${f.min}`;
       else if (f.max != null && n > f.max) errs[f.key] = `不能大于 ${f.max}`;
     }
-    if ((f.kind === "text" || f.kind === "textarea") && f.minLength != null && raw.length < f.minLength) errs[f.key] = `至少输入 ${f.minLength} 个字符`;
-    if ((f.kind === "text" || f.kind === "textarea") && f.maxLength != null && raw.length > f.maxLength) errs[f.key] = `最多输入 ${f.maxLength} 个字符`;
+    const textual = f.kind === "text" || f.kind === "textarea" || f.kind === "password";
+    if (textual && f.minLength != null && raw.length < f.minLength) errs[f.key] = `至少输入 ${f.minLength} 个字符`;
+    if (textual && f.maxLength != null && raw.length > f.maxLength) errs[f.key] = `最多输入 ${f.maxLength} 个字符`;
     if (f.kind === "qq" && !/^[1-9]\d{4,11}$/.test(str)) errs[f.key] = "QQ 号为 5–12 位数字";
     if (f.kind === "group" && !/^[1-9]\d{4,11}$/.test(str)) errs[f.key] = "群号为 5–12 位数字";
   }
@@ -64,8 +77,27 @@ export function toSubmitValues(fields: FormField[], v: FormValues): FormValues {
 export function FormView({ node }: { node: FormNode }) {
   const ctx = useSchemaCtx();
   const fields = Array.isArray(node.fields) ? node.fields.filter((f) => f && typeof f.key === "string") : [];
-  const [values, setValues] = useState<FormValues>(() => initialValues(fields));
+  // 编辑回填：initial 指向的数据源就绪（非 pending / 非上一行残留的 stale / 无错误）后才用它做初值
+  const initialBind = typeof node.initial === "string" && node.initial.trim() !== "" ? node.initial : null;
+  const initialSource = sourceOf(initialBind);
+  const initialStatus = initialSource ? ctx.status[initialSource] : undefined;
+  const seedReady = !!initialBind && (initialStatus
+    ? !initialStatus.pending && !initialStatus.stale && !initialStatus.error
+    : resolveBind(ctx.data, initialBind) !== undefined);
+  const seed = seedReady ? resolveBind(ctx.data, initialBind) : undefined;
+  const seedToken = seedReady ? JSON.stringify(seed ?? null) : null;
+  const seeding = !!initialBind && !seedReady && !initialStatus?.error;
+  const appliedSeed = useRef<string | null>(seedToken);
+  const dirty = useRef(false);
+  const [values, setValues] = useState<FormValues>(() => initialValues(fields, seed));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (seedToken == null || seedToken === appliedSeed.current) return;
+    appliedSeed.current = seedToken;
+    if (dirty.current) return; // 用户已改动：数据刷新不覆盖正在编辑的内容
+    setValues(initialValues(fields, seed));
+    setErrors({});
+  }, [seedToken]);
   const dynamicFields = useMemo(() => fields.filter((f) => !!f.optionsSource), [fields]);
   const optionQueries = useQueries({
     queries: dynamicFields.map((field) => {
@@ -101,6 +133,7 @@ export function FormView({ node }: { node: FormNode }) {
   ]));
 
   const set = (key: string, value: unknown) => {
+    dirty.current = true;
     const invalidated = new Set([key]);
     let grew = true;
     while (grew) {
@@ -193,6 +226,13 @@ export function FormView({ node }: { node: FormNode }) {
           </fieldset>
         );
       }
+      case "password":
+        return (
+          <Field key={field.key} label={field.label} help={field.help} error={error} required={field.required}>
+            <Input type="password" autoComplete="new-password" spellCheck={false} minLength={field.minLength} maxLength={field.maxLength}
+              value={String(value ?? "")} placeholder={field.placeholder} mono onChange={(e) => set(field.key, e.target.value)} />
+          </Field>
+        );
       case "textarea":
         return <Field key={field.key} label={field.label} help={field.help} error={error} required={field.required}><Textarea rows={4} value={String(value ?? "")} placeholder={field.placeholder} minLength={field.minLength} maxLength={field.maxLength} onChange={(e) => set(field.key, e.target.value)} /></Field>;
       default: {
@@ -209,14 +249,18 @@ export function FormView({ node }: { node: FormNode }) {
   };
 
   return (
-    <form className={s.form} onSubmit={(e) => e.preventDefault()} noValidate>
-      <div className={s.formRow}>{fields.map(control)}</div>
+    <form className={s.form} onSubmit={(e) => e.preventDefault()} noValidate aria-busy={seeding || undefined}>
+      {initialStatus?.error && <Callout tone="danger">数据加载失败：{initialStatus.error.message}</Callout>}
+      <div className={seeding ? `${s.formRow} ${s.refreshing}` : s.formRow}>{fields.map(control)}</div>
       {node.submit && (
         <div className={s.formFoot}>
           <ActionButton
             action={{ tone: "primary", ...node.submit }}
             form={toSubmitValues(fields, values)}
-            beforeRun={() => { const nextErrors = validateForm(fields, values); setErrors(nextErrors); return Object.keys(nextErrors).length === 0; }}
+            beforeRun={() => {
+              if (seeding) return false; // 回填数据未到，提交会用默认值覆盖原记录
+              const nextErrors = validateForm(fields, values); setErrors(nextErrors); return Object.keys(nextErrors).length === 0;
+            }}
           />
         </div>
       )}

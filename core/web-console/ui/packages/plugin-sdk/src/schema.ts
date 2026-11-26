@@ -102,7 +102,8 @@ export interface LogViewNode extends NodeBase { type: "log-view"; logger?: strin
 export interface EmptyNode extends NodeBase { type: "empty"; title: string; description?: string }
 export interface TextNode extends NodeBase { type: "text"; text?: string; bind?: string; tone?: SchemaTone; mono?: boolean }
 
-export type FormFieldKind = "text" | "textarea" | "number" | "switch" | "select" | "multiselect" | "qq" | "group";
+/** password：输入遮挡、编辑时不回填；旧控制台不认识时回退为文本框 */
+export type FormFieldKind = "text" | "textarea" | "number" | "switch" | "select" | "multiselect" | "qq" | "group" | "password";
 export interface FormField {
   key: string; label: string; kind: FormFieldKind;
   required?: boolean; placeholder?: string; help?: string;
@@ -110,8 +111,11 @@ export interface FormField {
   default?: unknown; min?: number; max?: number; minLength?: number; maxLength?: number;
   optionsSource?: { source: string; query?: Record<string, string>; valueBind?: string; labelBind?: string };
 }
-/** 提交时 body 为表单值对象（与 submit.body 合并，表单值优先） */
-export interface FormNode extends NodeBase { type: "form"; fields: FormField[]; submit: ActionRef }
+/**
+ * 提交时 body 为表单值对象（与 submit.body 合并，表单值优先）。
+ * initial：bind 路径（如 `provider.data`），数据到达后按字段 key 回填，覆盖 default；password 字段不回填。
+ */
+export interface FormNode extends NodeBase { type: "form"; fields: FormField[]; submit: ActionRef; initial?: string }
 export interface ActionsNode extends NodeBase { type: "actions"; items: UiActionRef[] }
 export interface LinkNode extends NodeBase { type: "link"; label: string; to: string; icon?: string }
 export interface ConfigFormNode extends NodeBase { type: "config-form"; file?: string }

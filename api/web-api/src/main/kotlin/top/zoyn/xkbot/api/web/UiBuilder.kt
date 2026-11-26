@@ -234,6 +234,35 @@ public open class UiBuilder {
     // ---------- 交互 ----------
 
     /** 表单。提交时调用动作 [action]，body 为表单值对象（与 [body] 合并，表单值优先）。 */
+    /**
+     * 表单。[initial] 为 bind 路径：数据到达后用其同名字段回填表单（编辑场景），`password` 字段除外。
+     * 典型写法：行内 `openOverlay("edit", params = mapOf("id" to "{row.id}"))` 打开弹窗，
+     * 弹窗声明 `source("provider", mapOf("id" to "{param.id}"))`，表单写 `initial = "provider"`、
+     * `body = mapOf("id" to "{param.id}")`。
+     */
+    public fun form(
+        action: String,
+        submitLabel: String = "提交",
+        tone: ActionTone? = ActionTone.PRIMARY,
+        confirm: String? = null,
+        body: Map<String, Any?>? = null,
+        refresh: List<String> = emptyList(),
+        id: String? = null,
+        visibleFor: WebRole? = null,
+        initial: String? = null,
+        block: FormBuilder.() -> Unit,
+    ): UiNode {
+        val fields = FormBuilder().apply(block).fields
+        require(fields.isNotEmpty()) { "form($action) 至少需要一个字段" }
+        require(initial == null || initial.isNotBlank()) { "form($action) 的 initial 不能为空串" }
+        val submit = ActionRef(action, submitLabel, tone = tone, confirm = confirm, body = body, refresh = refresh)
+        return add(UiNode.Form(fields, submit, id, visibleFor, initial))
+    }
+
+    /**
+     * 旧版 `form` 参数表（无 initial）。仅为让按旧版 web-api 编译的插件继续链接，见 [table] 的同类说明。
+     */
+    @Deprecated("旧版 form 签名，仅为二进制兼容保留", level = DeprecationLevel.HIDDEN)
     public fun form(
         action: String,
         submitLabel: String = "提交",
@@ -244,12 +273,10 @@ public open class UiBuilder {
         id: String? = null,
         visibleFor: WebRole? = null,
         block: FormBuilder.() -> Unit,
-    ): UiNode {
-        val fields = FormBuilder().apply(block).fields
-        require(fields.isNotEmpty()) { "form($action) 至少需要一个字段" }
-        val submit = ActionRef(action, submitLabel, tone = tone, confirm = confirm, body = body, refresh = refresh)
-        return add(UiNode.Form(fields, submit, id, visibleFor))
-    }
+    ): UiNode = form(
+        action = action, submitLabel = submitLabel, tone = tone, confirm = confirm, body = body,
+        refresh = refresh, id = id, visibleFor = visibleFor, initial = null, block = block,
+    )
 
     /** 一组按钮。 */
     public fun actions(id: String? = null, visibleFor: WebRole? = null, block: ActionsBuilder.() -> Unit): UiNode =
@@ -498,6 +525,13 @@ public class FormBuilder {
     /** 群号选择（前端从已加入的群列表选择）。 */
     public fun group(key: String, label: String, required: Boolean = false, placeholder: String? = null, help: String? = null): Unit =
         field(key, label, FieldKind.GROUP, required, placeholder, help)
+
+    /**
+     * 密码 / API Key 输入框：输入遮挡，编辑时不回填原值。非必填时留空提交 `null`，插件可按「不修改」处理；
+     * [help] 缺省时提示「留空则不修改」。
+     */
+    public fun password(key: String, label: String, required: Boolean = false, placeholder: String? = null, help: String? = null, maxLength: Int? = null): Unit =
+        field(key, label, FieldKind.PASSWORD, required, placeholder, help ?: if (required) null else "留空则不修改", maxLength = maxLength)
 }
 
 @WebUiDsl

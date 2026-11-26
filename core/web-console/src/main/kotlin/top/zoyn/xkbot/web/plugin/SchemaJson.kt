@@ -233,7 +233,7 @@ public object SchemaJson {
             is UiNode.LogView -> { opt("logger", n.logger); strings("levels", n.levels); opt("limit", n.limit) }
             is UiNode.Empty -> { put("title", n.title); opt("description", n.description) }
             is UiNode.Text -> { opt("text", n.text); opt("bind", n.bind); opt("tone", n.tone?.wire); flag("mono", n.mono) }
-            is UiNode.Form -> { put("fields", JsonArray(n.fields.map(::field))); put("submit", action(n.submit)) }
+            is UiNode.Form -> { put("fields", JsonArray(n.fields.map(::field))); put("submit", action(n.submit)); opt("initial", n.initial) }
             is UiNode.Actions -> put("items", JsonArray(n.items.map(::uiAction)))
             is UiNode.Link -> { put("label", n.label); put("to", n.to); opt("icon", n.icon) }
             is UiNode.ConfigForm -> opt("file", n.file)

@@ -6,7 +6,7 @@ import { fillDeep, fillTemplate, formatValue, getPath } from "./bind";
 import { buildActionBody, runAction, splitRowActions } from "./actions";
 import { parseBlocks, parseInline, safeHref, Markdown } from "./markdown";
 import { filterRows } from "./table";
-import { toSubmitValues, validateForm } from "./form";
+import { initialValues, toSubmitValues, validateForm } from "./form";
 
 /** 测试可控的「慢请求」：paged 源第 2 页要等 gate.release() 才返回 */
 const gate: { release: () => void; promise: Promise<void> } = { release: () => {}, promise: Promise.resolve() };
@@ -20,6 +20,7 @@ const data = vi.fn(async (_pid: string, src: string, _query?: Record<string, str
   if (src === "pageData") return { items: [{ id: "r1", name: "第一条" }], total: 41 };
   if (src === "groups") return [{ id: "g1", name: "群一" }];
   if (src === "detail") return { name: `详情-${_query?.id ?? "none"}` };
+  if (src === "provider") return { data: { name: `供应商-${_query?.id ?? "none"}`, apiKey: "sk-should-not-show", enabled: true } };
   throw new Error("nope");
 });
 vi.mock("@/api/endpoints", () => ({
@@ -136,6 +137,22 @@ describe("表格 / 表单辅助", () => {
     ];
     expect(validateForm(constrained, { name: "x", count: "9" })).toEqual({ name: "至少输入 3 个字符", count: "不能大于 8" });
   });
+  it("initialValues 用 seed 覆盖 default，password 与缺失键保留默认", () => {
+    const f = [
+      { key: "name", label: "名称", kind: "text" as const, default: "默认" },
+      { key: "port", label: "端口", kind: "number" as const },
+      { key: "tags", label: "标签", kind: "multiselect" as const, default: ["a"] },
+      { key: "on", label: "启用", kind: "switch" as const, default: true },
+      { key: "key", label: "Key", kind: "password" as const },
+    ];
+    expect(initialValues(f)).toEqual({ name: "默认", port: "", tags: ["a"], on: true, key: "" });
+    expect(initialValues(f, { name: "已存", port: 8080, tags: [1, 2], on: false, key: "secret" }))
+      .toEqual({ name: "已存", port: "8080", tags: ["1", "2"], on: false, key: "" });
+    expect(initialValues(f, { port: 1 })).toMatchObject({ name: "默认", port: "1", on: true });
+    expect(initialValues(f, ["not", "object"])).toEqual(initialValues(f));
+    expect(validateForm([{ key: "key", label: "Key", kind: "password", maxLength: 3 }], { key: "abcd" })).toEqual({ key: "最多输入 3 个字符" });
+    expect(toSubmitValues([{ key: "key", label: "Key", kind: "password" }], { key: "" })).toEqual({ key: null });
+  });
 });
 
 describe("SchemaView 渲染", () => {
@@ -196,6 +213,26 @@ describe("SchemaView 渲染", () => {
     fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
     expect(await screen.findByText("详情-r42")).toBeInTheDocument();
     expect(data).toHaveBeenCalledWith("signin", "detail", { id: "r42" });
+  });
+
+  it("弹窗内表单按 initial 回填，password 不回填", async () => {
+    renderSchema({ schema: 2, title: "t", sources: [], layout: { type: "stack", children: [
+      { type: "dialog", id: "edit", title: "编辑供应商", sources: [{ name: "provider", query: { id: "{param.id}" } }], children: [
+        { type: "form", initial: "provider.data", submit: { action: "provider.save", label: "保存", body: { id: "{param.id}" } }, fields: [
+          { key: "name", label: "名称", kind: "text", required: true },
+          { key: "apiKey", label: "API Key", kind: "password" },
+          { key: "enabled", label: "启用", kind: "switch" },
+        ] },
+      ] },
+      { type: "actions", items: [{ kind: "openOverlay", target: "edit", label: "编辑", params: { id: "openai" } }] },
+    ] } });
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    expect(await screen.findByDisplayValue("供应商-openai")).toBeInTheDocument();
+    const key = screen.getByLabelText("API Key") as HTMLInputElement;
+    expect(key.type).toBe("password");
+    expect(key.value).toBe("");
+    expect(screen.getByRole("switch", { name: "启用" })).toBeChecked();
+    expect(data).toHaveBeenCalledWith("signin", "provider", { id: "openai" });
   });
 
   it("URL 筛选重置服务端页码，服务端表格可排序翻页并选择当前页", async () => {

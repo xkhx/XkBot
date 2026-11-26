@@ -103,4 +103,37 @@ class BinaryCompatibilityTest {
         val missing = required.filterNot { it in present }
         assertTrue(missing.isEmpty(), "缺失 default 桥接方法：$missing")
     }
+
+    /** 旧版 form 参数表：action, submitLabel, tone, confirm, body, refresh, id, visibleFor, block */
+    private val legacyFormParams = listOf(
+        String::class.java, String::class.java, ActionTone::class.java, String::class.java,
+        Map::class.java, List::class.java, String::class.java, WebRole::class.java, Function1::class.java,
+    )
+
+    @Test
+    fun `form 保留旧参数表的重载与 default 桥接方法`() {
+        val methods = UiBuilder::class.java.methods
+        assertNotNull(
+            methods.firstOrNull { it.name == "form" && it.parameterTypes.toList() == legacyFormParams },
+            "旧版 9 参 form 重载已丢失，老插件无法链接",
+        )
+        val legacyDefault = listOf(UiBuilder::class.java) + legacyFormParams + listOf(Int::class.javaPrimitiveType, Any::class.java)
+        assertNotNull(
+            methods.firstOrNull { it.name == "form\$default" && it.parameterTypes.toList() == legacyDefault },
+            "旧 form\$default 签名已变化，老插件将 NoSuchMethodError；现有：${methods.filter { it.name == "form\$default" }.map { it.toGenericString() }}",
+        )
+    }
+
+    @Test
+    fun `UiNode Form 保留旧四参构造及其 default 合成构造`() {
+        val ctors = UiNode.Form::class.java.declaredConstructors.map { it.parameterTypes.toList() }
+        val four = listOf(List::class.java, ActionRef::class.java, String::class.java, WebRole::class.java)
+        assertTrue(four in ctors, "旧四参 Form 构造已丢失：$ctors")
+        val synthetic = four + listOf(Int::class.javaPrimitiveType, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"))
+        assertTrue(synthetic in ctors, "旧 Form(fields, submit) 调用依赖的合成构造已丢失：$ctors")
+
+        val ctor = UiNode.Form::class.java.getConstructor(*four.toTypedArray())
+        val created = ctor.newInstance(listOf(FormField("k", "K")), ActionRef("save", "保存"), null, null) as UiNode.Form
+        assertEquals(null, created.initial)
+    }
 }
