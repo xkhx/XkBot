@@ -126,14 +126,24 @@ page("orders", title = "订单") {
     dialog("order-edit", title = "编辑订单") {
         source("orderDetail", query = mapOf("id" to "{param.id}"))
         text(bind = "orderDetail.customer")
-        form("saveOrder", body = mapOf("id" to "{param.id}"), refresh = listOf("orders", "orderDetail")) {
+        form(
+            "saveOrder",
+            body = mapOf("id" to "{param.id}"),
+            refresh = listOf("orders", "orderDetail"),
+            initial = "orderDetail",                                    // 编辑回填
+        ) {
             select("status", "状态", listOf(FieldOption("open"), FieldOption("closed")), required = true)
+            password("apiToken", "对接令牌", maxLength = 128)           // 敏感字段，永不回填
         }
     }
 }
 ```
 
 Overlay 模板可以声明自己的 `source()`；模板参数进入其请求 query，也可供 action 的 `body` / 文案模板使用。action 成功后用 `refresh` 刷新相关数据源。控制台复用 Dialog / Drawer 组件的键盘关闭、焦点管理和遮罩行为；插件仍须在后端重新验证 id、权限和当前记录状态。不要把 overlay 参数当作可信授权凭据。
+
+**编辑回填（`initial`）**：`initial` 写 overlay 内数据源的 bind 路径（`"orderDetail"`，也可写 `"orderDetail.data"`）。数据到达后，表单按**字段 key 同名**取值覆盖各字段的 `default`，所以详情数据源返回的字段名要和表单 key 对齐；数据未加载完时提交按钮不会执行，避免用默认值覆盖原记录。不需要回填的表单（新增）不要写 `initial`。字段名和语义的完整说明见 [plugin-web-pages.md §3.6](plugin-web-pages.md#36-可编辑列表弹窗编辑回填与密码字段)。
+
+**密码字段（`password`）**：渲染为输入遮挡的密码框，**永不参与 `initial` 回填**，编辑弹窗打开时总是空的。非必填时留空提交 `null`，动作里按「不修改原值」处理。这只是前端行为，不能代替后端脱敏：详情与列表数据源本身就不应返回令牌原文，改用「已配置 / 未配置」之类的状态字段。
 
 ## 5. 多选与批量 action
 

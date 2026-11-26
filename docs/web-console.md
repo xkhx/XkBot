@@ -248,7 +248,8 @@ Gradle 构建会自动执行前端：`:core:web-console:uiInstall`（`pnpm insta
 插件可以通过 `api:web-api` 模块的 `webUi {}` DSL 注册页面、总览小组件、数据源和动作，生命周期跟随插件：
 
 - Tier 0：插件 `@Config` 字段加 `@WebField` 后，控制台自动生成配置表单（`/config/plugin/<id>`）。
-- Tier 1：用 Schema 描述页面（表格、表单、图表等），由控制台渲染。示例：[samples/echo-plugin](../samples/echo-plugin)。
+- Tier 1：用 Schema 描述页面（表格、表单、图表等），由控制台渲染。示例：[samples/echo-plugin](../samples/echo-plugin)（`/p/echo/dashboard` 看板、`/p/echo/hooks` 可编辑列表）。
+  表单支持 `initial` 编辑回填与 `password` 密码字段，`dialog` / `drawer` 可做参数化新增 / 编辑弹窗。
 - Tier 2：插件自带前端模块，资源经 `/plugin-assets/` 提供。示例：[samples/custom-page-plugin](../samples/custom-page-plugin)（词库编辑器）。
 
 开发说明见 [plugin-web-pages.md](plugin-web-pages.md)，机制设计见 [DESIGN.md §3](web-ui-v2/DESIGN.md#3-插件自有页面机制)。

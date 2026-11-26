@@ -268,7 +268,7 @@ page("hooks", title = "推送目标") {
 **`password`：敏感字段**
 
 - `password(key, label, required, placeholder, help, maxLength)` 渲染为密码输入框，**永远不参与 `initial` 回填**，打开编辑弹窗时总是空的。
-- 非必填时 `help` 默认为「留空则不修改」。动作里要按这个约定实现：收到空值就保留原值，只有非空时才覆盖。
+- 非必填时 `help` 默认为「留空则不修改」。动作里要按这个约定实现：留空时 body 里是 `null`，收到就保留原值，只有非空时才覆盖。
 - 回填被跳过只是前端行为，不能代替后端脱敏：详情 / 列表数据源本身就不应返回令牌原文，可以返回「已配置 / 未配置」之类的状态字段（示例里的 `tokenSet`）。
 
 ## 4. Tier 2：自定义页面
@@ -485,7 +485,7 @@ rootProject.name = "my-plugin"
 includeBuild("D:/1NF/XkBot")                        // 改成你的 XkBot 仓库路径
 ```
 
-`build.gradle.kts` 里照常写 `compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")`。Gradle 会直接用仓库里的源码，主仓库改了 API 不用再发布。
+`build.gradle.kts` 里照常写 `compileOnly("top.zoyn.xkbot:plugin-api:1.4.0")`。Gradle 会直接用仓库里的源码，主仓库改了 API 不用再发布。
 
 **方式 B：mavenLocal**。先在 XkBot 仓库执行一次：
 
@@ -595,7 +595,7 @@ tasks.named("processResources") { dependsOn(webBuild) }
 
 升级时要注意：
 
-1. **整体替换 `framework/` 目录。** 这一版新增了 `xkbot-web-api-1.3.1.jar`。只覆盖部分 jar 会在启动时报 `NoClassDefFoundError: top/zoyn/xkbot/api/web/WebUi`。升级步骤见 [部署与升级](deployment-upgrade.md)。
+1. **整体替换 `framework/` 目录。** 这一版新增了 `xkbot-web-api-1.4.0.jar`。只覆盖部分 jar 会在启动时报 `NoClassDefFoundError: top/zoyn/xkbot/api/web/WebUi`。升级步骤见 [部署与升级](deployment-upgrade.md)。
 2. **仓库外项目要更新 API 才能用新功能**：用 mavenLocal 的重新 `publishToMavenLocal`，用 composite build 的不用做（§8.3）。
 3. **配置会显示在控制台里。** 任意已登录账号（包括只读成员）都能看到 `@Config` 的值。密钥字段补上 `@WebField(secret = true)`。名称像密钥的字段框架会自动打码，但名字不典型的（如 `sk`、`pass`）认不出来。
 4. **配置可以在网页上改。** 保存后 `@Config` 字段立刻更新。在 `onEnable` 里缓存了配置值的插件，改完要重载才生效（§2）。

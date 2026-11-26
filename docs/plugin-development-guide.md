@@ -1,7 +1,7 @@
 # XkBot 插件开发指南
 
 > 本文档面向 AI 或开发者，提供编写 XkBot 插件所需的全部 API 参考。
-> 框架版本：1.3.1 | 运行环境：JDK 21+ | 语言：Kotlin
+> 框架版本：1.4.0 | 运行环境：JDK 21+ | 语言：Kotlin
 
 ---
 
@@ -116,7 +116,7 @@ class MyPlugin : XkBotPlugin() {
 
 #### 第一类：`plugin-api` 自动透传（连坐标都不用写）
 
-`compileOnly(project(":api:plugin-api"))`（外部项目 `compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")`）以 `api(...)` 透传，加进 `plugin-api` 一个依赖即全部可用：
+`compileOnly(project(":api:plugin-api"))`（外部项目 `compileOnly("top.zoyn.xkbot:plugin-api:1.4.0")`）以 `api(...)` 透传，加进 `plugin-api` 一个依赖即全部可用：
 
 | 库 | 版本 | 用途 | 透传来源 |
 |----|------|------|----------|
@@ -997,7 +997,7 @@ class MyPlugin : XkBotPlugin() {
 
 ```kotlin
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")  // 已带 exposed-core / exposed-jdbc
+    compileOnly("top.zoyn.xkbot:plugin-api:1.4.0")  // 已带 exposed-core / exposed-jdbc
 }
 ```
 
@@ -1388,7 +1388,7 @@ public class MyPlugin : XkBotPlugin() {
                     content = MenuCard.keyValue(
                         title = "运行状态",
                         rows = listOf(
-                            "版本" to "1.3.1",
+                            "版本" to "1.4.0",
                             "运行时长" to "3 天",
                         ),
                     ),

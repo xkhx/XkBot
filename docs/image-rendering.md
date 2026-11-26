@@ -3,7 +3,7 @@
 > 基于 [Tavolo](https://github.com/4o4E/Tavolo)（Apache-2.0，当前 **2.10.0**）+ Skiko（0.9.30）的 headless 图片渲染。
 > 模块：`core:image-render` | 包：`top.zoyn.xkbot.image`
 
-XkBot 通过 `core:image-render` 模块为插件提供把"任意 Compose DSL 布局 + 内置模板"渲染成图片消息的能力。运行时在 framework/ 目录中以 `xkbot-image-render-1.3.1.jar` 形式提供，插件按 `compileOnly` 引入即可。
+XkBot 通过 `core:image-render` 模块为插件提供把"任意 Compose DSL 布局 + 内置模板"渲染成图片消息的能力。运行时在 framework/ 目录中以 `xkbot-image-render-1.4.0.jar` 形式提供，插件按 `compileOnly` 引入即可。
 
 > **运行时依赖（Tavolo 2.10.0 起）**：除 `tavolo-common` / `tavolo-graphics` 与 Skiko 外，还会用到
 > `icu4j`、`commonmark`（+7 个扩展）、`jsoup`、`highlights` 等传递依赖，由 bootstrap 按 `libs.json` 下载到 `libs/`。
@@ -31,15 +31,15 @@ XkBot 通过 `core:image-render` 模块为插件提供把"任意 Compose DSL 布
 
 ```kotlin
 dependencies {
-    compileOnly("top.zoyn.xkbot:plugin-api:1.3.1")
+    compileOnly("top.zoyn.xkbot:plugin-api:1.4.0")
     // 图片渲染（运行时由 framework/xkbot-image-render-*.jar 提供）
-    compileOnly("top.zoyn.xkbot:image-render:1.3.1")
+    compileOnly("top.zoyn.xkbot:image-render:1.4.0")
 }
 ```
 
 注意三点：
 
-1. 版本号建议与 XkBot 当前 `version`（`build.gradle.kts` 顶层 `version = "1.3.1"`）保持一致。composite build 不强校验版本号，但视觉一致便于排错。
+1. 版本号建议与 XkBot 当前 `version`（`build.gradle.kts` 顶层 `version = "1.4.0"`）保持一致。composite build 不强校验版本号，但视觉一致便于排错。
 2. 一定是 `compileOnly` 而非 `implementation` —— framework 在运行时已加载 image-render，重复引入会触发类冲突。
 3. plugin-api 透传了 `core-api`（含 `MessageSegment`）和 `command-api`（含 `MenuRenderer` 接口），无需单独声明。
 

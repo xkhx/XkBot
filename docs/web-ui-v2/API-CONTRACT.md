@@ -251,7 +251,9 @@ web-console {
 | `section` | `title`, `description?`, `children` |
 | `stat` | `label`, `bind`, `unit?`, `format?`, `hint?`（或 `hintBind`）, `tone?` |
 | `kv` | `items: [{ "label", "bind", "format?" }]` |
-| `table` | `bind`（数组）, `columns: [{ "key", "label", "format?", "align?" }]`, `rowKey?`, `searchable?`, `pageSize?`, `rowActions?: ActionRef[]`, `empty?` |
+| `table` | `bind`（数组）, `columns: [{ "key", "label", "format?", "align?", "muted?", "ellipsis?", "badge?", "tones?: {值: 色调} }]`, `rowKey?`, `searchable?`（`true` 或列名数组）, `pageSize?`, `rowActions?: UiActionRef[]`, `bulkActions?: ActionRef[]`, `selectable?`, `selectionKey?`, `server?: { "totalBind", "pageParam", "pageSizeParam", "defaultPageSize", "pageSizeOptions", "sortParam", "sortDirParam" }`, `empty?` |
+| `filters` | `fields: [{ "key", "label", "kind": "search"\|"select"\|"multiselect"\|"date-range", "placeholder?", "options?: [{value,label}]", "default?", "endKey?", "defaultEnd?" }]`, `clearLabel?`；筛选值同步到 URL，并以 `{query.x}` 传给数据源 |
+| `dialog` / `drawer` | `title`, `subtitle?`, `children`, `sources`（模板，由 `openOverlay` 按 `params` 实例化） |
 | `chart` | `kind: "bar"\|"line"`, `bind`（数组）, `x`, `y`, `height?` |
 | `badge` | `text?` 或 `bind`, `tone?` |
 | `markdown` | `text`（子集：段落、粗斜体、行内代码、链接、无序 / 有序列表；不渲染 HTML） |
@@ -259,12 +261,15 @@ web-console {
 | `log-view` | `logger?`（默认 `Plugin.{id}`）, `levels?`, `limit?` |
 | `empty` | `title`, `description?` |
 | `text` | `text` 或 `bind`, `tone?`, `mono?` |
-| `form` | `fields: [Field]`, `submit: ActionRef`；`Field = { "key", "label", "kind": "text"\|"textarea"\|"number"\|"switch"\|"select"\|"multiselect"\|"qq"\|"group", "required?", "placeholder?", "help?", "options?: [{value,label}]", "default?" }`；提交时 body 为表单值对象 |
+| `form` | `fields: [Field]`, `submit: ActionRef`, `initial?`（bind 路径，数据到达后按同名字段回填，见下）；`Field = { "key", "label", "kind": "text"\|"textarea"\|"number"\|"switch"\|"select"\|"multiselect"\|"qq"\|"group"\|"password", "required?", "placeholder?", "help?", "options?: [{value,label}]", "default?", "min?", "max?", "minLength?", "maxLength?", "optionsSource?: { "source", "query", "valueBind", "labelBind" }" }`；提交时 body 为表单值对象 |
 | `actions` | `items: ActionRef[]` |
 | `link` | `label`, `to`（`/p/...` 或内建路由）, `icon?` |
 | `config-form` | `file?`（默认第一个配置文件） |
 
 - `ActionRef = { "action", "label", "tone?": "default"\|"primary"\|"danger", "icon?", "confirm?", "typeToConfirm?", "body?": {..}, "refresh?": ["源名"] }`。
+- `UiActionRef = ActionRef | { "kind": "openOverlay", "target": "<dialog/drawer id>", "label", "params?": {..}, "tone?", "icon?", "visibleFor?" }`；`params` 支持 `{row.字段}` 模板，弹窗内以 `{param.名称}` 引用。
+- `form.initial`：bind 路径（如 `"provider"`、`"provider.data"`）。数据到达后用该值的同名字段覆盖各字段 `default`（编辑回填）；数据未加载完时提交按钮不会执行；加载失败在表单顶部显示错误。`password` 字段**不参与回填**。`initial` 非空串，否则注册时抛 `IllegalArgumentException`。
+- `kind: "password"`：密码框，不参与 `initial` 回填；非必填时留空提交 `null`，插件按「不修改」处理；老版本控制台不认识该 kind 时按普通文本框渲染。
 - `format`：`number` / `percent` / `duration`（毫秒）/ `bytes` / `datetime` / `relative`（相对时间）/ `qq` / `group`。`tone`：`default` / `ok` / `info` / `warn` / `danger` / `accent`。
 - `icon` 取值来自前端图标集名称（`chart`、`users`、`star`、`trophy`、`list`、`book`、`gift`、`settings`、`bot`、`zap` 等），未知名称显示默认图标。
 - 小组件 schema 同结构，`size`：`sm`（1 列）/ `md`（2 列）/ `lg`（整行）。
