@@ -111,7 +111,13 @@ Gradle 的 `Copy` 不会删除目标目录里多余的文件。所以：
 
 > 从 1.3.x 或更早版本升级时注意：LuckPerms 已在 1.4.0 移除，`framework/` 里旧的
 > `luckperms-*.jar` 与 `xkbot-permission-luckperms-*.jar` 必须手动删掉，否则会被父加载器
-> 扫到并留在 classpath 上。旧版 `data/` 里的 LuckPerms 存储目录也可以一并删除。
+> 扫到并留在 classpath 上。旧版 `data/` 里的 LuckPerms 存储目录（`data/luckperms/`）也可以一并删除；
+> 旧版 `logs/luckperms.log` 同理。
+
+> **`config.conf` 里残留的 `luckperms { storage-method = ... }` 段**不影响启动：`XkBotConfig` 已无该字段，
+> Hoplite 未开 strict 模式，未声明的段被静默忽略；1.3.1+ 的「自动补齐缺失键」也不会把它加回来。
+> 可以整段删掉（推荐，少一处误导），留着不报错。真正必须改的是 `permission.provider`——
+> 写 `luckperms` 仍能启动，但会 WARN 并强制按 `xkperm` 处理。
 
 ---
 
