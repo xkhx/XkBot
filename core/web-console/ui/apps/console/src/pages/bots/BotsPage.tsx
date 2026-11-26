@@ -328,7 +328,7 @@ export function BotsPage() {
                   <Badge outline>{p.type === "qq-official" ? "QQ 官方" : connLabel(p.type)}</Badge>
                   {p.type === "reverse"
                     ? (p.sessions ?? 0) > 0
-                      ? <Badge tone="ok">{p.sessions} 个会话在线{p.botIds?.length ? ` · 账号 ${p.botIds.join("、")}` : ""}</Badge>
+                      ? <Badge tone="ok">{p.sessions} 个会话在线</Badge>
                       : <Badge outline>等待协议端连接</Badge>
                     : p.connected ? <Badge tone="ok">在线</Badge> : <Badge tone="warn">断开</Badge>}
                 </div>
@@ -339,6 +339,7 @@ export function BotsPage() {
                       ? `AppID ${p.appId} · ${p.receiveMode === "webhook" ? "Webhook" : "WebSocket"}${p.secretConfigured ? " · AppSecret 已配置" : " · 无 AppSecret"}${p.webhookUrl ? ` · ${p.webhookUrl}` : ""}`
                       : `${p.host}:${p.port}${p.path}`}
                   {p.type !== "qq-official" ? (p.tokenConfigured ? " · Token 已配置" : " · 无 Token") : ""}
+                  {p.type === "reverse" && p.botIds?.length ? ` · 账号 ${p.botIds.join("、")}` : ""}
                 </div>
               </div>
               <Button size="sm" variant="ghost" icon="sliders" onPress={() => setEditing(p)}>编辑</Button>
