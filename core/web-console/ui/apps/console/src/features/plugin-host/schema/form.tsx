@@ -261,6 +261,7 @@ export function FormView({ node }: { node: FormNode }) {
               if (seeding) return false; // 回填数据未到，提交会用默认值覆盖原记录
               const nextErrors = validateForm(fields, values); setErrors(nextErrors); return Object.keys(nextErrors).length === 0;
             }}
+            onSuccess={ctx.closeOverlay}
           />
         </div>
       )}

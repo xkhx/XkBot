@@ -258,7 +258,7 @@ export function SchemaView({ pluginId, schema, role, query = EMPTY_Q, updateQuer
     if (!updateQuery) return;
     const patch: Record<string, undefined> = {};
     for (const key of Object.keys(query)) if (key === OVERLAY_KEY || key.startsWith(`${OVERLAY_KEY}.`)) patch[key] = undefined;
-    updateQuery(patch);
+    if (Object.keys(patch).length > 0) updateQuery(patch); // 没有打开的弹窗时不必触发一次空的查询同步
   };
 
   if (!supported) {
