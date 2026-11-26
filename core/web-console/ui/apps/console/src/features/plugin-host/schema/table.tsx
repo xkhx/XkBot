@@ -48,8 +48,9 @@ export function TableView({ node }: { node: TableNode }) {
 
   const updateServerQuery = (patch: Record<string, string | undefined>) => ctx.updateQuery?.(patch);
   useEffect(() => {
-    if (server && !b.pending && !b.error && b.value !== undefined && serverPage > pages) updateServerQuery({ [server.pageParam]: String(pages) });
-  }, [server, b.pending, b.error, b.value, serverPage, pages]);
+    // 旧数据（keepPreviousData）的 total 不可信，等新数据到了再判断页码越界
+    if (server && !b.pending && !b.stale && !b.error && b.value !== undefined && serverPage > pages) updateServerQuery({ [server.pageParam]: String(pages) });
+  }, [server, b.pending, b.stale, b.error, b.value, serverPage, pages]);
   const serverSort: SortState | null = server && columns.some((column) => column.key === ctx.query[server.sortParam]) && ctx.query[server.sortParam] && (ctx.query[server.sortDirParam] === "asc" || ctx.query[server.sortDirParam] === "desc")
     ? { key: ctx.query[server.sortParam], dir: ctx.query[server.sortDirParam] as "asc" | "desc" }
     : null;
@@ -116,6 +117,7 @@ export function TableView({ node }: { node: TableNode }) {
       {notArray && <div className={s.tableTools}><Callout tone="warn">绑定 <code>{node.bind}</code> 不是数组</Callout></div>}
       <Table<Row>
         aria-label={node.id ?? node.bind}
+        className={b.stale ? s.refreshing : undefined}
         rows={shown}
         columns={cols}
         rowKey={rowKey}

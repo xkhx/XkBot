@@ -8,7 +8,13 @@ import { parseBlocks, parseInline, safeHref, Markdown } from "./markdown";
 import { filterRows } from "./table";
 import { toSubmitValues, validateForm } from "./form";
 
+/** 测试可控的「慢请求」：paged 源第 2 页要等 gate.release() 才返回 */
+const gate: { release: () => void; promise: Promise<void> } = { release: () => {}, promise: Promise.resolve() };
 const data = vi.fn(async (_pid: string, src: string, _query?: Record<string, string>) => {
+  if (src === "paged") {
+    if (_query?.page === "2") await gate.promise;
+    return { items: [{ id: `p${_query?.page}`, name: `第${_query?.page}页的行` }], total: 41 };
+  }
   if (src === "summary") return { today: 312, list: [{ name: "夜航星" }], secret: "S" };
   if (src === "rank") return [{ qq: 10001, name: "阿柚", points: 2400 }];
   if (src === "pageData") return { items: [{ id: "r1", name: "第一条" }], total: 41 };
@@ -206,7 +212,9 @@ describe("SchemaView 渲染", () => {
     expect(await screen.findByText("第一条")).toBeInTheDocument();
     expect(data).toHaveBeenCalledWith("signin", "pageData", { page: "2", size: "20", order: "" });
     fireEvent.change(screen.getByRole("searchbox", { name: "关键词" }), { target: { value: "目标" } });
-    expect(updateQuery).toHaveBeenLastCalledWith({ keyword: "目标", page: "1" });
+    // 搜索框防抖：输入后不立即写 URL
+    expect(updateQuery).not.toHaveBeenCalledWith(expect.objectContaining({ keyword: "目标" }));
+    await waitFor(() => expect(updateQuery).toHaveBeenLastCalledWith({ keyword: "目标", page: "1" }));
 
     fireEvent.click(screen.getByRole("button", { name: /名称/ }));
     expect(updateQuery).toHaveBeenLastCalledWith({ page: "1", sort: "name", dir: "asc" });
@@ -223,5 +231,40 @@ describe("SchemaView 渲染", () => {
     ] } });
     expect(await screen.findByText("312")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("数据源加载失败")).toBeInTheDocument());
+  });
+
+  it("服务端翻页时保留旧行（不闪骨架屏），新数据到达后替换", async () => {
+    let release!: () => void;
+    gate.promise = new Promise<void>((r) => { release = r; });
+    const schema: PageSchema = { schema: 2, title: "t", sources: [{ name: "paged", query: { page: "{query.page}" } }], layout: {
+      type: "table", bind: "paged.items", rowKey: "id",
+      server: { totalBind: "paged.total", pageParam: "page", pageSizeParam: "size", defaultPageSize: 20, pageSizeOptions: [20], sortParam: "sort", sortDirParam: "dir" },
+      columns: [{ key: "name", label: "名称" }],
+    } };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = (page: string) => <QueryClientProvider client={client}><SchemaView pluginId="signin" schema={schema} role="admin" query={{ page }} updateQuery={() => {}} /></QueryClientProvider>;
+    const { rerender } = render(view("1"));
+    expect(await screen.findByText("第1页的行")).toBeInTheDocument();
+
+    rerender(view("2"));
+    // 第 2 页还在路上：旧行仍在，没有被骨架屏替换
+    expect(screen.getByText("第1页的行")).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector("[class*=refreshing]")).not.toBeNull());
+
+    release();
+    expect(await screen.findByText("第2页的行")).toBeInTheDocument();
+    expect(screen.queryByText("第1页的行")).toBeNull();
+    gate.promise = Promise.resolve();
+  });
+
+  it("筛选搜索框连续输入只在停顿后写一次 URL", async () => {
+    const updateQuery = vi.fn();
+    renderSchema({ schema: 2, title: "t", sources: [], layout: { type: "filters", fields: [{ key: "kw", label: "关键词", kind: "search" }] } }, "admin", {}, updateQuery);
+    const box = screen.getByRole("searchbox", { name: "关键词" });
+    for (const v of ["a", "ab", "abc"]) fireEvent.change(box, { target: { value: v } });
+    expect(box).toHaveValue("abc");
+    expect(updateQuery).not.toHaveBeenCalled();
+    await waitFor(() => expect(updateQuery).toHaveBeenCalledTimes(1));
+    expect(updateQuery).toHaveBeenCalledWith({ kw: "abc" });
   });
 });

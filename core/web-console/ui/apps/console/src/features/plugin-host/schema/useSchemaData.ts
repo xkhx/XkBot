@@ -3,7 +3,7 @@
  * `refreshSec > 0` 轮询，收到 `topics` 中的事件时重取（API-CONTRACT §7.3）。
  * source.query 的值同样支持 {query.x} 模板（取页面 URL 查询参数）。
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import type { SchemaSource } from "@xkbot/plugin-sdk";
 import { api } from "@/api/endpoints";
@@ -11,7 +11,13 @@ import { qk } from "@/api/queries";
 import { eventStream } from "@/realtime/events";
 import { fillTemplate } from "./bind";
 
-export interface SourceStatus { pending: boolean; error: Error | null; fetching: boolean }
+export interface SourceStatus {
+  pending: boolean;
+  error: Error | null;
+  fetching: boolean;
+  /** 当前数据是参数变化前的旧数据（keepPreviousData），新数据还在路上 */
+  stale?: boolean;
+}
 
 export interface SchemaData {
   /** 源名 → 数据（未取到时没有该键） */
@@ -27,11 +33,14 @@ export function resolveSourceQuery(src: SchemaSource, query: Record<string, stri
   return out;
 }
 
+/** 默认 param 必须是稳定引用，否则每次渲染都会让 resolved 的 memo 失效 */
+const NO_PARAM: Record<string, unknown> = Object.freeze({}) as Record<string, unknown>;
+
 export function useSchemaData(
   pluginId: string,
   sources: SchemaSource[] | undefined,
   query: Record<string, string>,
-  param: Record<string, unknown> = {},
+  param: Record<string, unknown> = NO_PARAM,
 ): SchemaData {
   const client = useQueryClient();
   // 同名源只取第一个
@@ -48,6 +57,9 @@ export function useSchemaData(
       refetchInterval: src.refreshSec && src.refreshSec > 0 ? Math.max(1, src.refreshSec) * 1000 : (false as const),
     })),
   });
+  // 查询参数变化（翻页、排序、筛选）后新 key 还没数据时，沿用该源上一份成功数据，避免整块闪回骨架屏。
+  // useQueries 换 key 时 observer 不复用，placeholderData: keepPreviousData 拿不到旧数据，所以按源名自己记。
+  const lastData = useRef(new Map<string, unknown>());
 
   // 事件触发重取
   const topicKey = list.map((s) => `${s.name}:${(s.topics ?? []).join(",")}`).join("|");
@@ -67,8 +79,16 @@ export function useSchemaData(
   const status: Record<string, SourceStatus> = {};
   resolved.forEach(({ src }, i) => {
     const r = results[i];
-    if (r.data !== undefined) data[src.name] = r.data;
-    status[src.name] = { pending: r.isPending, error: r.error ?? null, fetching: r.isFetching };
+    const prev = lastData.current.get(src.name);
+    if (r.data !== undefined) {
+      data[src.name] = r.data;
+      lastData.current.set(src.name, r.data);
+    } else if (r.isPending && prev !== undefined) {
+      data[src.name] = prev;
+    }
+    const stale = r.data === undefined && r.isPending && prev !== undefined;
+    // 沿用旧数据时不算 pending（不显示骨架屏），而是 stale + fetching
+    status[src.name] = { pending: r.isPending && !stale, error: r.error ?? null, fetching: r.isFetching, stale };
   });
 
   const refresh = async (names?: string[]) => {

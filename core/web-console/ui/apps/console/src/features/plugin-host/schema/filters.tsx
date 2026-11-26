@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Button, Chip, Field, Input, Search, Select } from "@xkbot/ui";
 import type { FilterField, FiltersNode } from "@xkbot/plugin-sdk";
 import { useSchemaCtx } from "./context";
@@ -12,6 +13,23 @@ function parseMulti(value: string | undefined): string[] {
   return value.split(",").filter(Boolean);
 }
 
+/** 搜索输入写入 URL 前的防抖时长：避免每个按键都改 URL、重置页码、重拉数据源 */
+export const SEARCH_DEBOUNCE_MS = 300;
+
+/** 筛选栏搜索框：本地即时回显，停止输入 SEARCH_DEBOUNCE_MS 后再写 URL；URL 被外部改动（清空等）时跟随 */
+function DebouncedSearch({ label, placeholder, value, onCommit }: { label: string; placeholder?: string; value: string; onCommit: (next: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  useEffect(() => { setDraft(value); }, [value]);
+  useEffect(() => {
+    if (draft === value) return;
+    const t = setTimeout(() => commitRef.current(draft), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [draft, value]);
+  return <Search aria-label={label} placeholder={placeholder ?? label} value={draft} onChange={setDraft} />;
+}
+
 function FilterControl({ field }: { field: FilterField }) {
   const ctx = useSchemaCtx();
   const value = ctx.query[field.key] ?? field.default ?? "";
@@ -19,7 +37,7 @@ function FilterControl({ field }: { field: FilterField }) {
   const options = (field.options ?? []).map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) }));
   switch (field.kind) {
     case "search":
-      return <Search aria-label={field.label} placeholder={field.placeholder ?? field.label} value={value} onChange={(next) => set(field.key, next)} />;
+      return <DebouncedSearch label={field.label} placeholder={field.placeholder} value={value} onCommit={(next) => set(field.key, next)} />;
     case "select": {
       const all = [{ value: "__all__", label: "全部" }, ...options];
       return <Select aria-label={field.label} options={all} value={value || "__all__"} onChange={(next) => set(field.key, next === "__all__" ? "" : next)} />;

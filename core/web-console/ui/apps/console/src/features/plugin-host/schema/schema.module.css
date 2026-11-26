@@ -31,6 +31,10 @@
 .pager { display: flex; align-items: center; gap: 8px; padding: 10px var(--pad-card); border-top: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-3); }
 .pager .sp { flex: 1; }
 .rowActions { display: inline-flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; align-items: center; }
+/* 翻页 / 排序 / 筛选取新数据时保留旧行并淡化，不闪回骨架屏 */
+.refreshing { opacity: .6; transition: opacity .15s ease; pointer-events: none; }
+.figure { margin: 0; }
+.textWrap { overflow-wrap: anywhere; }
 
 /* 折线图（自绘 SVG） */
 .line { width: 100%; display: block; overflow: visible; }

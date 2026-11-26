@@ -15,7 +15,7 @@ export function useBound(bind: string | undefined) {
   const ctx = useSchemaCtx();
   const src = sourceOf(bind);
   const st = src ? ctx.status[src] : undefined;
-  return { value: resolveBind(ctx.data, bind), pending: !!st?.pending, error: st?.error ?? null, declared: !!st };
+  return { value: resolveBind(ctx.data, bind), pending: !!st?.pending, error: st?.error ?? null, declared: !!st, fetching: !!st?.fetching, stale: !!st?.stale };
 }
 
 const iconOf = (n: unknown) => (isIconName(n) ? n : undefined);
@@ -62,7 +62,7 @@ export function LineChart({ data, height = 140, label }: { data: Array<{ label: 
   const line = pts.map(([x, yy]) => `${x.toFixed(1)},${yy.toFixed(1)}`).join(" ");
   const ticks = data.length ? [data[0], data[Math.floor(data.length / 2)], data[data.length - 1]] : [];
   return (
-    <figure style={{ margin: 0 }} role="img" aria-label={`${label}：${data.map((d) => `${d.label} ${formatValue(d.value)}`).join("，")}`}>
+    <figure className={s.figure} role="img" aria-label={`${label}：${data.map((d) => `${d.label} ${formatValue(d.value)}`).join("，")}`}>
       <svg className={s.line} viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" height={height} aria-hidden>
         <path className={s.area} d={`M0,${height} ${pts.map(([x, yy]) => `L${x.toFixed(1)},${yy.toFixed(1)}`).join(" ")} L${W},${height} Z`} />
         <polyline className={s.stroke} points={line} />
@@ -95,7 +95,7 @@ export function TextView({ node }: { node: TextNode }) {
   const b = useBound(node.bind);
   const tone = toTone(node.tone);
   const text = node.bind ? formatValue(b.value) : node.text ?? "";
-  return <div className={cx(node.mono && s.mono, tone !== "default" && s[`text-${tone}`])} style={{ overflowWrap: "anywhere" }}>{b.pending ? <Skeleton width={120} /> : text}</div>;
+  return <div className={cx(s.textWrap, node.mono && s.mono, tone !== "default" && s[`text-${tone}`])}>{b.pending ? <Skeleton width={120} /> : text}</div>;
 }
 
 const CALLOUT = { default: "default", ok: "ok", info: "info", warn: "warn", danger: "danger", accent: "info" } as const;
