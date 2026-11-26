@@ -55,6 +55,29 @@
 导致「仅本群生效」的授权在插件里被忽略。现在统一走 `permissionSubject()` / `permissionContext()`，
 群消息自动带 `qq-group` 与 `qq-role`。
 
+### 修复：Web 控制台多 Bot、入口安全码与反代相关问题
+
+- **多 Bot 只显示一个**：反向 WS 一个监听器接入多个账号时按会话分别展示；总览与 `/bots` 统一聚合，
+  并纳入 QQ 官方 Bot。
+- **入口安全码 + IFRAME 插件页 404**：安全码开启时放行沙箱 iframe 需要的 `GET/HEAD /plugin-assets/`
+  与 `/plugin-frame.js`，其余路径仍要求入口 Cookie。
+- **WebSocket 1008 无限重连**：收到策略关闭（1008）后不再自动重连，转入登录失效流程；
+  日志页显示「连接被拒绝」并提供手动重试。
+- **反代未配 `public-url` 导致 403**：收到带 `X-Forwarded-For` 的请求但没配 `public-url` 时，
+  启动后 WARN 一次，并在总览「部署安全」检查里提示；Origin 校验失败的 403 消息带上期望值与实际值。
+- **插件 iframe CSP**：`/plugin-frame.html` 改用严格 CSP（`connect-src 'none'`、`frame-ancestors 'self'` 等）；
+  文档补充 SHADOW 模式不是安全隔离，第三方插件建议 `plugin-isolation = "iframe"`。
+
+### 改进：Web 控制台前端
+
+- 心跳、相对时间、冷却倒计时改用同一间隔共享一个定时器（`useNow`），卡片多时不再每卡一个 interval。
+- 连接方式文案统一（正向 / 反向 WS、谁连谁）；「已配置凭据」把 QQ 官方 Bot 的 AppSecret 也算进去。
+- 总览「Bot 账号」：没有连接时显示空状态，管理员可直接「去添加连接」；在线账号排在断开账号前；
+  超过 6 个账号默认折叠，可「查看全部」。
+- `/bots` 连接配置列表：反向接入的账号列表移到副行并可截断，窄屏下不再压住「编辑」按钮。
+- 骨架屏与抽屉里的空白占位 div、插件表单的内联样式改为 `Stack` / CSS Module；删除未使用的 `PagePlaceholder`。
+- 登录页固定夜空主题（有意设计），不随浅色主题切换。
+
 ## 1.3.1
 
 ### 新增：新版本新增的配置项会自动追加到你的 `config.conf`

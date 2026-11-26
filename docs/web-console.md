@@ -50,7 +50,7 @@ xkbot {
 | `entry-code` | String | `""` | 入口安全码，4–64 位字母、数字、`_`、`-`。留空不启用；非空时浏览器必须先访问 `/<安全码>` 解锁，详见 [入口安全码](#入口安全码) |
 | `enable-log-stream` | Boolean | `true` | 是否启用 `/ws/logs` |
 | `public-url` | String | `""` | 控制台对外地址，如 `"https://bot.example.com"`。配置后写请求与 WebSocket 握手的 `Origin` 必须与它一致；留空则要求 `Origin` 与请求的 `Host` 一致 |
-| `plugin-isolation` | String | `"shadow"` | 插件自定义页面（Tier 2）的隔离方式：`shadow`（Shadow DOM）或 `iframe`（全局强制 iframe 沙箱） |
+| `plugin-isolation` | String | `"shadow"` | 插件自定义页面（Tier 2）的隔离方式：`shadow`（Shadow DOM，只隔离样式，不是安全边界）或 `iframe`（全局强制 iframe 沙箱，严格 CSP）。装了来源不可信的第三方插件时建议用 `iframe` |
 | `proxy.trusted-proxies` | List\<String\> | `[]` | 可信反向代理的 IP 或 CIDR。只有 TCP 对端在列表内时才读取真实 IP 头和 `X-Forwarded-Proto`；为空则不采信任何转发头 |
 | `proxy.client-ip-header` | String | `"X-Real-IP"` | 承载真实客户端 IP 的请求头。填 `X-Forwarded-For` 时从右往左跳过可信地址，取第一个不可信地址 |
 | `ip-allow-list` | List\<String\> | `[]` | IP 白名单，已不再推荐，保持为空即不生效，见 [IP 白名单（旧部署）](#ip-白名单旧部署) |
@@ -70,6 +70,7 @@ xkbot {
 - 合法值 4–64 位字母 / 数字 / `_` / `-`；留空 = 不启用，行为和没有这个功能完全一致。填了非法值会按不启用处理，并在启动日志 WARN 一次（避免把自己锁在外面）。
 - 启用后启动日志会 WARN 一行入口地址，例如 `Web 控制台入口安全码已启用，浏览器需先访问 http://127.0.0.1:8090/my-private-gate-2026 解锁`。地址基址优先用 `public-url`。
 - **没解锁时一切请求都是 404**：首页、静态资源、`/api/**`、`/ws/**`、`/setup` 都一样，返回最小 HTML 的 404 页，不暴露控制台的存在。
+- 例外：插件沙箱 iframe 需要的 `GET/HEAD /plugin-assets/` 与 `/plugin-frame.js` 始终放行（iframe 子请求不一定带入口 Cookie）。它们只是静态资源，不含任何接口。
 - 解锁：浏览器访问一次 `/<安全码>`，服务端下发入口 Cookie（HTTPS 下 `__Host-xk_entry`，本机 HTTP 下 `xk_entry`，`HttpOnly; SameSite=Lax`，180 天），随后 302 跳回 `/`。换浏览器 / 清了 Cookie 就再访问一次。
 - 脚本调用不受影响：带 `Authorization: Bearer <token>` 的请求直接放行，不要求入口 Cookie。
 - 不做本机豁免：反向代理没配 `proxy.trusted-proxies` 时，所有请求看起来都来自 `127.0.0.1`，豁免等于没设防。
@@ -277,7 +278,7 @@ Gradle 构建会自动执行前端：`:core:web-console:uiInstall`（`pnpm insta
 
 - 反向代理没有转发升级头。Nginx 需要 `proxy_http_version 1.1` 和 `Upgrade` / `Connection` 两个头，见上面的示例。
 - 代理或 CDN 的空闲超时比 30 秒的心跳间隔短。Nginx `proxy_read_timeout` 建议 120 秒，CDN 需开启 WebSocket 支持。
-- 握手的 `Origin` 不匹配时握手直接返回 403（审计 `auth.origin`），处理方法同下面的「Origin 不匹配 403」。未登录或会话失效时服务端以 1008 关闭连接，重新登录即可。
+- 握手的 `Origin` 不匹配时握手直接返回 403（审计 `auth.origin`），处理方法同下面的「Origin 不匹配 403」。未登录或会话失效时服务端以 1008 关闭连接，重新登录即可。前端收到 1008 后不再自动重连（避免无限重试），日志页会显示「连接被拒绝」和「重试」按钮。
 - `enable-log-stream = false` 时 `/ws/logs` 不可用。
 
 **审计里的来源 IP 全是 127.0.0.1**
@@ -293,6 +294,8 @@ Gradle 构建会自动执行前端：`:core:web-console:uiInstall`（`pnpm insta
 **写操作返回 403「Origin 不匹配」**
 
 - 配置了 `public-url` 时，浏览器地址栏的 scheme、域名、端口必须与它完全一致（例如 `https://bot.example.com` 与 `http://bot.example.com`、`https://www.bot.example.com` 都不匹配）。
+- 403 消息会写出期望值与实际值（`Origin 不匹配：期望 X，实际 Y`），对照着改 `public-url` 或代理配置即可。
+- 走了反向代理（请求带 `X-Forwarded-For`）却没配 `public-url` 时，启动后日志会 WARN 一次，总览「部署安全」检查也会提示。反代部署请务必配置 `public-url`。
 - 没配 `public-url` 时，`Origin` 要与请求的 `Host` 一致。反向代理需要 `proxy_set_header Host $host;`，否则 Ktor 看到的 Host 是 `127.0.0.1:8090`。
 - 用 `pnpm dev` 开发时，Vite 代理会把 Origin 改写为后端地址；自己搭的代理需要做同样处理。
 - 脚本调用改用 `Authorization: Bearer <token>`，Bearer 请求不做 Origin 校验（WebSocket 握手除外）。
