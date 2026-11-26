@@ -177,7 +177,8 @@ class SigninPlugin : XkBotPlugin() {
 | `logView(logger, levels, limit)` | `log-view` | `logger` 省略为 `Plugin.{id}` |
 | `empty(title, description)` | `empty` | |
 | `text(text 或 bind, tone, mono)` | `text` | |
-| `form(action, submitLabel, …) { text(); number(); … }` | `form` | 字段：`text` `textarea` `number` `switch` `select` `multiselect` `qq` `group` |
+| `form(action, submitLabel, …, initial) { text(); number(); … }` | `form` | 字段：`text` `textarea` `number` `switch` `select` `multiselect` `qq` `group` `password`；`initial` 用于编辑回填，见 3.6 |
+| `dialog(id, title, subtitle) {}` / `drawer(...) {}` | `dialog` / `drawer` | 参数化弹窗模板，由 `openOverlay(target, label, params)` 打开，见 3.6 |
 | `actions { button(...) }` | `actions` | |
 | `link(label, to, icon)` | `link` | `to` 为 `/p/...` 或内建路由 |
 | `configForm(file)` | `config-form` | 嵌入 Tier 0 配置表单 |
@@ -219,6 +220,56 @@ table(bind = "jobs.items", rowKey = "id") {
 - `badgeColumn` 的 `tones` 是「单元格值 → 色调」映射；未命中的值用默认色调，映射为空则全部走默认样式。
 - `align = Align.RIGHT` 的数字列自动使用等宽数字（`tabular-nums`），与徽标列互不冲突。
 - 未使用这些新方法时，页面 schema 与旧版逐字段一致，老插件行为不变。
+
+### 3.6 可编辑列表：弹窗、编辑回填与密码字段
+
+典型的「列表 + 新增 + 编辑 + 删除」由四部分组成：列表数据源、详情数据源、增 / 改 / 删三个动作，以及两个弹窗。完整可运行示例见 `samples/echo-plugin` 的 `/p/echo/hooks` 页面（`EchoWebUi.kt`、`EchoHooks.kt`）。
+
+```kotlin
+page("hooks", title = "推送目标") {
+    source("hooks", topics = listOf("hooks-updated"))
+    card("推送目标") {
+        headerOpenOverlay("hook-create", "新增推送目标", tone = ActionTone.PRIMARY)
+        table(bind = "hooks", rowKey = "id") {
+            column("name", "名称")
+            openOverlay("hook-edit", "编辑", params = mapOf("id" to "{row.id}"))
+            rowAction("deleteHook", "删除", tone = ActionTone.DANGER, confirm = "确定删除？",
+                body = mapOf("id" to "{row.id}"), refresh = listOf("hooks"))
+        }
+    }
+    dialog("hook-create", title = "新增推送目标") {
+        form("createHook", submitLabel = "新增", refresh = listOf("hooks")) { hookFields() }
+    }
+    dialog("hook-edit", title = "编辑推送目标") {
+        source("hookDetail", query = mapOf("id" to "{param.id}"))   // 弹窗打开时按参数加载
+        form(
+            "updateHook", submitLabel = "保存",
+            body = mapOf("id" to "{param.id}"),                     // id 随表单一起提交
+            refresh = listOf("hooks", "hookDetail"),
+            initial = "hookDetail",                                 // 用详情数据回填表单
+        ) { hookFields() }
+    }
+}
+```
+
+**弹窗参数**
+
+- `dialog` / `drawer` 是模板，不直接渲染；由行内 `openOverlay`、卡片 `headerOpenOverlay` 或 `actions { openOverlay(...) }` 打开。
+- `params` 里的值可引用 `{row.字段}`；弹窗内部用 `{param.名称}` 读取，可用于 `source` 的 `query` 和表单的 `body`。
+- 表单提交成功后按 `refresh` 刷新数据源；新增和编辑共用一套字段时，建议抽成 `FormBuilder` 扩展函数。
+
+**`initial`：编辑回填**
+
+- `initial` 是一个 bind 路径（通常就是弹窗里声明的数据源名）。数据到达后，表单按**字段 key 同名**取值回填，所以详情数据源返回的字段名要和表单 key 一致。
+- 数据还没到时提交按钮不会执行，避免用默认值覆盖原记录；数据源加载失败时表单顶部显示错误提示。
+- 不写 `initial` 时表单使用各字段的 `default`，适合新增场景。
+- `initial` 不能是空串，否则注册时抛 `IllegalArgumentException`。
+
+**`password`：敏感字段**
+
+- `password(key, label, required, placeholder, help, maxLength)` 渲染为密码输入框，**永远不参与 `initial` 回填**，打开编辑弹窗时总是空的。
+- 非必填时 `help` 默认为「留空则不修改」。动作里要按这个约定实现：收到空值就保留原值，只有非空时才覆盖。
+- 回填被跳过只是前端行为，不能代替后端脱敏：详情 / 列表数据源本身就不应返回令牌原文，可以返回「已配置 / 未配置」之类的状态字段（示例里的 `tokenSet`）。
 
 ## 4. Tier 2：自定义页面
 

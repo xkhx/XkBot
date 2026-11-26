@@ -4,6 +4,7 @@ import top.zoyn.xkbot.api.web.ActionResult
 import top.zoyn.xkbot.api.web.ActionTone
 import top.zoyn.xkbot.api.web.Align
 import top.zoyn.xkbot.api.web.FieldOption
+import top.zoyn.xkbot.api.web.FormBuilder
 import top.zoyn.xkbot.api.web.ServerTable
 import top.zoyn.xkbot.api.web.Tone
 import top.zoyn.xkbot.api.web.ValueFormat
@@ -127,7 +128,7 @@ private suspend fun EchoPlugin.readPingCountKv(): Long =
     context.storage.kv().get(KV_PING_COUNT)?.let { String(it).toLongOrNull() } ?: 0L
 
 /** Web 页面的数据源 / 动作 / 页面 / 小组件注册（在 EchoPlugin.onEnable 中调用）。 */
-internal fun EchoPlugin.registerWebUi(stats: EchoWebStats) {
+internal fun EchoPlugin.registerWebUi(stats: EchoWebStats, hooks: EchoHookStore = EchoHookStore()) {
     webUi {
         // ---- 数据源（GET /api/plugins/echo/ui/data/{name}）----
         dataSource("summary") {
@@ -209,6 +210,37 @@ internal fun EchoPlugin.registerWebUi(stats: EchoWebStats) {
             val deleted = stats.removeRecent(ids)
             publish("recent-updated")
             ActionResult.ok("已批量清理 $deleted 条回显记录", refresh = listOf("recentPage", "summary"))
+        }
+
+        // ---- 可编辑列表示例：推送目标（列表 + 新增 + 编辑回填 + 删除）----
+        dataSource("hooks") { hooks.list().map(hooks::view) }
+        dataSource("hookDetail") { call ->
+            val id = call.queryLong("id") ?: throw WebBadRequestException("缺少有效的推送目标 id")
+            hooks.find(id)?.let(hooks::view) ?: mapOf("error" to "推送目标不存在")
+        }
+        action("createHook") { call ->
+            val input = HookInput.parse(call.body())
+            input.error(requireToken = false)?.let { return@action ActionResult.fail(it) }
+            val hook = hooks.create(input.name, input.url, input.token, input.enabled, input.note)
+            publish("hooks-updated")
+            ActionResult.ok("已新增推送目标「${hook.name}」", refresh = listOf("hooks"))
+        }
+        action("updateHook") { call ->
+            val request = call.body<Map<String, Any?>>()
+            val id = request["id"].asIdOrNull() ?: return@action ActionResult.fail("推送目标 id 无效")
+            val input = HookInput.parse(request)
+            input.error(requireToken = false)?.let { return@action ActionResult.fail(it) }
+            hooks.update(id, input.name, input.url, input.token, input.enabled, input.note)
+                ?: return@action ActionResult.fail("推送目标不存在")
+            publish("hooks-updated")
+            ActionResult.ok("推送目标已保存", refresh = listOf("hooks", "hookDetail"))
+        }
+        action("deleteHook") { call ->
+            val id = call.body<Map<String, Any?>>()["id"].asIdOrNull()
+                ?: return@action ActionResult.fail("推送目标 id 无效")
+            val removed = hooks.delete(id) ?: return@action ActionResult.fail("推送目标不存在")
+            publish("hooks-updated")
+            ActionResult.ok("已删除推送目标「${removed.name}」", refresh = listOf("hooks"))
         }
 
         // ---- 页面 /p/echo/dashboard ----
@@ -343,10 +375,58 @@ internal fun EchoPlugin.registerWebUi(stats: EchoWebStats) {
             }
         }
 
+        // ---- 页面 /p/echo/hooks：可编辑列表（新增 / 编辑回填 / 删除）----
+        page("hooks", title = "推送目标", keywords = listOf("echo", "hook", "推送", "编辑示例")) {
+            source("hooks", topics = listOf("hooks-updated"))
+
+            card("推送目标", subtitle = "示例数据只存内存；令牌是敏感字段，列表与详情都不回显") {
+                headerOpenOverlay("hook-create", "新增推送目标", tone = ActionTone.PRIMARY)
+                table(bind = "hooks", rowKey = "id", empty = "还没有推送目标，点右上角新增") {
+                    column("name", "名称")
+                    ellipsisColumn("url", "地址")
+                    badgeColumn("state", "状态", tones = mapOf("启用" to Tone.OK, "停用" to Tone.DEFAULT))
+                    column("tokenSet", "令牌")
+                    mutedColumn("updatedAt", "更新于", format = ValueFormat.RELATIVE)
+                    openOverlay("hook-edit", "编辑", params = mapOf("id" to "{row.id}"), tone = ActionTone.PRIMARY)
+                    rowAction(
+                        "deleteHook", "删除", tone = ActionTone.DANGER,
+                        confirm = "确定删除这个推送目标？", body = mapOf("id" to "{row.id}"), refresh = listOf("hooks"),
+                    )
+                }
+            }
+            // 新增：空表单，不声明 initial。
+            dialog("hook-create", title = "新增推送目标") {
+                form("createHook", submitLabel = "新增", refresh = listOf("hooks")) { hookFields(creating = true) }
+            }
+            // 编辑：弹窗按 {param.id} 加载 hookDetail，表单用 initial 回填同名字段；password 字段不回填。
+            dialog("hook-edit", title = "编辑推送目标", subtitle = "字段已按当前记录回填；令牌留空则保持原值") {
+                source("hookDetail", query = mapOf("id" to "{param.id}"))
+                form(
+                    "updateHook",
+                    submitLabel = "保存",
+                    body = mapOf("id" to "{param.id}"),
+                    refresh = listOf("hooks", "hookDetail"),
+                    initial = "hookDetail",
+                ) { hookFields(creating = false) }
+            }
+        }
+
         // ---- 总览小组件 ----
         widget("pings", title = "/ping 次数", size = WidgetSize.SM, link = "/p/echo/dashboard") {
             source("summary", topics = listOf("updated"))
             stat("/ping 累计", bind = "summary.pingCount", unit = "次")
         }
     }
+}
+
+/** 新增与编辑共用的字段；key 与 hookDetail 返回的字段同名，编辑弹窗靠它回填。 */
+private fun FormBuilder.hookFields(creating: Boolean) {
+    text("name", "名称", required = true, placeholder = "运维群通知", minLength = 2, maxLength = 30)
+    text("url", "地址", required = true, placeholder = "https://example.com/hooks/…", maxLength = 200)
+    password(
+        "token", "访问令牌", maxLength = 128,
+        help = if (creating) "可选；保存后不会在页面上回显" else "留空则保持原值；不会回填到表单",
+    )
+    switch("enabled", "启用", default = true)
+    textarea("note", "备注", maxLength = 200)
 }
