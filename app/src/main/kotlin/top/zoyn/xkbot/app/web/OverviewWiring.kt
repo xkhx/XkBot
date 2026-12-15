@@ -153,11 +153,11 @@ public class OverviewWiring(
             handles += AutoCloseable { reg.unregister() }
         }
         // 计数监听用最低优先级，不影响业务监听器顺序
-        track(eventBus.subscribe<GroupMessageEvent>(EventPriority.LOWEST) { messageCounters.recordIn(it.bot.id) })
-        track(eventBus.subscribe<PrivateMessageEvent>(EventPriority.LOWEST) { messageCounters.recordIn(it.bot.id) })
-        track(eventBus.subscribe<PluginErrorEvent>(EventPriority.LOWEST) { pluginErrors.record(it.pluginId, it.timestamp) })
-        track(eventBus.subscribe<FriendRequestEvent>(EventPriority.LOWEST) { ingest.onFriendRequest(it) })
-        track(eventBus.subscribe<GroupRequestEvent>(EventPriority.LOWEST) { ingest.onGroupRequest(it) })
+        track(eventBus.subscribe<GroupMessageEvent>(EventPriority.LOWEST, receiveCancelled = true) { messageCounters.recordIn(it.bot.id) })
+        track(eventBus.subscribe<PrivateMessageEvent>(EventPriority.LOWEST, receiveCancelled = true) { messageCounters.recordIn(it.bot.id) })
+        track(eventBus.subscribe<PluginErrorEvent>(EventPriority.LOWEST, receiveCancelled = true) { pluginErrors.record(it.pluginId, it.timestamp) })
+        track(eventBus.subscribe<FriendRequestEvent>(EventPriority.LOWEST, receiveCancelled = true) { ingest.onFriendRequest(it) })
+        track(eventBus.subscribe<GroupRequestEvent>(EventPriority.LOWEST, receiveCancelled = true) { ingest.onGroupRequest(it) })
 
         // 30 秒：派发延迟采样、清理过期申请、断开时间、Bot 资料（超过 10 分钟的刷新）
         val fast = scheduler.repeat(5.seconds, 30.seconds) { tick() }

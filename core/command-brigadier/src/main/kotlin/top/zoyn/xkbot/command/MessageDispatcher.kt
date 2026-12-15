@@ -6,6 +6,7 @@ import top.zoyn.xkbot.api.command.CommandSource
 import top.zoyn.xkbot.api.command.MessageCommandSource
 import top.zoyn.xkbot.api.command.dsl.MessagePayloadEncoding
 import top.zoyn.xkbot.api.event.EventBus
+import top.zoyn.xkbot.api.event.EventPriority
 import top.zoyn.xkbot.api.event.GroupMessageEvent
 import top.zoyn.xkbot.api.event.ListenerRegistration
 import top.zoyn.xkbot.api.event.MessageEvent
@@ -38,7 +39,7 @@ public class MessageDispatcher(
     /** 启动监听；重复调用以最后一次注册为准（前一次会被自动 unregister）。 */
     public fun start() {
         registration?.unregister()
-        registration = eventBus.subscribe<MessageEvent> { event -> onMessage(event) }
+        registration = eventBus.subscribe<MessageEvent>(EventPriority.NORMAL, receiveCancelled = true) { event -> onMessage(event) }
     }
 
     /**

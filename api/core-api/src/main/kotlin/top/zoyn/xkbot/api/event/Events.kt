@@ -15,14 +15,29 @@ public interface BotEvent : Event {
     public val bot: Bot
 }
 
+/**
+ * 可被监听器取消的事件。
+ *
+ * 监听器调用 [cancel] 后，事件总线会跳过其余未声明 `receiveCancelled = true` 的监听器
+ * （包括后续插件）；已发生的副作用（例如已发出的回复）不会回滚。
+ * 取消状态是实例级的，与 `data class` 的主构造无关：`copy()` 产生的新事件为未取消状态。
+ */
+public interface CancellableEvent : Event {
+    public val isCancelled: Boolean
+    public fun cancel()
+}
+
 // ---------------------------------------------------------------------------
 // 消息事件
 // ---------------------------------------------------------------------------
 
 /**
  * 消息事件基础接口。第一版仅区分群消息 / 私聊消息。
+ *
+ * 消息事件可被取消：先执行的插件调用 [CancellableEvent.cancel] 后，后面默认订阅
+ * （`receiveCancelled = false`）的插件将不再收到这条消息。
  */
-public sealed interface MessageEvent : BotEvent {
+public sealed interface MessageEvent : BotEvent, CancellableEvent {
     public val senderId: Long
     public val senderNickname: String?
     public val message: Message
@@ -72,6 +87,16 @@ public data class GroupMessageEvent(
     public val senderRole: String? = null,
     public val senderTitle: String? = null,
 ) : MessageEvent {
+    /** 取消状态放在类体里，不进主构造：不影响 equals / hashCode / copy / componentN。 */
+    @Volatile
+    private var cancelledFlag: Boolean = false
+
+    override val isCancelled: Boolean get() = cancelledFlag
+
+    override fun cancel() {
+        cancelledFlag = true
+    }
+
     override suspend fun reply(message: Message) {
         bot.client.sendGroupMessage(groupId, message)
     }
@@ -96,6 +121,15 @@ public data class PrivateMessageEvent(
     public val senderSex: String? = null,
     public val senderAge: Int? = null,
 ) : MessageEvent {
+    @Volatile
+    private var cancelledFlag: Boolean = false
+
+    override val isCancelled: Boolean get() = cancelledFlag
+
+    override fun cancel() {
+        cancelledFlag = true
+    }
+
     override suspend fun reply(message: Message) {
         bot.client.sendPrivateMessage(senderId, message)
     }

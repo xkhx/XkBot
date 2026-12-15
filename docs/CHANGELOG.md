@@ -78,6 +78,18 @@
 - 骨架屏与抽屉里的空白占位 div、插件表单的内联样式改为 `Stack` / CSS Module；删除未使用的 `PagePlaceholder`。
 - 登录页固定夜空主题（有意设计），不随浅色主题切换。
 
+### 新增：消息事件可取消（插件间拦截）
+
+- 新增 `CancellableEvent` 接口，`GroupMessageEvent` / `PrivateMessageEvent` 实现：监听器调用 `event.cancel()`
+  后，**后续未声明 `receiveCancelled = true` 的监听器不再收到这条消息**。典型场景：关键词/自定义插件
+  在 `HIGHEST` 认领消息，AI 聊天插件（普通订阅，**零改动**）不再触发。
+- `EventBus.subscribe` 新增带 `receiveCancelled` 的重载（**默认 `false`**），`Plugin.on<T>` 同步加参数；
+  旧三参签名保留，老插件 jar 不用重编。取消只影响尚未执行的监听器，与优先级无关；已发出的回复不会撤回；
+  取消状态是事件实例级的（`copy()` 得到的新事件为未取消），不影响 `equals` / `hashCode`。
+- 框架内置订阅全部声明 `receiveCancelled = true`，不受插件取消影响：历史采集（`HIGHEST`）、Web 总览
+  消息计数与请求入库（`LOWEST`）、命令分发（`NORMAL`，用户打的命令不会因插件认领消息而失效）。
+- 说明见 [事件系统](event-system.md)，设计与测试清单见 [EVENT-CANCELLATION-PLAN.md](EVENT-CANCELLATION-PLAN.md)。
+
 ### 改进：Tier 1 插件页面支持编辑回填与密码字段
 
 - 表单新增 `initial`：写数据源 bind 路径后，数据到达时按**同名字段**回填，用于「列表 → 编辑弹窗」场景；

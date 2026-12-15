@@ -4,6 +4,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import top.zoyn.xkbot.api.event.Event
+import top.zoyn.xkbot.api.event.EventBus
+import top.zoyn.xkbot.api.event.EventPriority
+import top.zoyn.xkbot.api.event.ListenerRegistration
 
 /**
  * 验证 [XkBotPlugin] 新生命周期与资源自动回收契约：
@@ -123,5 +127,44 @@ class XkBotPluginLifecycleTest {
         plugin.onEnable() // 默认 no-op
         plugin.onDisable() // 默认 no-op
         assertTrue(true)
+    }
+
+    @Test
+    fun `on 把 receiveCancelled 透传给事件总线，默认 false`() = runBlocking {
+        val seen = mutableListOf<Boolean>()
+        val mockCtx = object : PluginContext by StubPluginContext() {
+            override val eventBus: EventBus = object : EventBus {
+                override fun <E : Event> subscribe(
+                    eventType: Class<E>,
+                    priority: EventPriority,
+                    listener: suspend (E) -> Unit,
+                ): ListenerRegistration = ListenerRegistration { /* no-op */ }
+
+                override fun <E : Event> subscribe(
+                    eventType: Class<E>,
+                    priority: EventPriority,
+                    receiveCancelled: Boolean,
+                    listener: suspend (E) -> Unit,
+                ): ListenerRegistration {
+                    seen += receiveCancelled
+                    return ListenerRegistration { /* no-op */ }
+                }
+
+                override suspend fun publish(event: Event) = Unit
+            }
+        }
+
+        val plugin = object : XkBotPlugin() {
+            override suspend fun onEnable() {
+                on<Event> { /* 默认 receiveCancelled = false */ }
+                on<Event>(receiveCancelled = true) { /* 观测方 */ }
+                on<Event>(receiveCancelled = true, filter = { true }) { /* 带过滤的观测方 */ }
+                on<Event>(EventPriority.LOWEST, receiveCancelled = true) { /* 显式优先级 */ }
+            }
+        }
+        plugin.injectContext(mockCtx)
+        plugin.onEnable()
+
+        assertEquals(listOf(false, true, true, true), seen)
     }
 }

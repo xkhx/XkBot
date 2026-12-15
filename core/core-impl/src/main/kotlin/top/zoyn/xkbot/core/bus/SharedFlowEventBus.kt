@@ -3,6 +3,7 @@ package top.zoyn.xkbot.core.bus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
+import top.zoyn.xkbot.api.event.CancellableEvent
 import top.zoyn.xkbot.api.event.Event
 import top.zoyn.xkbot.api.event.EventBus
 import top.zoyn.xkbot.api.event.EventPriority
@@ -14,7 +15,8 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * 基于优先级排序的事件总线实现。
  *
- * - 同步分发: 在调用 [publish] 的协程中按优先级顺序串行调用监听器，便于实现 cancel / IgnoreCancelled。
+ * - 同步分发: 在调用 [publish] 的协程中按优先级顺序串行调用监听器，便于实现取消语义
+ *   （[CancellableEvent] 被取消后跳过后续 `receiveCancelled = false` 的监听器）。
  * - 监听器抛出的异常会被捕获并 logger.error；如果事件本身不是 [PluginErrorEvent]，再额外发布一个 [PluginErrorEvent]。
  */
 public class SharedFlowEventBus(
@@ -29,10 +31,17 @@ public class SharedFlowEventBus(
         eventType: Class<E>,
         priority: EventPriority,
         listener: suspend (E) -> Unit,
+    ): ListenerRegistration = subscribe(eventType, priority, false, listener)
+
+    override fun <E : Event> subscribe(
+        eventType: Class<E>,
+        priority: EventPriority,
+        receiveCancelled: Boolean,
+        listener: suspend (E) -> Unit,
     ): ListenerRegistration {
         @Suppress("UNCHECKED_CAST")
         val erased: suspend (Event) -> Unit = listener as suspend (Event) -> Unit
-        val sub = Subscription<Event>(seq.incrementAndGet(), priority, erased)
+        val sub = Subscription<Event>(seq.incrementAndGet(), priority, receiveCancelled, erased)
         val list = listenersByType.computeIfAbsent(eventType) { mutableListOf() }
         synchronized(list) {
             list += sub
@@ -47,6 +56,8 @@ public class SharedFlowEventBus(
     override suspend fun publish(event: Event) {
         val matched = collectMatchingListeners(event)
         for (sub in matched) {
+            // 事件被前序监听器取消：跳过后续未声明接收已取消事件的监听器
+            if (!sub.receiveCancelled && event is CancellableEvent && event.isCancelled) continue
             try {
                 sub.listener(event)
             } catch (t: Throwable) {
@@ -80,6 +91,7 @@ public class SharedFlowEventBus(
     private data class Subscription<E : Event>(
         val id: Long,
         val priority: EventPriority,
+        val receiveCancelled: Boolean,
         val listener: suspend (Event) -> Unit,
     )
 }

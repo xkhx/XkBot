@@ -30,6 +30,50 @@ public interface EventBus {
 
 同优先级的监听器按注册顺序执行。
 
+## 取消事件（拦截消息）
+
+消息事件（`GroupMessageEvent` / `PrivateMessageEvent`）实现 `CancellableEvent`，监听器可以调用
+`cancel()` 认领这条消息：**之后默认订阅（`receiveCancelled = false`）的监听器将不再收到它**。
+典型用途是「插件 A 先处理，AI 聊天插件不再响应这条消息」。
+
+```kotlin
+// 拦截方：用 HIGHEST 抢先处理，然后取消
+on<GroupMessageEvent>(EventPriority.HIGHEST) { event ->
+    if (matches(event)) {
+        event.reply("这条我来答")
+        event.cancel()          // 后续监听器（如 AI 插件）收不到这条消息
+    }
+}
+
+// 普通订阅：默认 receiveCancelled = false，取消后不再被调用 —— AI 插件无需改代码
+on<GroupMessageEvent> { event -> callAi(event) }
+
+// 统计 / 日志 / 观测方：显式声明 receiveCancelled = true，取消后仍然收到
+context.eventBus.subscribe<GroupMessageEvent>(EventPriority.LOWEST, receiveCancelled = true) { event ->
+    counters.record(event)
+}
+// 便捷方法同样支持
+on<GroupMessageEvent>(receiveCancelled = true) { event -> ... }
+```
+
+| 订阅方式 | 事件被取消后 |
+|---|---|
+| `on<T>()` / `subscribe<T>()`（默认 `receiveCancelled = false`） | 不再被调用 |
+| `on<T>(receiveCancelled = true)` / `subscribe<T>(priority, receiveCancelled = true)` | 仍被调用 |
+
+要点：
+
+- **能否收到已取消事件只取决于 `receiveCancelled`，与优先级无关**：`LOWEST` 默认也收不到，
+  要显式 `true`。优先级只决定「谁先谁后」。
+- 取消只影响**尚未执行**的监听器；更早优先级已经执行过的监听器不会回滚，已发出的回复也不会撤回。
+- 取消状态是**事件实例级**的：`copy()` 出来的新事件为未取消状态，`equals` / `hashCode` 不受影响。
+- 取消不会触发 `PluginErrorEvent`，异常隔离机制不变。
+- **框架自己的订阅都声明了 `receiveCancelled = true`**，不受插件取消影响：历史采集（`HIGHEST`）、
+  Web 总览消息计数与请求入库（`LOWEST`）、命令分发（`NORMAL`——用户打的命令不会因为某个插件
+  认领了消息而失效）。
+- 目前只有消息事件（`MessageEvent`）可取消；通知 / 请求 / 元事件不可取消。
+- 老插件无需重编：`subscribe(type, priority, listener)` 旧签名保留，行为等同 `receiveCancelled = false`。
+
 ## 可订阅事件一览
 
 ### 消息事件（MessageEvent）

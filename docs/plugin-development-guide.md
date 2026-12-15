@@ -212,7 +212,7 @@ public abstract class XkBotPlugin {
 
     // ---- 框架 Helper（自动资源管理）----
     fun commands(name: String, block: LiteralBuilder.() -> Unit): LiteralCommandNode<CommandSource>
-    inline fun <reified E : Event> on(priority: EventPriority = NORMAL, handler: suspend (E) -> Unit): ListenerRegistration
+    inline fun <reified E : Event> on(priority: EventPriority = NORMAL, receiveCancelled: Boolean = false, handler: suspend (E) -> Unit): ListenerRegistration
     fun cooldown(name: String, block: CooldownBuilder.() -> Unit): Cooldown
     fun <T : Any> registerService(klass: KClass<T>, service: T): AutoCloseable
     inline fun <reified T : Any> registerService(service: T): AutoCloseable
@@ -482,6 +482,33 @@ on<GroupMessageEvent>(priority = EventPriority.HIGH, filter = { it.senderId == 1
     event.reply("VIP 用户专属")
 }
 ```
+
+### 取消 / 拦截消息
+
+消息事件（`GroupMessageEvent` / `PrivateMessageEvent`）可被取消。调用 `event.cancel()` 后，
+后续未声明 `receiveCancelled = true` 的监听器——**包括其他插件**——都收不到这条消息：
+
+```kotlin
+// 拦截方：抢先处理并取消，后面的 AI 聊天插件就不会再响应
+on<GroupMessageEvent>(EventPriority.HIGHEST) { event ->
+    if (matches(event)) {
+        event.reply("这条我来答")
+        event.cancel()
+    }
+}
+
+// 普通订阅（默认 receiveCancelled = false）：事件被取消后不会被调用 —— AI 插件无需改代码
+on<GroupMessageEvent> { event -> callAi(event) }
+
+// 观测方（统计 / 日志）：显式声明 receiveCancelled = true，取消后仍然收到
+on<GroupMessageEvent>(receiveCancelled = true) { event -> counters.record(event) }
+```
+
+- 只与 `receiveCancelled` 有关，与优先级无关（`LOWEST` 默认也收不到已取消事件）；
+- 已执行过的监听器不回滚，已发出的回复不撤回；取消不会触发 `PluginErrorEvent`；
+- 取消状态是事件实例级的：`copy()` 得到的新事件为未取消；
+- 框架内置订阅（历史采集、Web 统计、命令分发）已声明 `receiveCancelled = true`，不受影响。
+  完整说明见 [事件系统](event-system.md)「取消事件（拦截消息）」。
 
 ### 事件类型
 

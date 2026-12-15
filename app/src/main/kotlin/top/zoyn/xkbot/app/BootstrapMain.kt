@@ -335,9 +335,11 @@ public object BootstrapMain {
             historyRuntime.recorder?.let { recorder ->
                 context.eventBus.subscribe<top.zoyn.xkbot.api.event.GroupMessageEvent>(
                     top.zoyn.xkbot.api.event.EventPriority.HIGHEST,
+                    receiveCancelled = true,
                 ) { recorder.onGroupMessage(it) }
                 context.eventBus.subscribe<top.zoyn.xkbot.api.event.GroupMessageRecallEvent>(
                     top.zoyn.xkbot.api.event.EventPriority.HIGHEST,
+                    receiveCancelled = true,
                 ) { recorder.onGroupRecall(it) }
             }
 

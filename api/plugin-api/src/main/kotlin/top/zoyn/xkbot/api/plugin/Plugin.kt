@@ -127,13 +127,17 @@ public abstract class XkBotPlugin {
      * ```
      *
      * 同样的，返回值仅供需要时手动 unregister 用，**通常忽略即可**。
+     *
+     * @param receiveCancelled 为 true 时，事件被前序监听器 `cancel()` 后仍会调用本 handler
+     *   （统计 / 日志类用）；默认 false 表示消息被别的插件认领后本插件不再收到。
      */
     public inline fun <reified E : Event> on(
         priority: EventPriority = EventPriority.NORMAL,
+        receiveCancelled: Boolean = false,
         noinline handler: suspend XkBotPlugin.(E) -> Unit,
     ): ListenerRegistration {
         val plugin = this
-        val reg = context.eventBus.subscribe<E>(priority) { event -> handler(plugin, event) }
+        val reg = context.eventBus.subscribe<E>(priority, receiveCancelled) { event -> handler(plugin, event) }
         val closeable = AutoCloseable { reg.unregister() }
         resourceScope.track(closeable, PluginResourceScope.KIND_LISTENER)
         return reg
@@ -147,14 +151,17 @@ public abstract class XkBotPlugin {
      *     event.reply("只在这个群生效")
      * }
      * ```
+     *
+     * @param receiveCancelled 同另一个 [on] 重载：true 时事件被取消后仍会调用。
      */
     public inline fun <reified E : Event> on(
         priority: EventPriority = EventPriority.NORMAL,
+        receiveCancelled: Boolean = false,
         noinline filter: (E) -> Boolean,
         noinline handler: suspend XkBotPlugin.(E) -> Unit,
     ): ListenerRegistration {
         val plugin = this
-        val reg = context.eventBus.subscribe<E>(priority) { event ->
+        val reg = context.eventBus.subscribe<E>(priority, receiveCancelled) { event ->
             if (filter(event)) handler(plugin, event)
         }
         val closeable = AutoCloseable { reg.unregister() }
